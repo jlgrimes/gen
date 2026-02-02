@@ -92,11 +92,14 @@ use std::io::Cursor;
 ///
 /// Determines which staff lines are used for note placement.
 /// Treble clef is standard for most instruments; bass clef is for lower-pitched instruments.
+/// Tab clef is for guitar tablature with string/fret notation.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Clef {
     #[default]
     Treble,
     Bass,
+    /// Guitar tablature - notes displayed as fret numbers on string lines
+    Tab,
 }
 
 /// Transposition info for MusicXML
@@ -608,10 +611,46 @@ fn write_measure<W: std::io::Write>(
                 write_text_element(writer, "sign", "F");
                 write_text_element(writer, "line", "4");
             }
+            Clef::Tab => {
+                write_text_element(writer, "sign", "TAB");
+                write_text_element(writer, "line", "5");
+            }
         }
         writer
             .write_event(Event::End(BytesEnd::new("clef")))
             .unwrap();
+
+        // Staff details for TAB (6 lines with standard guitar tuning)
+        if clef == Clef::Tab {
+            writer
+                .write_event(Event::Start(BytesStart::new("staff-details")))
+                .unwrap();
+            write_text_element(writer, "staff-lines", "6");
+
+            // Standard guitar tuning (high to low): E4, B3, G3, D3, A2, E2
+            let tunings = [
+                ("E", "4"),  // String 1 (high E)
+                ("B", "3"),  // String 2
+                ("G", "3"),  // String 3
+                ("D", "3"),  // String 4
+                ("A", "2"),  // String 5
+                ("E", "2"),  // String 6 (low E)
+            ];
+            for (i, (step, octave)) in tunings.iter().enumerate() {
+                let mut staff_tuning = BytesStart::new("staff-tuning");
+                staff_tuning.push_attribute(("line", (6 - i).to_string().as_str()));
+                writer.write_event(Event::Start(staff_tuning)).unwrap();
+                write_text_element(writer, "tuning-step", step);
+                write_text_element(writer, "tuning-octave", octave);
+                writer
+                    .write_event(Event::End(BytesEnd::new("staff-tuning")))
+                    .unwrap();
+            }
+
+            writer
+                .write_event(Event::End(BytesEnd::new("staff-details")))
+                .unwrap();
+        }
 
         // Transposition for transposing instruments
         if let Some(trans) = transposition {
@@ -638,8 +677,34 @@ fn write_measure<W: std::io::Write>(
     // Calculate beam states for all elements
     let beam_states = calculate_beam_states(&measure.elements, time_signature);
 
-    for (element, beam_state) in measure.elements.iter().zip(beam_states.iter()) {
-        write_element(writer, element, *beam_state, octave_shift, key_signature, transposition.as_ref());
+    // For TAB clef, we need to track previous position for better fingering choices
+    let mut prev_tab_position: Option<crate::tab::TabPosition> = None;
+
+    for (i, (element, beam_state)) in measure.elements.iter().zip(beam_states.iter()).enumerate() {
+        // Look ahead for next note's MIDI (for TAB positioning algorithm)
+        let next_midi = if clef == Clef::Tab {
+            measure.elements.get(i + 1).and_then(|e| {
+                if let Element::Note(n) = e {
+                    Some(n.to_midi_note(key_signature, 0))
+                } else {
+                    None
+                }
+            })
+        } else {
+            None
+        };
+
+        prev_tab_position = write_element(
+            writer,
+            element,
+            *beam_state,
+            octave_shift,
+            key_signature,
+            transposition.as_ref(),
+            clef,
+            prev_tab_position,
+            next_midi,
+        );
     }
 
     // Write right barline (repeat end and/or ending stop)
@@ -740,9 +805,19 @@ fn write_right_barline<W: std::io::Write>(
         .unwrap();
 }
 
-fn write_element<W: std::io::Write>(writer: &mut Writer<W>, element: &Element, beam_state: BeamState, octave_shift: i8, key_signature: &KeySignature, transposition: Option<&Transposition>) {
+fn write_element<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    element: &Element,
+    beam_state: BeamState,
+    octave_shift: i8,
+    key_signature: &KeySignature,
+    transposition: Option<&Transposition>,
+    clef: Clef,
+    prev_tab_position: Option<crate::tab::TabPosition>,
+    next_midi: Option<u8>,
+) -> Option<crate::tab::TabPosition> {
     match element {
-        Element::Note(note) => write_note(writer, note, beam_state, octave_shift, key_signature, transposition),
+        Element::Note(note) => write_note(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi),
         Element::Rest {
             duration,
             dotted,
@@ -754,6 +829,7 @@ fn write_element<W: std::io::Write>(writer: &mut Writer<W>, element: &Element, b
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
             write_rest(writer, *duration, *dotted, *tuplet);
+            prev_tab_position // Rests don't change tab position
         }
     }
 }
@@ -819,7 +895,17 @@ fn transpose_pitch(note_name: NoteName, accidental: Accidental, diatonic: i8, ch
     (new_note, new_alter, octave_adjustment)
 }
 
-fn write_note<W: std::io::Write>(writer: &mut Writer<W>, note: &Note, beam_state: BeamState, octave_shift: i8, key_signature: &KeySignature, transposition: Option<&Transposition>) {
+fn write_note<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    note: &Note,
+    beam_state: BeamState,
+    octave_shift: i8,
+    key_signature: &KeySignature,
+    transposition: Option<&Transposition>,
+    clef: Clef,
+    prev_tab_position: Option<crate::tab::TabPosition>,
+    next_midi: Option<u8>,
+) -> Option<crate::tab::TabPosition> {
     // Write harmony BEFORE note element if chord symbol exists
     if let Some(ref chord_ann) = note.chord {
         write_harmony(writer, &chord_ann.symbol, transposition);
@@ -849,30 +935,61 @@ fn write_note<W: std::io::Write>(writer: &mut Writer<W>, note: &Note, beam_state
         (note.name, alter_value, 0)
     };
 
-    // Pitch
-    writer
-        .write_event(Event::Start(BytesStart::new("pitch")))
-        .unwrap();
-    write_text_element(writer, "step", note_name_to_str(final_note_name));
-
-    // Alter for sharps/flats
-    if final_alter != 0 {
-        write_text_element(writer, "alter", &final_alter.to_string());
-    }
-
-    // Octave (middle C = octave 4, adjusted by octave_shift and transposition)
-    let base_octave: i8 = match note.octave {
-        Octave::DoubleLow => 2,
-        Octave::Low => 3,
-        Octave::Middle => 4,
-        Octave::High => 5,
-        Octave::DoubleHigh => 6,
+    // Calculate tab position for TAB clef (needed for both pitch display and notations)
+    let tab_position = if clef == Clef::Tab {
+        let midi = note.to_midi_note(key_signature, 0);
+        crate::tab::find_best_position(midi, prev_tab_position, next_midi)
+    } else {
+        None
     };
-    let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
-    write_text_element(writer, "octave", &octave.to_string());
-    writer
-        .write_event(Event::End(BytesEnd::new("pitch")))
-        .unwrap();
+
+    // Pitch or unpitched (for TAB)
+    if clef == Clef::Tab {
+        // For TAB, use unpitched element with display-step/display-octave
+        writer
+            .write_event(Event::Start(BytesStart::new("unpitched")))
+            .unwrap();
+        // Display step/octave for visual positioning on staff
+        // Use the note's actual pitch for display
+        write_text_element(writer, "display-step", note_name_to_str(final_note_name));
+        let base_octave: i8 = match note.octave {
+            Octave::DoubleLow => 2,
+            Octave::Low => 3,
+            Octave::Middle => 4,
+            Octave::High => 5,
+            Octave::DoubleHigh => 6,
+        };
+        let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
+        write_text_element(writer, "display-octave", &octave.to_string());
+        writer
+            .write_event(Event::End(BytesEnd::new("unpitched")))
+            .unwrap();
+    } else {
+        // Standard pitch notation
+        writer
+            .write_event(Event::Start(BytesStart::new("pitch")))
+            .unwrap();
+        write_text_element(writer, "step", note_name_to_str(final_note_name));
+
+        // Alter for sharps/flats
+        if final_alter != 0 {
+            write_text_element(writer, "alter", &final_alter.to_string());
+        }
+
+        // Octave (middle C = octave 4, adjusted by octave_shift and transposition)
+        let base_octave: i8 = match note.octave {
+            Octave::DoubleLow => 2,
+            Octave::Low => 3,
+            Octave::Middle => 4,
+            Octave::High => 5,
+            Octave::DoubleHigh => 6,
+        };
+        let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
+        write_text_element(writer, "octave", &octave.to_string());
+        writer
+            .write_event(Event::End(BytesEnd::new("pitch")))
+            .unwrap();
+    }
 
     // Duration (in divisions - 4 per quarter note)
     let divisions = duration_to_divisions_with_tuplet(note.duration, note.dotted, note.tuplet);
@@ -920,14 +1037,16 @@ fn write_note<W: std::io::Write>(writer: &mut Writer<W>, note: &Note, beam_state
         BeamState::None => {}
     }
 
-    // Notations (tuplet markers, ties, slurs, and accidentals display)
+    // Notations (tuplet markers, ties, slurs, technical for TAB)
     let has_tuplet_notation = note
         .tuplet
         .map(|t| t.is_start || t.is_stop)
         .unwrap_or(false);
     let has_tie_notation = note.tie_start || note.tie_stop;
     let has_slur_notation = note.slur_start || note.slur_stop;
-    if has_tuplet_notation || has_tie_notation || has_slur_notation {
+    let has_tab_technical = clef == Clef::Tab && tab_position.is_some();
+
+    if has_tuplet_notation || has_tie_notation || has_slur_notation || has_tab_technical {
         writer
             .write_event(Event::Start(BytesStart::new("notations")))
             .unwrap();
@@ -958,6 +1077,22 @@ fn write_note<W: std::io::Write>(writer: &mut Writer<W>, note: &Note, beam_state
             writer.write_event(Event::Empty(slur)).unwrap();
         }
 
+        // Technical notations for TAB (string and fret)
+        if let Some(pos) = tab_position {
+            writer
+                .write_event(Event::Start(BytesStart::new("technical")))
+                .unwrap();
+            // String numbers in MusicXML are 1-6 (1 = high E, 6 = low E)
+            // Our internal representation is 0-5 (0 = low E, 5 = high E)
+            // So we need to convert: MusicXML string = 6 - internal_string
+            let musicxml_string = 6 - pos.string;
+            write_text_element(writer, "string", &musicxml_string.to_string());
+            write_text_element(writer, "fret", &pos.fret.to_string());
+            writer
+                .write_event(Event::End(BytesEnd::new("technical")))
+                .unwrap();
+        }
+
         // Tuplet notations
         if let Some(tuplet_info) = note.tuplet {
             if tuplet_info.is_start {
@@ -978,17 +1113,21 @@ fn write_note<W: std::io::Write>(writer: &mut Writer<W>, note: &Note, beam_state
             .unwrap();
     }
 
-    // Accidental display
-    match note.accidental {
-        Accidental::Sharp => write_text_element(writer, "accidental", "sharp"),
-        Accidental::Flat => write_text_element(writer, "accidental", "flat"),
-        Accidental::ForceNatural => write_text_element(writer, "accidental", "natural"),
-        Accidental::Natural => {}
+    // Accidental display (skip for TAB since we show frets instead)
+    if clef != Clef::Tab {
+        match note.accidental {
+            Accidental::Sharp => write_text_element(writer, "accidental", "sharp"),
+            Accidental::Flat => write_text_element(writer, "accidental", "flat"),
+            Accidental::ForceNatural => write_text_element(writer, "accidental", "natural"),
+            Accidental::Natural => {}
+        }
     }
 
     writer
         .write_event(Event::End(BytesEnd::new("note")))
         .unwrap();
+
+    tab_position
 }
 
 fn write_beam<W: std::io::Write>(writer: &mut Writer<W>, beam_type: &str) {

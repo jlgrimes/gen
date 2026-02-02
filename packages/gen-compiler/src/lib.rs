@@ -120,6 +120,7 @@ pub mod parser;
 pub mod semantic;
 pub mod musicxml;
 pub mod playback;
+pub mod tab;
 
 // Public API
 pub mod api;
@@ -136,6 +137,9 @@ pub use musicxml::{to_musicxml, to_musicxml_with_options, to_musicxml_with_mod_p
 // Re-export playback functions
 pub use playback::{generate_playback_data, PlaybackData, PlaybackNote, PlaybackChord, TieType};
 
+// Re-export tab functions
+pub use tab::{to_tab, format_tab, Tab, TabNote, TabMeasure, TabPosition, find_best_position};
+
 // Re-export API functions for convenience
-pub use api::{compile, compile_unchecked, compile_with_options, compile_with_mod_points};
+pub use api::{compile, compile_unchecked, compile_with_options, compile_with_mod_points, compile_to_tab, compile_to_tab_data, compile_to_ascii_tab};
 

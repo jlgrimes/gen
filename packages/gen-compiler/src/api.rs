@@ -49,6 +49,7 @@
 use crate::{
     parse, to_musicxml, to_musicxml_with_mod_points, to_musicxml_with_options, validate, Clef,
     GenError, InstrumentGroup, Transposition,
+    tab::{to_tab, format_tab, Tab},
 };
 
 /// Compile a Gen source string to MusicXML.
@@ -140,6 +141,83 @@ pub fn compile_with_options(
         clef,
         octave_shift,
     ))
+}
+
+/// Compile Gen source to guitar tablature MusicXML.
+///
+/// Outputs MusicXML with TAB clef, 6-line staff, and string/fret technical notations.
+/// The fingering algorithm prefers:
+/// 1. Open strings (easiest to play)
+/// 2. Same string as previous note (smooth playing)
+/// 3. Same string as next note (look-ahead)
+/// 4. Proximity to previous fret position
+///
+/// # Example
+/// ```rust
+/// use gen::compile_to_tab;
+///
+/// let source = r#"---
+/// title: My Riff
+/// time-signature: 4/4
+/// key-signature: C
+/// ---
+/// C D E F
+/// G A B ^C
+/// "#;
+///
+/// let musicxml = compile_to_tab(source)?;
+/// // Write to .musicxml file or render with notation software
+/// # Ok::<(), gen::GenError>(())
+/// ```
+///
+/// # Returns
+/// MusicXML string with TAB clef notation
+pub fn compile_to_tab(source: &str) -> Result<String, GenError> {
+    let score = parse(source)?;
+    Ok(to_musicxml_with_options(&score, None, Clef::Tab, 0))
+}
+
+/// Compile Gen source to guitar tablature, returning structured data.
+///
+/// Returns the [`Tab`] struct for programmatic access to string/fret positions.
+/// Use [`compile_to_tab`] for MusicXML output.
+///
+/// # Example
+/// ```rust
+/// use gen::compile_to_tab_data;
+///
+/// let source = "C D E F";
+/// let tab = compile_to_tab_data(source)?;
+///
+/// for measure in &tab.measures {
+///     for note in &measure.notes {
+///         if let Some(pos) = note.position {
+///             println!("String {}, Fret {}", pos.string, pos.fret);
+///         }
+///     }
+/// }
+/// # Ok::<(), gen::GenError>(())
+/// ```
+pub fn compile_to_tab_data(source: &str) -> Result<Tab, GenError> {
+    let score = parse(source)?;
+    Ok(to_tab(&score))
+}
+
+/// Compile Gen source to ASCII guitar tablature (for terminal display).
+///
+/// # Example
+/// ```rust
+/// use gen::compile_to_ascii_tab;
+///
+/// let source = "C D E F";
+/// let tab = compile_to_ascii_tab(source)?;
+/// println!("{}", tab);
+/// # Ok::<(), gen::GenError>(())
+/// ```
+pub fn compile_to_ascii_tab(source: &str) -> Result<String, GenError> {
+    let score = parse(source)?;
+    let tab = to_tab(&score);
+    Ok(format_tab(&tab))
 }
 
 /// Compile with mod points support for instrument-specific octave shifts.
