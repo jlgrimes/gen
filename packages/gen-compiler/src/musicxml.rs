@@ -518,6 +518,12 @@ fn element_divisions_for_beaming(element: &Element) -> u32 {
             tuplet,
             ..
         } => duration_to_divisions_high_res(*duration, *dotted, *tuplet),
+        Element::Chord {
+            duration,
+            dotted,
+            tuplet,
+            ..
+        } => duration_to_divisions_high_res(*duration, *dotted, *tuplet),
     }
 }
 
@@ -549,9 +555,10 @@ fn calculate_beam_states(elements: &[Element], time_signature: &TimeSignature) -
         let beat_start_pos = current_beat * beat_divisions;
         let beat_end_pos = beat_start_pos + beat_divisions;
 
-        // Check if current element is a beamable note
+        // Check if current element is a beamable note (chords use their shared duration)
         let is_current_beamable = match &elements[i] {
             Element::Note(note) => is_beamable(note.duration),
+            Element::Chord { duration, .. } => is_beamable(*duration),
             Element::Rest { .. } => false,
         };
 
@@ -987,6 +994,20 @@ fn write_element<W: std::io::Write>(
             write_rest(writer, *duration, *dotted, *tuplet);
             prev_tab_position // Rests don't change tab position
         }
+        Element::Chord {
+            notes,
+            duration,
+            dotted,
+            tuplet,
+            chord_annotation,
+        } => {
+            // Write harmony before chord if chord symbol exists
+            if let Some(ref chord_ann) = chord_annotation {
+                write_harmony(writer, &chord_ann.symbol, transposition);
+            }
+            write_chord_group(writer, notes, *duration, *dotted, *tuplet, beam_state, octave_shift, key_signature, transposition, clef);
+            prev_tab_position // Chords don't track tab position for now
+        }
     }
 }
 
@@ -1049,6 +1070,189 @@ fn transpose_pitch(note_name: NoteName, accidental: Accidental, diatonic: i8, ch
     let new_alter = new_semitone.rem_euclid(12) - expected_semitone;
 
     (new_note, new_alter, octave_adjustment)
+}
+
+/// Write a chord group (simultaneous notes) to MusicXML
+/// In MusicXML, the first note is written normally, subsequent notes have <chord/> tag
+fn write_chord_group<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    notes: &[Note],
+    duration: Duration,
+    dotted: bool,
+    tuplet: Option<TupletInfo>,
+    beam_state: BeamState,
+    octave_shift: i8,
+    key_signature: &KeySignature,
+    transposition: Option<&Transposition>,
+    clef: Clef,
+) {
+    for (i, note) in notes.iter().enumerate() {
+        let is_chord_member = i > 0; // First note is not a chord member
+
+        writer
+            .write_event(Event::Start(BytesStart::new("note")))
+            .unwrap();
+
+        // Add <chord/> for all notes except the first
+        if is_chord_member {
+            writer
+                .write_event(Event::Empty(BytesStart::new("chord")))
+                .unwrap();
+        }
+
+        // Determine the effective accidental
+        let effective_accidental = match note.accidental {
+            Accidental::Natural => key_signature.accidental_for_note(note.name),
+            Accidental::ForceNatural => Accidental::Natural,
+            other => other,
+        };
+
+        // Apply transposition if specified
+        let (final_note_name, final_alter, transpose_octave_adj) = if let Some(trans) = transposition {
+            transpose_pitch(note.name, effective_accidental, trans.diatonic, trans.chromatic)
+        } else {
+            let alter_value = match effective_accidental {
+                Accidental::Sharp => 1,
+                Accidental::Flat => -1,
+                Accidental::Natural | Accidental::ForceNatural => 0,
+            };
+            (note.name, alter_value, 0)
+        };
+
+        // Pitch
+        if clef == Clef::Tab {
+            writer
+                .write_event(Event::Start(BytesStart::new("unpitched")))
+                .unwrap();
+            write_text_element(writer, "display-step", note_name_to_str(final_note_name));
+            let base_octave: i8 = match note.octave {
+                Octave::DoubleLow => 2,
+                Octave::Low => 3,
+                Octave::Middle => 4,
+                Octave::High => 5,
+                Octave::DoubleHigh => 6,
+            };
+            let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
+            write_text_element(writer, "display-octave", &octave.to_string());
+            writer
+                .write_event(Event::End(BytesEnd::new("unpitched")))
+                .unwrap();
+        } else {
+            writer
+                .write_event(Event::Start(BytesStart::new("pitch")))
+                .unwrap();
+            write_text_element(writer, "step", note_name_to_str(final_note_name));
+            if final_alter != 0 {
+                write_text_element(writer, "alter", &final_alter.to_string());
+            }
+            let base_octave: i8 = match note.octave {
+                Octave::DoubleLow => 2,
+                Octave::Low => 3,
+                Octave::Middle => 4,
+                Octave::High => 5,
+                Octave::DoubleHigh => 6,
+            };
+            let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
+            write_text_element(writer, "octave", &octave.to_string());
+            writer
+                .write_event(Event::End(BytesEnd::new("pitch")))
+                .unwrap();
+        }
+
+        // Duration (shared by all notes in chord)
+        let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
+        write_text_element(writer, "duration", &divisions.to_string());
+
+        // Type
+        write_text_element(writer, "type", duration.musicxml_type());
+
+        // Dot
+        if dotted {
+            writer
+                .write_event(Event::Empty(BytesStart::new("dot")))
+                .unwrap();
+        }
+
+        // Accidental (only show explicit accidentals - not key signature implied ones)
+        match note.accidental {
+            Accidental::Sharp => write_text_element(writer, "accidental", "sharp"),
+            Accidental::Flat => write_text_element(writer, "accidental", "flat"),
+            Accidental::ForceNatural => write_text_element(writer, "accidental", "natural"),
+            Accidental::Natural => {}
+        }
+
+        // Time modification for tuplets
+        if let Some(ref tuplet_info) = tuplet {
+            writer
+                .write_event(Event::Start(BytesStart::new("time-modification")))
+                .unwrap();
+            write_text_element(writer, "actual-notes", &tuplet_info.actual_notes.to_string());
+            write_text_element(writer, "normal-notes", &tuplet_info.normal_notes.to_string());
+            writer
+                .write_event(Event::End(BytesEnd::new("time-modification")))
+                .unwrap();
+        }
+
+        // Stem direction (can be shared or individual - use default for now)
+        write_text_element(writer, "stem", "up");
+
+        // Beam state (only for first note of chord)
+        if !is_chord_member {
+            match beam_state {
+                BeamState::Begin => {
+                    let mut beam = BytesStart::new("beam");
+                    beam.push_attribute(("number", "1"));
+                    writer.write_event(Event::Start(beam)).unwrap();
+                    writer.write_event(Event::Text(BytesText::new("begin"))).unwrap();
+                    writer.write_event(Event::End(BytesEnd::new("beam"))).unwrap();
+                }
+                BeamState::Continue => {
+                    let mut beam = BytesStart::new("beam");
+                    beam.push_attribute(("number", "1"));
+                    writer.write_event(Event::Start(beam)).unwrap();
+                    writer.write_event(Event::Text(BytesText::new("continue"))).unwrap();
+                    writer.write_event(Event::End(BytesEnd::new("beam"))).unwrap();
+                }
+                BeamState::End => {
+                    let mut beam = BytesStart::new("beam");
+                    beam.push_attribute(("number", "1"));
+                    writer.write_event(Event::Start(beam)).unwrap();
+                    writer.write_event(Event::Text(BytesText::new("end"))).unwrap();
+                    writer.write_event(Event::End(BytesEnd::new("beam"))).unwrap();
+                }
+                BeamState::None => {}
+            }
+        }
+
+        // Tuplet notation (only for first note of chord, and only at tuplet boundaries)
+        if !is_chord_member {
+            if let Some(ref tuplet_info) = tuplet {
+                if tuplet_info.is_start || tuplet_info.is_stop {
+                    writer
+                        .write_event(Event::Start(BytesStart::new("notations")))
+                        .unwrap();
+                    if tuplet_info.is_start {
+                        let mut tuplet_elem = BytesStart::new("tuplet");
+                        tuplet_elem.push_attribute(("type", "start"));
+                        tuplet_elem.push_attribute(("bracket", "yes"));
+                        writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+                    }
+                    if tuplet_info.is_stop {
+                        let mut tuplet_elem = BytesStart::new("tuplet");
+                        tuplet_elem.push_attribute(("type", "stop"));
+                        writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+                    }
+                    writer
+                        .write_event(Event::End(BytesEnd::new("notations")))
+                        .unwrap();
+                }
+            }
+        }
+
+        writer
+            .write_event(Event::End(BytesEnd::new("note")))
+            .unwrap();
+    }
 }
 
 fn write_note<W: std::io::Write>(
@@ -1823,7 +2027,8 @@ C"#;
 
     #[test]
     fn test_musicxml_slur_output() {
-        let score = parse("(C D E)").unwrap();
+        // New syntax: [C D E]~ for slurred notes
+        let score = parse("[C D E]~").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain slur start and stop elements
@@ -1833,7 +2038,8 @@ C"#;
 
     #[test]
     fn test_musicxml_slur_two_notes() {
-        let score = parse("(C D)").unwrap();
+        // New syntax: [C D]~ for two slurred notes
+        let score = parse("[C D]~").unwrap();
         let xml = to_musicxml(&score);
 
         // Count slur start/stop occurrences
@@ -1846,8 +2052,8 @@ C"#;
 
     #[test]
     fn test_musicxml_slur_with_ties() {
-        // Slur containing a tie: (C-D E)
-        let score = parse("(C-D E)").unwrap();
+        // Slur containing a tie: [C-D E]~
+        let score = parse("[C-D E]~").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain both slur and tie elements
@@ -1860,17 +2066,19 @@ C"#;
     }
 
     #[test]
-    fn test_musicxml_slur_across_measures() {
-        // Slur spanning two measures (new syntax: octave BEFORE note)
-        let score = parse("(C D E F\nG A B ^C)").unwrap();
+    fn test_musicxml_chord_output() {
+        // Test chord (simultaneous notes) output
+        let score = parse("(C E G)").unwrap();
         let xml = to_musicxml(&score);
 
-        // Should contain slur start and stop
-        let slur_starts = xml.matches("<slur type=\"start\"").count();
-        let slur_stops = xml.matches("<slur type=\"stop\"").count();
+        // Should contain chord element for non-first notes
+        assert!(xml.contains("<chord/>"), "Chord members should have <chord/> tag");
 
-        assert_eq!(slur_starts, 1, "Should have exactly 1 slur start");
-        assert_eq!(slur_stops, 1, "Should have exactly 1 slur stop");
+        // Should have 3 notes (first without chord tag, 2 with chord tag)
+        let note_count = xml.matches("<note>").count();
+        let chord_count = xml.matches("<chord/>").count();
+        assert_eq!(note_count, 3, "Should have 3 notes");
+        assert_eq!(chord_count, 2, "Should have 2 chord tags (for 2nd and 3rd notes)");
     }
 
     #[test]

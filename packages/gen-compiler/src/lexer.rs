@@ -78,9 +78,12 @@ pub enum Token {
     // Ties
     Hyphen,         // -
 
-    // Slurs
+    // Chords (simultaneous notes)
     LeftParen,      // (
     RightParen,     // )
+
+    // Slurs (bracket modifier)
+    Tilde,          // ~
 
     // Repeats
     RepeatStart,    // ||:
@@ -374,6 +377,10 @@ impl<'a> Lexer<'a> {
                 ')' => {
                     self.advance();
                     Token::RightParen
+                }
+                '~' => {
+                    self.advance();
+                    Token::Tilde
                 }
                 '\n' => {
                     self.advance();

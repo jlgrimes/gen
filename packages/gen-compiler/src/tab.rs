@@ -218,6 +218,28 @@ pub fn to_tab(score: &Score) -> Tab {
                         dotted: *dotted,
                     });
                 }
+                Element::Chord { notes: chord_notes, duration, dotted, .. } => {
+                    // For chords on tab, just use the first note's position for now
+                    // A more advanced implementation could show multiple fret numbers
+                    if let Some(first_note) = chord_notes.first() {
+                        let midi = first_note.to_midi_note(key_sig, 0);
+                        let next_midi = elements.get(i + 1).and_then(|e| {
+                            if let Element::Note(n) = e {
+                                Some(n.to_midi_note(key_sig, 0))
+                            } else {
+                                None
+                            }
+                        });
+                        let position = find_best_position(midi, prev_position, next_midi);
+                        prev_position = position;
+                        tab_notes.push(TabNote {
+                            position,
+                            is_rest: false,
+                            duration_beats: duration_to_beats(duration, *dotted),
+                            dotted: *dotted,
+                        });
+                    }
+                }
             }
         }
 

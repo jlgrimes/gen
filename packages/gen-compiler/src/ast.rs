@@ -88,11 +88,15 @@ impl Default for TimeSignature {
     }
 }
 
-/// Pitch class for written-pitch transposition
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Pitch {
-    pub note: NoteName,
-    pub octave_offset: i8, // ^ = +1, ^^ = +2, _ = -1, __ = -2
+/// Written notation mode for multi-part scores
+/// Determines how notes in the source are interpreted:
+/// - Concert: Notes are written in concert pitch (default)
+/// - Transposed: Notes are written as they appear on each instrument's part (transposed)
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum WrittenNotation {
+    #[default]
+    Concert,    // Notes are in concert pitch - C on trumpet sounds C
+    Transposed, // Notes are as written for each instrument - C on trumpet IS C on the page (sounds Bb)
 }
 
 /// Mode for key signature
@@ -290,7 +294,7 @@ pub struct Metadata {
     pub composer: Option<String>,
     pub time_signature: TimeSignature,
     pub key_signature: KeySignature,
-    pub written_pitch: Pitch,
+    pub written_notation: WrittenNotation,
     pub tempo: Option<Tempo>, // Tempo with optional rhythm modifier (default 120 quarter notes if not specified)
     pub swing: Option<Swing>, // Optional swing feel (eighth or sixteenth notes)
 }
@@ -303,7 +307,7 @@ pub struct RawMetadata {
     pub composer: Option<String>,
     pub time_signature: Option<String>,
     pub key_signature: Option<String>,
-    pub written_pitch: Option<String>,
+    pub written_notation: Option<String>,
     pub tempo: Option<String>, // Can be just "120" or with rhythm "d160" or "*120"
     pub swing: Option<String>, // "/" for eighth note swing, "//" for sixteenth note swing
 }
@@ -538,11 +542,19 @@ impl Note {
     }
 }
 
-/// An element in a measure: either a note or a rest
+/// An element in a measure: a note, rest, or chord (simultaneous notes)
 #[derive(Debug, Clone, PartialEq)]
 pub enum Element {
     Note(Note),
     Rest { duration: Duration, dotted: bool, tuplet: Option<TupletInfo>, chord: Option<ChordAnnotation> },
+    /// Simultaneous notes (chord voicing) - all notes play at the same time
+    Chord {
+        notes: Vec<Note>,
+        duration: Duration,
+        dotted: bool,
+        tuplet: Option<TupletInfo>,
+        chord_annotation: Option<ChordAnnotation>,
+    },
 }
 
 impl Element {
@@ -550,7 +562,8 @@ impl Element {
     pub fn total_beats(&self, time_sig: &TimeSignature) -> f64 {
         match self {
             Element::Note(note) => note.total_beats(time_sig),
-            Element::Rest { duration, dotted, tuplet, .. } => {
+            Element::Rest { duration, dotted, tuplet, .. } |
+            Element::Chord { duration, dotted, tuplet, .. } => {
                 let base = duration.as_beats(time_sig);
                 let with_dot = if *dotted { base * 1.5 } else { base };
 

@@ -94,6 +94,11 @@ The `tempo` field accepts BPM with optional rhythm modifiers at the END:
 - `tempo: "120*"` - Dotted quarter at 120 BPM (quarter = 180 BPM, must quote)
 - `tempo: "80p*"` - Dotted half at 80 BPM (quarter = 240 BPM, must quote)
 
+**Written notation mode (for multi-part scores):**
+The `written-notation` field controls how notes are interpreted for transposing instruments:
+- `written-notation: concert` (default) - Notes are in concert pitch. A "C" for trumpet sounds as C.
+- `written-notation: transposed` - Notes are as written on each instrument's part. A "C" for trumpet IS C on the page (sounds Bb). This is useful when transcribing from conductor's scores where parts are already transposed.
+
 **Key signatures support both major and minor keys:**
 - Major keys: `C`, `G`, `D`, `A`, `E`, `B`, `F#`, `C#`, `F`, `Bb`, `Eb`, `Ab`, `Db`, `Gb`, `Cb`
 - Minor keys: Add 'm' suffix (e.g., `Am`, `Em`, `Dm`, `Cm`, `F#m`, `Bbm`, `Ebm`)
@@ -174,6 +179,38 @@ Groups apply modifiers to multiple notes at once. Octave goes BEFORE the bracket
 
 Group octave modifiers are applied **after** individual note modifiers:
 - `^[^A B _C]` results in ^^A, ^B, C (middle)
+
+**Slurs on bracket groups:**
+- `[C D E]~` = slurred notes (legato) - first note gets slur_start, last gets slur_stop
+- `[C D E]/~` = eighth notes, slurred
+- `[C D E]3/~` = eighth note triplet, slurred
+
+### Simultaneous Notes (Chords)
+Play multiple notes at the same time using parentheses:
+
+**Syntax:**
+```
+(C E G)       # Quarter note chord (C major triad)
+(C E G)p      # Half note chord
+(C E G)/     # Eighth note chord
+(C ^E G)      # Chord with mixed octaves (C4, E5, G4)
+^(C E G)      # All notes shifted up one octave
+(C# E G#)     # Accidentals on individual notes
+```
+
+**Key points:**
+- Parentheses `()` = vertical (simultaneous notes at same time)
+- Brackets `[]` = horizontal (modifiers across sequential notes)
+- Rhythm modifier applies to entire chord: `(C E G)p` = all notes are half note duration
+- Each note can have its own octave: `(C ^E G)` = C4, E5, G4
+- Group octave modifier shifts all: `^(C E G)` = C5, E5, G5
+
+**Examples:**
+```
+(C E G) (D F A) (E G B) (F A C)  # Four quarter note chords
+[(C E) (D F)]//                   # Two sixteenth note chords (in bracket group)
+(C E G)o                          # Whole note C major chord
+```
 
 ### Measure Octave Modifiers
 Apply octave shift to ALL notes in a measure:

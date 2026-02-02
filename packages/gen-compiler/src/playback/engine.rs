@@ -284,7 +284,8 @@ pub fn generate_playback_data(
                         with_dot
                     }
                 },
-                Element::Rest { duration: rest_dur, dotted, tuplet, .. } => {
+                Element::Rest { duration: rest_dur, dotted, tuplet, .. } |
+                Element::Chord { duration: rest_dur, dotted, tuplet, .. } => {
                     let base = rest_dur.as_beats(&score.metadata.time_signature);
                     let with_dot = if *dotted { base * 1.5 } else { base };
                     if let Some(t) = tuplet {
@@ -334,7 +335,8 @@ pub fn generate_playback_data(
                         with_dot
                     }
                 },
-                Element::Rest { duration: rest_dur, dotted, tuplet, .. } => {
+                Element::Rest { duration: rest_dur, dotted, tuplet, .. } |
+                Element::Chord { duration: rest_dur, dotted, tuplet, .. } => {
                     let base = rest_dur.as_beats(&score.metadata.time_signature);
                     let with_dot = if *dotted { base * 1.5 } else { base };
                     if let Some(t) = tuplet {
@@ -442,6 +444,30 @@ pub fn generate_playback_data(
                     // Rests just advance time
                     pending_tie = None;
                 }
+                Element::Chord { notes: chord_notes, .. } => {
+                    // Simultaneous notes - create a PlaybackNote for each note in the chord
+                    let beat_in_measure = current_time - measure_start_time;
+                    let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
+
+                    for note in chord_notes {
+                        let display_midi_base = note.to_midi_note(&current_key, total_offset);
+                        let display_midi = (display_midi_base as i16 + transposition_chromatic as i16).clamp(0, 127) as u8;
+                        notes.push(PlaybackNote {
+                            midi_note: note.to_midi_note(&current_key, octave_shift),
+                            display_midi_note: display_midi,
+                            start_time: current_time,
+                            duration,
+                            note_index,
+                            measure_number,
+                            beat_in_measure,
+                            osmd_timestamp: osmd_quarter_time,
+                            osmd_match_key: format!("{}_{:.3}", display_midi, osmd_quarter_time),
+                            instrument: None,
+                        });
+                        note_index += 1;
+                    }
+                    pending_tie = None;
+                }
             }
 
             current_time += duration;            // Playback time (triplet-adjusted)
@@ -523,6 +549,15 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
         // Get the instrument soundfont ID for playback routing
         let instrument_id = part.instrument.soundfont_id().to_string();
 
+        // Calculate written notation transposition offset
+        // When written_notation is Transposed, notes are in the instrument's written pitch,
+        // so we need to apply the transposition to get concert pitch for playback
+        // (instrument.transposition() returns negative values for how much lower concert pitch is)
+        let written_notation_offset: i8 = match score.metadata.written_notation {
+            WrittenNotation::Transposed => part.instrument.transposition(),
+            WrittenNotation::Concert => 0,
+        };
+
         // Pre-calculate OSMD timestamps for each measure in this part
         let mut measure_osmd_times: Vec<f64> = Vec::with_capacity(part.measures.len());
         let mut osmd_time = 0.0;
@@ -541,7 +576,8 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             with_dot
                         }
                     },
-                    Element::Rest { duration: rest_dur, dotted, tuplet, .. } => {
+                    Element::Rest { duration: rest_dur, dotted, tuplet, .. } |
+                    Element::Chord { duration: rest_dur, dotted, tuplet, .. } => {
                         let base = rest_dur.as_beats(&score.metadata.time_signature);
                         let with_dot = if *dotted { base * 1.5 } else { base };
                         if let Some(t) = tuplet {
@@ -588,7 +624,8 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             with_dot
                         }
                     },
-                    Element::Rest { duration: rest_dur, dotted, tuplet, .. } => {
+                    Element::Rest { duration: rest_dur, dotted, tuplet, .. } |
+                    Element::Chord { duration: rest_dur, dotted, tuplet, .. } => {
                         let base = rest_dur.as_beats(&score.metadata.time_signature);
                         let with_dot = if *dotted { base * 1.5 } else { base };
                         if let Some(t) = tuplet {
@@ -620,13 +657,15 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             }
                         }
 
-                        // Calculate MIDI note with octave shift for playback
+                        // Calculate MIDI note with octave shift and written notation transposition for playback
                         let base_midi = note.to_midi_note(&current_key, 0);
-                        let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
+                        // Apply octave shift and written notation transposition
+                        // written_notation_offset converts transposed notation to concert pitch for playback
+                        let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12) + (written_notation_offset as i16)).clamp(0, 127) as u8;
 
                         // Display MIDI includes the octave shift because MusicXML applies it,
-                        // so OSMD's halfTone will reflect the shifted octave
-                        let display_midi_note = midi_note;
+                        // so OSMD's halfTone will reflect the shifted octave (but NOT written notation transposition)
+                        let display_midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
 
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         let beat_in_measure = current_time - measure_start_time;
@@ -695,6 +734,35 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                     osmd_timestamp: osmd_quarter_time,
                                 });
                             }
+                        }
+                        pending_tie = None;
+                    }
+                    Element::Chord { notes: chord_notes, .. } => {
+                        // Simultaneous notes for multi-part scores
+                        let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
+                        let beat_in_measure = current_time - measure_start_time;
+
+                        for note in chord_notes {
+                            let base_midi = note.to_midi_note(&current_key, 0);
+                            // Apply octave shift and written notation transposition for playback
+                            let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12) + (written_notation_offset as i16)).clamp(0, 127) as u8;
+                            // Display MIDI does NOT include written notation transposition
+                            let display_midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
+                            let osmd_match_key = format!("{}_{}_{:.3}", part_idx, display_midi_note, osmd_quarter_time);
+
+                            notes.push(PlaybackNote {
+                                midi_note,
+                                display_midi_note,
+                                start_time: current_time,
+                                duration,
+                                note_index: global_note_index,
+                                measure_number,
+                                beat_in_measure,
+                                osmd_timestamp: osmd_quarter_time,
+                                osmd_match_key,
+                                instrument: Some(instrument_id.clone()),
+                            });
+                            global_note_index += 1;
                         }
                         pending_tie = None;
                     }
