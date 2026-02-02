@@ -668,6 +668,8 @@ pub enum Element {
         dotted: bool,
         tuplet: Option<TupletInfo>,
         chord_annotation: Option<ChordAnnotation>,
+        slur_start: bool,
+        slur_stop: bool,
     },
 }
 

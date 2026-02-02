@@ -847,11 +847,15 @@ impl Parser {
 
                     // Apply slur markers if this is a slur group [...]~
                     if is_slur {
-                        if let Some(Element::Note(note)) = grouped_elements.first_mut() {
-                            note.slur_start = true;
+                        match grouped_elements.first_mut() {
+                            Some(Element::Note(note)) => note.slur_start = true,
+                            Some(Element::Chord { slur_start, .. }) => *slur_start = true,
+                            _ => {}
                         }
-                        if let Some(Element::Note(note)) = grouped_elements.last_mut() {
-                            note.slur_stop = true;
+                        match grouped_elements.last_mut() {
+                            Some(Element::Note(note)) => note.slur_stop = true,
+                            Some(Element::Chord { slur_stop, .. }) => *slur_stop = true,
+                            _ => {}
                         }
                     }
 
@@ -1117,7 +1121,7 @@ impl Parser {
                             chord: None,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, chord_annotation, .. } => {
+                    Element::Chord { mut notes, duration, dotted, chord_annotation, slur_start, slur_stop, .. } => {
                         // If chord doesn't have explicit duration, use tuplet's default
                         let final_duration = if duration == Duration::Quarter {
                             tuplet_context.default_duration
@@ -1136,6 +1140,8 @@ impl Parser {
                             dotted,
                             tuplet: Some(tuplet_info),
                             chord_annotation,
+                            slur_start,
+                            slur_stop,
                         }
                     }
                 };
@@ -1183,7 +1189,7 @@ impl Parser {
                             chord: None,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation } => {
+                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation, slur_start, slur_stop } => {
                         // If chord doesn't have explicit duration, use group's rhythm
                         let final_duration = if duration == Duration::Quarter && group_duration != Duration::Quarter {
                             group_duration
@@ -1207,6 +1213,8 @@ impl Parser {
                             dotted: final_dotted,
                             tuplet,
                             chord_annotation,
+                            slur_start,
+                            slur_stop,
                         }
                     }
                 };
@@ -1325,6 +1333,8 @@ impl Parser {
             dotted,
             tuplet: None,
             chord_annotation: None,
+            slur_start: false,
+            slur_stop: false,
         })
     }
 
@@ -3662,6 +3672,100 @@ time-signature: 4/4
             assert_eq!(*duration, Duration::Half);
         } else {
             panic!("Expected rest as first element of voice 2");
+        }
+    }
+
+    #[test]
+    fn test_slur_on_chords() {
+        // Slur on chords inside bracket group: [(C E) (D F) (E G)]~
+        let score = parse("[(C E) (D F) (E G)]~").unwrap();
+        let elements = &score.measures[0].elements;
+
+        assert_eq!(elements.len(), 3); // Three chord elements
+
+        // First chord should have slur_start
+        if let Element::Chord { notes, slur_start, slur_stop, .. } = &elements[0] {
+            assert_eq!(notes.len(), 2);
+            assert_eq!(notes[0].name, NoteName::C);
+            assert_eq!(notes[1].name, NoteName::E);
+            assert!(*slur_start, "First chord should have slur_start");
+            assert!(!*slur_stop, "First chord should not have slur_stop");
+        } else {
+            panic!("Expected chord element");
+        }
+
+        // Middle chord should have neither
+        if let Element::Chord { slur_start, slur_stop, .. } = &elements[1] {
+            assert!(!*slur_start, "Middle chord should not have slur_start");
+            assert!(!*slur_stop, "Middle chord should not have slur_stop");
+        } else {
+            panic!("Expected chord element");
+        }
+
+        // Last chord should have slur_stop
+        if let Element::Chord { notes, slur_start, slur_stop, .. } = &elements[2] {
+            assert_eq!(notes.len(), 2);
+            assert_eq!(notes[0].name, NoteName::E);
+            assert_eq!(notes[1].name, NoteName::G);
+            assert!(!*slur_start, "Last chord should not have slur_start");
+            assert!(*slur_stop, "Last chord should have slur_stop");
+        } else {
+            panic!("Expected chord element");
+        }
+    }
+
+    #[test]
+    fn test_slur_on_chords_with_rhythm() {
+        // Slur on chords with rhythm modifier: [(C E) (D F)]///~
+        let score = parse("[(C E) (D F)]///~").unwrap();
+        let elements = &score.measures[0].elements;
+
+        assert_eq!(elements.len(), 2);
+
+        // First chord: slur_start, 32nd note duration
+        if let Element::Chord { duration, slur_start, slur_stop, .. } = &elements[0] {
+            assert_eq!(*duration, Duration::ThirtySecond);
+            assert!(*slur_start);
+            assert!(!*slur_stop);
+        } else {
+            panic!("Expected chord element");
+        }
+
+        // Last chord: slur_stop
+        if let Element::Chord { duration, slur_start, slur_stop, .. } = &elements[1] {
+            assert_eq!(*duration, Duration::ThirtySecond);
+            assert!(!*slur_start);
+            assert!(*slur_stop);
+        } else {
+            panic!("Expected chord element");
+        }
+    }
+
+    #[test]
+    fn test_slur_mixed_notes_and_chords() {
+        // Slur starting on note, ending on chord: [C (D F)]~
+        let score = parse("[C (D F)]~").unwrap();
+        let elements = &score.measures[0].elements;
+
+        assert_eq!(elements.len(), 2);
+
+        // First element: Note with slur_start
+        if let Element::Note(n) = &elements[0] {
+            assert_eq!(n.name, NoteName::C);
+            assert!(n.slur_start);
+            assert!(!n.slur_stop);
+        } else {
+            panic!("Expected note element");
+        }
+
+        // Second element: Chord with slur_stop
+        if let Element::Chord { notes, slur_start, slur_stop, .. } = &elements[1] {
+            assert_eq!(notes[0].name, NoteName::D);
+            assert_eq!(notes[1].name, NoteName::F);
+            assert!(!*slur_start);
+            assert!(*slur_stop);
+        } else {
+            panic!("Expected chord element");
         }
     }
 }

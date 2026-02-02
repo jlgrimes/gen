@@ -1106,12 +1106,14 @@ fn write_element<W: std::io::Write>(
             dotted,
             tuplet,
             chord_annotation,
+            slur_start,
+            slur_stop,
         } => {
             // Write harmony before chord if chord symbol exists
             if let Some(ref chord_ann) = chord_annotation {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
-            write_chord_group(writer, notes, *duration, *dotted, *tuplet, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice);
+            write_chord_group(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice);
             prev_tab_position // Chords don't track tab position for now
         }
     }
@@ -1186,6 +1188,8 @@ fn write_chord_group<W: std::io::Write>(
     duration: Duration,
     dotted: bool,
     tuplet: Option<TupletInfo>,
+    slur_start: bool,
+    slur_stop: bool,
     beam_state: BeamState,
     octave_shift: i8,
     key_signature: &KeySignature,
@@ -1365,11 +1369,12 @@ fn write_chord_group<W: std::io::Write>(
             }
         }
 
-        // Notations (tuplet markers only for first note, ties for all notes)
+        // Notations (tuplet markers only for first note, ties for all notes, slurs only for first note)
         let has_tuplet_notation = !is_chord_member && tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
         let has_tie_notation = note.tie_start || note.tie_stop;
+        let has_slur_notation = !is_chord_member && (slur_start || slur_stop);
 
-        if has_tuplet_notation || has_tie_notation {
+        if has_tuplet_notation || has_tie_notation || has_slur_notation {
             writer
                 .write_event(Event::Start(BytesStart::new("notations")))
                 .unwrap();
@@ -1384,6 +1389,22 @@ fn write_chord_group<W: std::io::Write>(
                 let mut tied = BytesStart::new("tied");
                 tied.push_attribute(("type", "stop"));
                 writer.write_event(Event::Empty(tied)).unwrap();
+            }
+
+            // Slur notations (only for first note of chord)
+            if !is_chord_member {
+                if slur_start {
+                    let mut slur = BytesStart::new("slur");
+                    slur.push_attribute(("type", "start"));
+                    slur.push_attribute(("number", "1"));
+                    writer.write_event(Event::Empty(slur)).unwrap();
+                }
+                if slur_stop {
+                    let mut slur = BytesStart::new("slur");
+                    slur.push_attribute(("type", "stop"));
+                    slur.push_attribute(("number", "1"));
+                    writer.write_event(Event::Empty(slur)).unwrap();
+                }
             }
 
             // Tuplet notation (only for first note of chord)
