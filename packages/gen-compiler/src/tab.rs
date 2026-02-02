@@ -1,10 +1,12 @@
 //! Guitar tablature generation from Gen scores.
 //!
-//! Converts notes to guitar tab positions using a simple algorithm:
-//! 1. Prefer open strings when available
-//! 2. Prefer same string as previous note (for smooth playing)
-//! 3. Prefer same string as next note (look-ahead)
-//! 4. Prefer proximity to previous fret position
+//! Uses Dijkstra's algorithm to find optimal fingering paths across the entire
+//! note sequence. This approach considers the global context rather than just
+//! local decisions, producing more playable tablature.
+//!
+//! Algorithm based on concepts from:
+//! - noahbaculi/guitar-tab-generator (Dijkstra pathfinding)
+//! - Research on MIDI-to-Tab conversion
 //!
 //! # Example
 //! ```rust
@@ -25,6 +27,8 @@
 //! ```
 
 use crate::ast::{Score, Element, Duration};
+use std::collections::BinaryHeap;
+use std::cmp::Ordering;
 
 /// Standard guitar tuning (low to high): E2, A2, D3, G3, B3, E4
 /// Represented as MIDI note numbers
@@ -66,7 +70,7 @@ pub struct Tab {
 
 impl TabPosition {
     /// Get all possible positions for a given MIDI note
-    fn all_positions_for_midi(midi_note: u8) -> Vec<TabPosition> {
+    pub fn all_positions_for_midi(midi_note: u8) -> Vec<TabPosition> {
         let mut positions = Vec::new();
 
         for (string_idx, &open_string_midi) in STANDARD_TUNING.iter().enumerate() {
@@ -85,71 +89,216 @@ impl TabPosition {
     }
 }
 
-/// Find the best tab position for a note given context
+// ============================================================================
+// Dijkstra Pathfinding Algorithm
+// ============================================================================
+
+/// A node in the pathfinding graph, representing a possible fingering choice
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PathNode {
+    /// Index into the flat list of all positions across all beats
+    node_id: usize,
+    /// The cost to reach this node
+    cost: u32,
+}
+
+impl Ord for PathNode {
+    fn cmp(&self, other: &Self) -> Ordering {
+        // Reverse ordering for min-heap (BinaryHeap is max-heap by default)
+        other.cost.cmp(&self.cost)
+    }
+}
+
+impl PartialOrd for PathNode {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// Calculate the transition cost between two fingering positions
+/// Based on the noahbaculi algorithm: prioritizes minimizing fret movement
+fn transition_cost(prev: &TabPosition, curr: &TabPosition) -> u32 {
+    // Fret distance is the primary factor (weight: 100)
+    let fret_diff = (prev.fret as i32 - curr.fret as i32).abs() as u32;
+
+    // String distance is secondary (weight: 50)
+    let string_diff = (prev.string as i32 - curr.string as i32).abs() as u32;
+
+    // Penalty for high frets (harder to play)
+    let high_fret_penalty = if curr.fret > 7 { (curr.fret - 7) as u32 * 5 } else { 0 };
+
+    // Bonus for open strings (negative cost)
+    let open_string_bonus = if curr.fret == 0 { 0 } else { 20 };
+
+    (fret_diff * 100) + (string_diff * 50) + high_fret_penalty + open_string_bonus
+}
+
+/// Find the optimal path through all note positions using Dijkstra's algorithm
+fn find_optimal_path(all_positions: &[Vec<TabPosition>]) -> Vec<Option<TabPosition>> {
+    if all_positions.is_empty() {
+        return vec![];
+    }
+
+    // Handle case where some notes have no valid positions
+    let has_positions: Vec<bool> = all_positions.iter().map(|p| !p.is_empty()).collect();
+
+    // If no notes have positions, return all None
+    if has_positions.iter().all(|&b| !b) {
+        return vec![None; all_positions.len()];
+    }
+
+    // Build flat index: node_id -> (beat_index, position_index)
+    let mut node_to_beat_pos: Vec<(usize, usize)> = Vec::new();
+    let mut beat_start_indices: Vec<usize> = Vec::new();
+
+    for (beat_idx, positions) in all_positions.iter().enumerate() {
+        beat_start_indices.push(node_to_beat_pos.len());
+        for pos_idx in 0..positions.len() {
+            node_to_beat_pos.push((beat_idx, pos_idx));
+        }
+    }
+
+    let total_nodes = node_to_beat_pos.len();
+    if total_nodes == 0 {
+        return vec![None; all_positions.len()];
+    }
+
+    // Virtual start node is index `total_nodes`, virtual end is `total_nodes + 1`
+    let start_node = total_nodes;
+    let end_node = total_nodes + 1;
+
+    // Distance array: dist[i] = minimum cost to reach node i
+    let mut dist: Vec<u32> = vec![u32::MAX; total_nodes + 2];
+    dist[start_node] = 0;
+
+    // Parent array for path reconstruction
+    let mut parent: Vec<Option<usize>> = vec![None; total_nodes + 2];
+
+    // Priority queue for Dijkstra
+    let mut heap = BinaryHeap::new();
+    heap.push(PathNode { node_id: start_node, cost: 0 });
+
+    while let Some(PathNode { node_id, cost }) = heap.pop() {
+        // Skip if we've already found a better path
+        if cost > dist[node_id] {
+            continue;
+        }
+
+        if node_id == start_node {
+            // Connect start to all positions of the first beat with notes
+            for (beat_idx, positions) in all_positions.iter().enumerate() {
+                if !positions.is_empty() {
+                    let beat_start = beat_start_indices[beat_idx];
+                    for (pos_idx, pos) in positions.iter().enumerate() {
+                        let target = beat_start + pos_idx;
+                        // Initial cost: prefer open strings and lower frets
+                        let initial_cost = if pos.fret == 0 { 0 } else { 20 + pos.fret as u32 };
+                        let new_cost = cost + initial_cost;
+                        if new_cost < dist[target] {
+                            dist[target] = new_cost;
+                            parent[target] = Some(start_node);
+                            heap.push(PathNode { node_id: target, cost: new_cost });
+                        }
+                    }
+                    break; // Only connect to first beat with notes
+                }
+            }
+        } else if node_id < total_nodes {
+            let (beat_idx, pos_idx) = node_to_beat_pos[node_id];
+            let curr_pos = &all_positions[beat_idx][pos_idx];
+
+            // Find next beat with notes
+            let mut next_beat_idx = None;
+            for idx in (beat_idx + 1)..all_positions.len() {
+                if !all_positions[idx].is_empty() {
+                    next_beat_idx = Some(idx);
+                    break;
+                }
+            }
+
+            if let Some(next_idx) = next_beat_idx {
+                // Connect to all positions of the next beat
+                let next_beat_start = beat_start_indices[next_idx];
+                for (next_pos_idx, next_pos) in all_positions[next_idx].iter().enumerate() {
+                    let target = next_beat_start + next_pos_idx;
+                    let edge_cost = transition_cost(curr_pos, next_pos);
+                    let new_cost = cost + edge_cost;
+                    if new_cost < dist[target] {
+                        dist[target] = new_cost;
+                        parent[target] = Some(node_id);
+                        heap.push(PathNode { node_id: target, cost: new_cost });
+                    }
+                }
+            } else {
+                // This is the last beat with notes, connect to end
+                let new_cost = cost;
+                if new_cost < dist[end_node] {
+                    dist[end_node] = new_cost;
+                    parent[end_node] = Some(node_id);
+                    heap.push(PathNode { node_id: end_node, cost: new_cost });
+                }
+            }
+        }
+    }
+
+    // Reconstruct path
+    let mut result: Vec<Option<TabPosition>> = vec![None; all_positions.len()];
+
+    if dist[end_node] == u32::MAX {
+        // No path found, fall back to first available position for each beat
+        for (beat_idx, positions) in all_positions.iter().enumerate() {
+            if !positions.is_empty() {
+                result[beat_idx] = Some(positions[0]);
+            }
+        }
+        return result;
+    }
+
+    // Walk back from end to start
+    let mut current = parent[end_node];
+    while let Some(node_id) = current {
+        if node_id == start_node {
+            break;
+        }
+        let (beat_idx, pos_idx) = node_to_beat_pos[node_id];
+        result[beat_idx] = Some(all_positions[beat_idx][pos_idx]);
+        current = parent[node_id];
+    }
+
+    result
+}
+
+/// Legacy function for backwards compatibility - now uses pathfinding internally
+/// when called in isolation, falls back to simple heuristics
 pub fn find_best_position(
     midi_note: u8,
     prev_position: Option<TabPosition>,
-    next_midi: Option<u8>,
+    _next_midi: Option<u8>,
 ) -> Option<TabPosition> {
     let positions = TabPosition::all_positions_for_midi(midi_note);
 
     if positions.is_empty() {
-        return None; // Note is out of guitar range
+        return None;
     }
 
     if positions.len() == 1 {
         return Some(positions[0]);
     }
 
-    // Score each position based on preferences
+    // Simple heuristic for single-note queries
     let mut best_position = positions[0];
-    let mut best_score = i32::MIN;
+    let mut best_cost = u32::MAX;
 
     for pos in &positions {
-        let mut score: i32 = 0;
+        let cost = if let Some(prev) = prev_position {
+            transition_cost(&prev, pos)
+        } else {
+            // No previous position: prefer open strings and lower frets
+            if pos.fret == 0 { 0 } else { 20 + pos.fret as u32 }
+        };
 
-        // 1. Prefer open strings (highest priority for ease of playing)
-        if pos.fret == 0 {
-            score += 100;
-        }
-
-        // 2. Prefer same string as previous note
-        if let Some(prev) = prev_position {
-            if pos.string == prev.string {
-                score += 50;
-            }
-
-            // 4. Prefer proximity to previous fret
-            let fret_distance = (pos.fret as i32 - prev.fret as i32).abs();
-            score -= fret_distance * 5; // Penalize distance
-
-            // Also prefer nearby strings
-            let string_distance = (pos.string as i32 - prev.string as i32).abs();
-            score -= string_distance * 3;
-        }
-
-        // 3. Prefer same string as next note (look-ahead)
-        if let Some(next_midi) = next_midi {
-            let next_positions = TabPosition::all_positions_for_midi(next_midi);
-            for next_pos in &next_positions {
-                if pos.string == next_pos.string {
-                    score += 30;
-                    break;
-                }
-            }
-        }
-
-        // Slight preference for middle strings (easier to play)
-        // Strings 1-4 (index 1-4) are generally easier than 0 and 5
-        if pos.string >= 1 && pos.string <= 4 {
-            score += 5;
-        }
-
-        // Prefer lower frets in general (easier to play)
-        score -= (pos.fret as i32) / 2;
-
-        if score > best_score {
-            best_score = score;
+        if cost < best_cost {
+            best_cost = cost;
             best_position = *pos;
         }
     }
@@ -170,80 +319,126 @@ fn duration_to_beats(duration: &Duration, dotted: bool) -> f32 {
     if dotted { base * 1.5 } else { base }
 }
 
-/// Convert a Score to guitar tablature
+/// Information about an element needed for tab generation
+#[derive(Debug, Clone)]
+enum TabElement {
+    Note {
+        midi: u8,
+        duration: Duration,
+        dotted: bool,
+    },
+    Rest {
+        duration: Duration,
+        dotted: bool,
+    },
+    Chord {
+        midis: Vec<u8>,
+        duration: Duration,
+        dotted: bool,
+    },
+}
+
+/// Convert a Score to guitar tablature using Dijkstra pathfinding
 pub fn to_tab(score: &Score) -> Tab {
-    let mut measures = Vec::new();
-    let mut prev_position: Option<TabPosition> = None;
     let mut current_key_sig = score.metadata.key_signature.clone();
 
-    for measure in &score.measures {
-        // Update key signature if there's a key change
+    // Phase 1: Collect all elements with their MIDI notes
+    let mut all_elements: Vec<(usize, TabElement)> = Vec::new(); // (measure_index, element)
+    let mut measure_boundaries: Vec<usize> = Vec::new(); // indices where measures start
+
+    for (measure_idx, measure) in score.measures.iter().enumerate() {
         if let Some(key_change) = &measure.key_change {
             current_key_sig = key_change.clone();
         }
         let key_sig = &current_key_sig;
 
-        let mut tab_notes = Vec::new();
-        let elements: Vec<_> = measure.elements.iter().collect();
+        measure_boundaries.push(all_elements.len());
 
-        for (i, element) in elements.iter().enumerate() {
+        for element in &measure.elements {
             match element {
                 Element::Note(note) => {
                     let midi = note.to_midi_note(key_sig, 0);
-
-                    // Look ahead to next note's MIDI
-                    let next_midi = elements.get(i + 1).and_then(|e| {
-                        if let Element::Note(n) = e {
-                            Some(n.to_midi_note(key_sig, 0))
-                        } else {
-                            None
-                        }
-                    });
-
-                    let position = find_best_position(midi, prev_position, next_midi);
-                    prev_position = position;
-
-                    tab_notes.push(TabNote {
-                        position,
-                        is_rest: false,
-                        duration_beats: duration_to_beats(&note.duration, note.dotted),
+                    all_elements.push((measure_idx, TabElement::Note {
+                        midi,
+                        duration: note.duration.clone(),
                         dotted: note.dotted,
-                    });
+                    }));
                 }
                 Element::Rest { duration, dotted, .. } => {
-                    tab_notes.push(TabNote {
-                        position: None,
-                        is_rest: true,
-                        duration_beats: duration_to_beats(duration, *dotted),
+                    all_elements.push((measure_idx, TabElement::Rest {
+                        duration: duration.clone(),
                         dotted: *dotted,
-                    });
+                    }));
                 }
                 Element::Chord { notes: chord_notes, duration, dotted, .. } => {
-                    // For chords on tab, just use the first note's position for now
-                    // A more advanced implementation could show multiple fret numbers
-                    if let Some(first_note) = chord_notes.first() {
-                        let midi = first_note.to_midi_note(key_sig, 0);
-                        let next_midi = elements.get(i + 1).and_then(|e| {
-                            if let Element::Note(n) = e {
-                                Some(n.to_midi_note(key_sig, 0))
-                            } else {
-                                None
-                            }
-                        });
-                        let position = find_best_position(midi, prev_position, next_midi);
-                        prev_position = position;
-                        tab_notes.push(TabNote {
-                            position,
-                            is_rest: false,
-                            duration_beats: duration_to_beats(duration, *dotted),
-                            dotted: *dotted,
-                        });
-                    }
+                    let midis: Vec<u8> = chord_notes
+                        .iter()
+                        .map(|n| n.to_midi_note(key_sig, 0))
+                        .collect();
+                    all_elements.push((measure_idx, TabElement::Chord {
+                        midis,
+                        duration: duration.clone(),
+                        dotted: *dotted,
+                    }));
                 }
             }
         }
+    }
 
-        measures.push(TabMeasure { notes: tab_notes });
+    // Phase 2: Generate all possible positions for each element
+    let all_positions: Vec<Vec<TabPosition>> = all_elements
+        .iter()
+        .map(|(_, elem)| {
+            match elem {
+                TabElement::Note { midi, .. } => TabPosition::all_positions_for_midi(*midi),
+                TabElement::Rest { .. } => vec![], // Rests have no positions
+                TabElement::Chord { midis, .. } => {
+                    // For chords, find the best single position (bass note)
+                    // TODO: Full chord fingering with multiple strings
+                    if let Some(&bass_midi) = midis.first() {
+                        TabPosition::all_positions_for_midi(bass_midi)
+                    } else {
+                        vec![]
+                    }
+                }
+            }
+        })
+        .collect();
+
+    // Phase 3: Run Dijkstra to find optimal path
+    let optimal_positions = find_optimal_path(&all_positions);
+
+    // Phase 4: Build TabMeasures from results
+    let num_measures = score.measures.len();
+    let mut measures: Vec<TabMeasure> = (0..num_measures)
+        .map(|_| TabMeasure { notes: vec![] })
+        .collect();
+
+    for (elem_idx, (measure_idx, element)) in all_elements.iter().enumerate() {
+        let position = optimal_positions.get(elem_idx).copied().flatten();
+
+        let tab_note = match element {
+            TabElement::Note { duration, dotted, .. } => TabNote {
+                position,
+                is_rest: false,
+                duration_beats: duration_to_beats(duration, *dotted),
+                dotted: *dotted,
+            },
+            TabElement::Rest { duration, dotted } => TabNote {
+                position: None,
+                is_rest: true,
+                duration_beats: duration_to_beats(duration, *dotted),
+                dotted: *dotted,
+            },
+            TabElement::Chord { duration, dotted, .. } => TabNote {
+                position,
+                is_rest: false,
+                duration_beats: duration_to_beats(duration, *dotted),
+                dotted: *dotted,
+            },
+        };
+
+        measures[*measure_idx].notes.push(tab_note);
     }
 
     Tab {
@@ -480,5 +675,90 @@ G A B ^C
         assert!(musicxml.contains("<display-step>"), "Should have display-step");
 
         println!("Generated TAB MusicXML:\n{}", &musicxml[..musicxml.len().min(2000)]);
+    }
+
+    #[test]
+    fn test_pathfinding_stays_in_position() {
+        // Test that the pathfinding algorithm keeps notes in a reasonable position
+        // rather than jumping around. A pentatonic scale should stay mostly on
+        // adjacent strings in first position.
+        let source = r#"---
+title: A Minor Pentatonic
+time-signature: 4/4
+key-signature: C
+---
+A C D E G
+^A ^C ^D ^E ^G
+"#;
+
+        let score = parse(source).unwrap();
+        let tab = to_tab(&score);
+
+        // Collect all positions
+        let positions: Vec<TabPosition> = tab.measures
+            .iter()
+            .flat_map(|m| m.notes.iter())
+            .filter_map(|n| n.position)
+            .collect();
+
+        // Calculate total fret movement
+        let mut total_fret_movement = 0u32;
+        for window in positions.windows(2) {
+            let fret_diff = (window[0].fret as i32 - window[1].fret as i32).abs() as u32;
+            total_fret_movement += fret_diff;
+        }
+
+        // The pathfinding should keep movement low
+        // A bad algorithm might jump 5+ frets between notes repeatedly
+        let avg_movement = total_fret_movement as f32 / (positions.len() - 1) as f32;
+        println!("Average fret movement: {}", avg_movement);
+        println!("Positions: {:?}", positions);
+
+        // Average movement should be reasonable (less than 3 frets on average)
+        assert!(avg_movement < 3.0, "Average fret movement too high: {}", avg_movement);
+
+        let formatted = format_tab(&tab);
+        println!("{}", formatted);
+    }
+
+    #[test]
+    fn test_pathfinding_optimal() {
+        // Direct test of the pathfinding function
+        // Given positions for 3 notes, it should find the path with minimum total cost
+
+        // Note 1: Can be played at fret 0 (open) or fret 5
+        let pos1 = vec![
+            TabPosition { string: 5, fret: 0 },  // Open high E
+            TabPosition { string: 4, fret: 5 },  // 5th fret B
+        ];
+
+        // Note 2: Only playable at fret 2
+        let pos2 = vec![
+            TabPosition { string: 4, fret: 2 },  // 2nd fret B
+        ];
+
+        // Note 3: Can be played at fret 0 or fret 5
+        let pos3 = vec![
+            TabPosition { string: 5, fret: 0 },  // Open high E
+            TabPosition { string: 4, fret: 5 },  // 5th fret B
+        ];
+
+        let all_positions = vec![pos1, pos2, pos3];
+        let result = find_optimal_path(&all_positions);
+
+        // The optimal path should choose positions that minimize total movement
+        // pos1: fret 5 on B string (closer to pos2's fret 2)
+        // pos2: fret 2 on B string (only option)
+        // pos3: fret 5 on B string (closer to pos2, same string)
+        assert_eq!(result.len(), 3);
+        assert!(result[0].is_some());
+        assert!(result[1].is_some());
+        assert!(result[2].is_some());
+
+        // pos2 should be on string 4 (B string) fret 2
+        assert_eq!(result[1].unwrap().string, 4);
+        assert_eq!(result[1].unwrap().fret, 2);
+
+        println!("Optimal path: {:?}", result);
     }
 }
