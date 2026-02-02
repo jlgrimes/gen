@@ -257,7 +257,8 @@ pub fn generate_playback_data(
     let mut notes = Vec::new();
     let mut chords = Vec::new();
     let mut current_key = score.metadata.key_signature.clone();
-    let mut pending_tie: Option<(usize, f64)> = None; // (note index, accumulated duration)
+    // Track pending ties by MIDI note: maps midi_note -> (note index in notes vec, accumulated duration)
+    let mut pending_ties: std::collections::HashMap<u8, (usize, f64)> = std::collections::HashMap::new();
     let mut note_index = 0usize;
 
     // Calculate conversion factor from time-signature beats to quarter-note beats for OSMD matching
@@ -371,6 +372,8 @@ pub fn generate_playback_data(
                         }
                     }
 
+                    let midi_note = note.to_midi_note(&current_key, octave_shift);
+
                     if note.tie_start && !note.tie_stop {
                         // Start of a tied group - create note and track it
                         let note_idx = notes.len();
@@ -379,7 +382,7 @@ pub fn generate_playback_data(
                         let display_midi = (display_midi_base as i16 + transposition_chromatic as i16).clamp(0, 127) as u8;
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         notes.push(PlaybackNote {
-                            midi_note: note.to_midi_note(&current_key, octave_shift), // Playback pitch (with octave shift, no clef offset)
+                            midi_note, // Playback pitch (with octave shift, no clef offset)
                             display_midi_note: display_midi, // Display pitch (with full offset + transposition)
                             start_time: current_time,
                             duration,
@@ -391,18 +394,17 @@ pub fn generate_playback_data(
                             instrument: None, // Single-part scores use frontend instrument selection
                         });
                         note_index += 1;
-                        pending_tie = Some((note_idx, duration));
+                        pending_ties.insert(midi_note, (note_idx, duration));
                     } else if note.tie_stop && note.tie_start {
                         // Middle of a tied group - extend the first note's duration
-                        if let Some((idx, accumulated)) = pending_tie {
+                        if let Some((idx, accumulated)) = pending_ties.get(&midi_note).copied() {
                             notes[idx].duration = accumulated + duration;
-                            pending_tie = Some((idx, accumulated + duration));
+                            pending_ties.insert(midi_note, (idx, accumulated + duration));
                         }
                     } else if note.tie_stop && !note.tie_start {
                         // End of a tied group - extend the first note's duration
-                        if let Some((idx, accumulated)) = pending_tie {
+                        if let Some((idx, accumulated)) = pending_ties.remove(&midi_note) {
                             notes[idx].duration = accumulated + duration;
-                            pending_tie = None;
                         }
                     } else {
                         // Regular note (not tied)
@@ -411,7 +413,7 @@ pub fn generate_playback_data(
                         let display_midi = (display_midi_base as i16 + transposition_chromatic as i16).clamp(0, 127) as u8;
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         notes.push(PlaybackNote {
-                            midi_note: note.to_midi_note(&current_key, octave_shift), // Playback pitch (with octave shift, no clef offset)
+                            midi_note, // Playback pitch (with octave shift, no clef offset)
                             display_midi_note: display_midi, // Display pitch (with full offset + transposition)
                             start_time: current_time,
                             duration,
@@ -423,7 +425,7 @@ pub fn generate_playback_data(
                             instrument: None, // Single-part scores use frontend instrument selection
                         });
                         note_index += 1;
-                        pending_tie = None;
+                        pending_ties.remove(&midi_note);
                     }
                 }
                 Element::Rest { chord, .. } => {
@@ -442,32 +444,65 @@ pub fn generate_playback_data(
                             });
                         }
                     }
-                    // Rests just advance time
-                    pending_tie = None;
+                    // Rests just advance time, clear any pending ties
+                    pending_ties.clear();
                 }
                 Element::Chord { notes: chord_notes, .. } => {
-                    // Simultaneous notes - create a PlaybackNote for each note in the chord
+                    // Simultaneous notes - handle ties for each note in the chord
                     let beat_in_measure = current_time - measure_start_time;
                     let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
 
                     for note in chord_notes {
+                        let midi_note = note.to_midi_note(&current_key, octave_shift);
                         let display_midi_base = note.to_midi_note(&current_key, total_offset);
                         let display_midi = (display_midi_base as i16 + transposition_chromatic as i16).clamp(0, 127) as u8;
-                        notes.push(PlaybackNote {
-                            midi_note: note.to_midi_note(&current_key, octave_shift),
-                            display_midi_note: display_midi,
-                            start_time: current_time,
-                            duration,
-                            note_index,
-                            measure_number,
-                            beat_in_measure,
-                            osmd_timestamp: osmd_quarter_time,
-                            osmd_match_key: format!("{}_{:.3}", display_midi, osmd_quarter_time),
-                            instrument: None,
-                        });
-                        note_index += 1;
+
+                        if note.tie_start && !note.tie_stop {
+                            // Start of a tied group - create note and track it
+                            let note_idx = notes.len();
+                            notes.push(PlaybackNote {
+                                midi_note,
+                                display_midi_note: display_midi,
+                                start_time: current_time,
+                                duration,
+                                note_index,
+                                measure_number,
+                                beat_in_measure,
+                                osmd_timestamp: osmd_quarter_time,
+                                osmd_match_key: format!("{}_{:.3}", display_midi, osmd_quarter_time),
+                                instrument: None,
+                            });
+                            note_index += 1;
+                            pending_ties.insert(midi_note, (note_idx, duration));
+                        } else if note.tie_stop && note.tie_start {
+                            // Middle of a tied group - extend the first note's duration
+                            if let Some((idx, accumulated)) = pending_ties.get(&midi_note).copied() {
+                                notes[idx].duration = accumulated + duration;
+                                pending_ties.insert(midi_note, (idx, accumulated + duration));
+                            }
+                        } else if note.tie_stop && !note.tie_start {
+                            // End of a tied group - extend the first note's duration
+                            if let Some((idx, accumulated)) = pending_ties.remove(&midi_note) {
+                                notes[idx].duration = accumulated + duration;
+                            }
+                        } else {
+                            // Regular note (not tied)
+                            notes.push(PlaybackNote {
+                                midi_note,
+                                display_midi_note: display_midi,
+                                start_time: current_time,
+                                duration,
+                                note_index,
+                                measure_number,
+                                beat_in_measure,
+                                osmd_timestamp: osmd_quarter_time,
+                                osmd_match_key: format!("{}_{:.3}", display_midi, osmd_quarter_time),
+                                instrument: None,
+                            });
+                            note_index += 1;
+                            pending_ties.remove(&midi_note);
+                        }
                     }
-                    pending_tie = None;
                 }
             }
 
@@ -542,7 +577,8 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
     for (part_idx, part) in score.parts.iter().enumerate() {
         let mut current_time = 0.0;
         let mut current_key = score.metadata.key_signature.clone();
-        let mut pending_tie: Option<(usize, f64)> = None; // (note index, accumulated duration)
+        // Track pending ties by MIDI note: maps midi_note -> (note index in notes vec, accumulated duration)
+        let mut pending_ties: std::collections::HashMap<u8, (usize, f64)> = std::collections::HashMap::new();
 
         // Get the instrument's octave shift for proper playback
         let part_octave_shift = part.instrument.octave_shift();
@@ -687,18 +723,17 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 instrument: Some(instrument_id.clone()),
                             });
                             global_note_index += 1;
-                            pending_tie = Some((note_idx, duration));
+                            pending_ties.insert(midi_note, (note_idx, duration));
                         } else if note.tie_stop && note.tie_start {
                             // Middle of a tied group - extend first note's duration
-                            if let Some((idx, accumulated)) = pending_tie {
+                            if let Some((idx, accumulated)) = pending_ties.get(&midi_note).copied() {
                                 notes[idx].duration = accumulated + duration;
-                                pending_tie = Some((idx, accumulated + duration));
+                                pending_ties.insert(midi_note, (idx, accumulated + duration));
                             }
                         } else if note.tie_stop && !note.tie_start {
                             // End of a tied group - extend first note's duration
-                            if let Some((idx, accumulated)) = pending_tie {
+                            if let Some((idx, accumulated)) = pending_ties.remove(&midi_note) {
                                 notes[idx].duration = accumulated + duration;
-                                pending_tie = None;
                             }
                         } else {
                             // Regular note (not tied)
@@ -715,7 +750,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 instrument: Some(instrument_id.clone()),
                             });
                             global_note_index += 1;
-                            pending_tie = None;
+                            pending_ties.remove(&midi_note);
                         }
                     }
                     Element::Rest { chord, .. } => {
@@ -733,10 +768,10 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 });
                             }
                         }
-                        pending_tie = None;
+                        pending_ties.clear();
                     }
                     Element::Chord { notes: chord_notes, .. } => {
-                        // Simultaneous notes for multi-part scores
+                        // Simultaneous notes for multi-part scores - handle ties for each note
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         let beat_in_measure = current_time - measure_start_time;
 
@@ -748,21 +783,52 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             let display_midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
                             let osmd_match_key = format!("{}_{}_{:.3}", part_idx, display_midi_note, osmd_quarter_time);
 
-                            notes.push(PlaybackNote {
-                                midi_note,
-                                display_midi_note,
-                                start_time: current_time,
-                                duration,
-                                note_index: global_note_index,
-                                measure_number,
-                                beat_in_measure,
-                                osmd_timestamp: osmd_quarter_time,
-                                osmd_match_key,
-                                instrument: Some(instrument_id.clone()),
-                            });
-                            global_note_index += 1;
+                            if note.tie_start && !note.tie_stop {
+                                // Start of a tied group
+                                let note_idx = notes.len();
+                                notes.push(PlaybackNote {
+                                    midi_note,
+                                    display_midi_note,
+                                    start_time: current_time,
+                                    duration,
+                                    note_index: global_note_index,
+                                    measure_number,
+                                    beat_in_measure,
+                                    osmd_timestamp: osmd_quarter_time,
+                                    osmd_match_key,
+                                    instrument: Some(instrument_id.clone()),
+                                });
+                                global_note_index += 1;
+                                pending_ties.insert(midi_note, (note_idx, duration));
+                            } else if note.tie_stop && note.tie_start {
+                                // Middle of a tied group - extend first note's duration
+                                if let Some((idx, accumulated)) = pending_ties.get(&midi_note).copied() {
+                                    notes[idx].duration = accumulated + duration;
+                                    pending_ties.insert(midi_note, (idx, accumulated + duration));
+                                }
+                            } else if note.tie_stop && !note.tie_start {
+                                // End of a tied group - extend first note's duration
+                                if let Some((idx, accumulated)) = pending_ties.remove(&midi_note) {
+                                    notes[idx].duration = accumulated + duration;
+                                }
+                            } else {
+                                // Regular note (not tied)
+                                notes.push(PlaybackNote {
+                                    midi_note,
+                                    display_midi_note,
+                                    start_time: current_time,
+                                    duration,
+                                    note_index: global_note_index,
+                                    measure_number,
+                                    beat_in_measure,
+                                    osmd_timestamp: osmd_quarter_time,
+                                    osmd_match_key,
+                                    instrument: Some(instrument_id.clone()),
+                                });
+                                global_note_index += 1;
+                                pending_ties.remove(&midi_note);
+                            }
                         }
-                        pending_tie = None;
                     }
                 }
 
