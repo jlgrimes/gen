@@ -831,21 +831,45 @@ time-signature: 4/4
     assert!(result.is_ok());
     let data = result.unwrap();
 
+    // Debug: Print all notes
+    println!("\n=== MULTI-PART PLAYBACK DEBUG ===");
+    println!("Tempo: {} BPM", data.tempo);
+    println!("Total notes: {}", data.notes.len());
+    for (i, note) in data.notes.iter().enumerate() {
+        println!("  [{}] start_time: {:.2}, midi: {}, measure: {}",
+                 i, note.start_time, note.midi_note, note.measure_number);
+    }
+    println!("=================================\n");
+
     // Should have 8 notes total (4 from each part)
     assert_eq!(data.notes.len(), 8);
 
-    // Trumpet plays C (MIDI 60)
+    // Trumpet plays C (MIDI 60) - notes 0-3
     assert_eq!(data.notes[0].midi_note, 60); // C4
     assert_eq!(data.notes[1].midi_note, 60);
     assert_eq!(data.notes[2].midi_note, 60);
     assert_eq!(data.notes[3].midi_note, 60);
 
-    // Trombone plays G with octave shift (-1 for bass clef = -12 semitones)
+    // Trombone plays G with octave shift (-1 for bass clef = -12 semitones) - notes 4-7
     // G4 = 67, with -1 octave = 55
     assert_eq!(data.notes[4].midi_note, 55); // G3 (trombone octave shift)
     assert_eq!(data.notes[5].midi_note, 55);
     assert_eq!(data.notes[6].midi_note, 55);
     assert_eq!(data.notes[7].midi_note, 55);
+
+    // CRITICAL: Both parts should have the SAME start times (playing simultaneously)
+    // Trumpet note 0 and Trombone note 0 (index 4) should both start at time 0
+    assert_eq!(data.notes[0].start_time, 0.0); // Trumpet beat 1
+    assert_eq!(data.notes[4].start_time, 0.0); // Trombone beat 1 - SAME TIME
+
+    assert_eq!(data.notes[1].start_time, 1.0); // Trumpet beat 2
+    assert_eq!(data.notes[5].start_time, 1.0); // Trombone beat 2 - SAME TIME
+
+    assert_eq!(data.notes[2].start_time, 2.0); // Trumpet beat 3
+    assert_eq!(data.notes[6].start_time, 2.0); // Trombone beat 3 - SAME TIME
+
+    assert_eq!(data.notes[3].start_time, 3.0); // Trumpet beat 4
+    assert_eq!(data.notes[7].start_time, 3.0); // Trombone beat 4 - SAME TIME
 }
 
 #[test]
