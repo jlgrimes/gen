@@ -99,6 +99,15 @@ pub enum WrittenNotation {
     Transposed, // Notes are as written for each instrument - C on trumpet IS C on the page (sounds Bb)
 }
 
+/// Display pitch mode for MusicXML output
+/// Controls whether notes are displayed in concert pitch or transposed (written) pitch
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum DisplayPitch {
+    #[default]
+    Concert,    // Display notes in concert pitch (what they sound like)
+    Transposed, // Display notes in written pitch (what the player reads)
+}
+
 /// Mode for key signature
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum Mode {

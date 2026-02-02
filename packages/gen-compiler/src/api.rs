@@ -47,7 +47,8 @@
 //! ```
 
 use crate::{
-    parse, to_musicxml, to_musicxml_with_mod_points, to_musicxml_with_options, validate, Clef,
+    parse, to_musicxml, to_musicxml_with_mod_points, to_musicxml_with_options,
+    to_musicxml_with_display_pitch, validate, Clef, DisplayPitch,
     GenError, InstrumentGroup, Transposition,
     tab::{to_tab, format_tab, Tab},
 };
@@ -99,6 +100,24 @@ pub fn compile(source: &str) -> Result<String, GenError> {
 pub fn compile_unchecked(source: &str) -> Result<String, GenError> {
     let score = parse(source)?;
     Ok(to_musicxml(&score))
+}
+
+/// Compile with display pitch mode control.
+///
+/// # Parameters
+/// - `source` - Gen source code
+/// - `display_pitch` - "concert" or "transposed" to control how notes are displayed
+///
+/// When "concert", notes are displayed as concert pitch (what they sound like).
+/// When "transposed", notes are displayed as written pitch (what the player reads).
+pub fn compile_with_display_pitch(source: &str, display_pitch: &str) -> Result<String, GenError> {
+    let score = parse(source)?;
+    validate(&score)?;
+    let dp = match display_pitch.to_lowercase().as_str() {
+        "transposed" | "written" => DisplayPitch::Transposed,
+        _ => DisplayPitch::Concert,
+    };
+    Ok(to_musicxml_with_display_pitch(&score, dp))
 }
 
 /// Compile with custom clef, octave shift, and transposition options.

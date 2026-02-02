@@ -132,7 +132,7 @@ pub use error::*;
 // Re-export pipeline functions
 pub use parser::parse;
 pub use semantic::validate;
-pub use musicxml::{to_musicxml, to_musicxml_with_options, to_musicxml_with_mod_points, Clef, Transposition};
+pub use musicxml::{to_musicxml, to_musicxml_with_options, to_musicxml_with_mod_points, to_musicxml_with_display_pitch, Clef, Transposition};
 
 // Re-export playback functions
 pub use playback::{generate_playback_data, PlaybackData, PlaybackNote, PlaybackChord, TieType};
@@ -141,5 +141,5 @@ pub use playback::{generate_playback_data, PlaybackData, PlaybackNote, PlaybackC
 pub use tab::{to_tab, format_tab, Tab, TabNote, TabMeasure, TabPosition, find_best_position};
 
 // Re-export API functions for convenience
-pub use api::{compile, compile_unchecked, compile_with_options, compile_with_mod_points, compile_to_tab, compile_to_tab_data, compile_to_ascii_tab};
+pub use api::{compile, compile_unchecked, compile_with_options, compile_with_mod_points, compile_with_display_pitch, compile_to_tab, compile_to_tab_data, compile_to_ascii_tab};
 

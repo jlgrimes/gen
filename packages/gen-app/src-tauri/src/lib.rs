@@ -18,8 +18,9 @@ enum CompileResult {
 }
 
 #[command]
-fn compile_gen(source: &str) -> CompileResult {
-    match gen::compile(source) {
+fn compile_gen(source: &str, display_pitch: Option<&str>) -> CompileResult {
+    let dp = display_pitch.unwrap_or("concert");
+    match gen::compile_with_display_pitch(source, dp) {
         Ok(xml) => CompileResult::Success { xml },
         Err(e) => CompileResult::Error {
             error: error_to_compile_error(e),

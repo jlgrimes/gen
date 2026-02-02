@@ -126,17 +126,27 @@ impl Transposition {
 
 /// Convert a Score to MusicXML format
 pub fn to_musicxml(score: &Score) -> String {
-    to_musicxml_full(score, None, Clef::Treble, 0, None)
+    to_musicxml_full(score, None, Clef::Treble, 0, None, DisplayPitch::Concert)
+}
+
+/// Convert a Score to MusicXML format with display pitch mode
+/// display_pitch controls whether notes are shown in concert or transposed (written) pitch
+pub fn to_musicxml_with_display_pitch(score: &Score, display_pitch: DisplayPitch) -> String {
+    // For multi-part scores, use the multi-part function
+    if score.is_multi_part() {
+        return to_musicxml_multi_part(score, display_pitch);
+    }
+    to_musicxml_full(score, None, Clef::Treble, 0, None, display_pitch)
 }
 
 /// Convert a Score to MusicXML format with optional transposition
 pub fn to_musicxml_transposed(score: &Score, transposition: Option<Transposition>) -> String {
-    to_musicxml_full(score, transposition, Clef::Treble, 0, None)
+    to_musicxml_full(score, transposition, Clef::Treble, 0, None, DisplayPitch::Concert)
 }
 
 /// Convert a Score to MusicXML format with clef and octave shift options
 pub fn to_musicxml_with_options(score: &Score, transposition: Option<Transposition>, clef: Clef, octave_shift: i8) -> String {
-    to_musicxml_full(score, transposition, clef, octave_shift, None)
+    to_musicxml_full(score, transposition, clef, octave_shift, None, DisplayPitch::Concert)
 }
 
 /// Convert a Score to MusicXML format with mod points support
@@ -148,7 +158,7 @@ pub fn to_musicxml_with_mod_points(
     octave_shift: i8,
     instrument_group: Option<InstrumentGroup>,
 ) -> String {
-    to_musicxml_full(score, transposition, clef, octave_shift, instrument_group)
+    to_musicxml_full(score, transposition, clef, octave_shift, instrument_group, DisplayPitch::Concert)
 }
 
 /// Convert a Score to MusicXML format with all options
@@ -158,10 +168,11 @@ fn to_musicxml_full(
     clef: Clef,
     octave_shift: i8,
     instrument_group: Option<InstrumentGroup>,
+    display_pitch: DisplayPitch,
 ) -> String {
     // Check if this is a multi-part score
     if score.is_multi_part() {
-        return to_musicxml_multi_part(score);
+        return to_musicxml_multi_part(score, display_pitch);
     }
 
     let mut writer = Writer::new(Cursor::new(Vec::new()));
@@ -325,7 +336,7 @@ fn to_musicxml_full(
 }
 
 /// Convert a multi-part Score to MusicXML format
-fn to_musicxml_multi_part(score: &Score) -> String {
+fn to_musicxml_multi_part(score: &Score, display_pitch: DisplayPitch) -> String {
     let mut writer = Writer::new(Cursor::new(Vec::new()));
 
     // XML declaration
@@ -412,9 +423,21 @@ fn to_musicxml_multi_part(score: &Score) -> String {
             crate::ast::Clef::Alto => Clef::Treble, // TODO: Add Alto clef support to musicxml Clef enum
         };
 
-        // No transposition in MusicXML - just output the notes as they are in the AST
-        // All transposition is handled at parse time
-        let part_transposition: Option<Transposition> = None;
+        // Determine transposition based on display_pitch mode
+        // AST is always in concert pitch, so when displaying transposed (written) pitch,
+        // we need to apply the instrument's transposition
+        let part_transposition: Option<Transposition> = match display_pitch {
+            DisplayPitch::Concert => None,
+            DisplayPitch::Transposed => {
+                let group_key = match part.instrument.group() {
+                    InstrumentGroup::Bb => "Bb",
+                    InstrumentGroup::Eb => "Eb",
+                    InstrumentGroup::F => "F",
+                    InstrumentGroup::Concert => "C",
+                };
+                Transposition::for_key(group_key)
+            }
+        };
 
         // Track current key signature as it changes through the score
         let mut current_key_signature = score.metadata.key_signature.clone();
