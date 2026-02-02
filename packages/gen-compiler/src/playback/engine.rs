@@ -5,6 +5,7 @@
 
 use crate::ast::*;
 use crate::error::GenError;
+use crate::musicxml::DIVISIONS;
 use crate::parser::parse;
 use super::chord_parser::parse_chord_symbol;
 use super::types::{PlaybackData, PlaybackNote, PlaybackChord, SwingType};
@@ -277,7 +278,7 @@ pub fn generate_playback_data(
                     let base = note.duration.as_beats(&score.metadata.time_signature);
                     let with_dot = if note.dotted { base * 1.5 } else { base };
                     if let Some(tuplet) = &note.tuplet {
-                        let divisions = 4.0;
+                        let divisions = DIVISIONS as f64;
                         let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
                         musicxml_dur / divisions
                     } else {
@@ -289,7 +290,7 @@ pub fn generate_playback_data(
                     let base = rest_dur.as_beats(&score.metadata.time_signature);
                     let with_dot = if *dotted { base * 1.5 } else { base };
                     if let Some(t) = tuplet {
-                        let divisions = 4.0;
+                        let divisions = DIVISIONS as f64;
                         let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
                         musicxml_dur / divisions
                     } else {
@@ -328,7 +329,7 @@ pub fn generate_playback_data(
                     let base = note.duration.as_beats(&score.metadata.time_signature);
                     let with_dot = if note.dotted { base * 1.5 } else { base };
                     if let Some(tuplet) = &note.tuplet {
-                        let divisions = 4.0;
+                        let divisions = DIVISIONS as f64;
                         let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
                         musicxml_dur / divisions
                     } else {
@@ -340,7 +341,7 @@ pub fn generate_playback_data(
                     let base = rest_dur.as_beats(&score.metadata.time_signature);
                     let with_dot = if *dotted { base * 1.5 } else { base };
                     if let Some(t) = tuplet {
-                        let divisions = 4.0;
+                        let divisions = DIVISIONS as f64;
                         let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
                         musicxml_dur / divisions
                     } else {
@@ -568,7 +569,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         let base = note.duration.as_beats(&score.metadata.time_signature);
                         let with_dot = if note.dotted { base * 1.5 } else { base };
                         if let Some(tuplet) = &note.tuplet {
-                            let divisions = 4.0;
+                            let divisions = DIVISIONS as f64;
                             let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
                             musicxml_dur / divisions
                         } else {
@@ -580,7 +581,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         let base = rest_dur.as_beats(&score.metadata.time_signature);
                         let with_dot = if *dotted { base * 1.5 } else { base };
                         if let Some(t) = tuplet {
-                            let divisions = 4.0;
+                            let divisions = DIVISIONS as f64;
                             let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
                             musicxml_dur / divisions
                         } else {
@@ -616,7 +617,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         let base = note.duration.as_beats(&score.metadata.time_signature);
                         let with_dot = if note.dotted { base * 1.5 } else { base };
                         if let Some(tuplet) = &note.tuplet {
-                            let divisions = 4.0;
+                            let divisions = DIVISIONS as f64;
                             let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
                             musicxml_dur / divisions
                         } else {
@@ -628,7 +629,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         let base = rest_dur.as_beats(&score.metadata.time_signature);
                         let with_dot = if *dotted { base * 1.5 } else { base };
                         if let Some(t) = tuplet {
-                            let divisions = 4.0;
+                            let divisions = DIVISIONS as f64;
                             let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
                             musicxml_dur / divisions
                         } else {

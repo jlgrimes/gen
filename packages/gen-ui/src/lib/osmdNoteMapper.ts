@@ -84,6 +84,9 @@ export class OSMDNoteMapper {
     }
 
     this.isIndexed = true;
+
+    // Log indexed keys for debugging
+    console.log('[OSMDNoteMapper] Indexed keys:', Array.from(this.noteMap.keys()).sort());
   }
 
   /**

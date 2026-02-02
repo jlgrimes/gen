@@ -516,20 +516,21 @@ C [D E F]3 G
     assert_eq!(data.notes[1].osmd_timestamp, 1.0);
     assert_eq!(data.notes[1].osmd_match_key, "62_1.000");
 
-    // E: playback 1.667 (triplet math), OSMD 1.5 (MusicXML quantized) - E4 = MIDI 64
+    // E: second triplet note at 1 + 2/3 = 1.667 - E4 = MIDI 64
+    // With DIVISIONS=840, triplets are exact (840/3 = 280 divisions per triplet eighth)
     assert!((data.notes[2].start_time - 1.6666666666666667).abs() < 0.0001);
-    assert_eq!(data.notes[2].osmd_timestamp, 1.5);
-    assert_eq!(data.notes[2].osmd_match_key, "64_1.500");
+    assert!((data.notes[2].osmd_timestamp - 1.6666666666666667).abs() < 0.0001);
+    assert_eq!(data.notes[2].osmd_match_key, "64_1.667");
 
-    // F: playback 2.333 (triplet math), OSMD 2.0 (MusicXML quantized) - F4 = MIDI 65
+    // F: third triplet note at 1 + 4/3 = 2.333 - F4 = MIDI 65
     assert!((data.notes[3].start_time - 2.3333333333333335).abs() < 0.0001);
-    assert_eq!(data.notes[3].osmd_timestamp, 2.0);
-    assert_eq!(data.notes[3].osmd_match_key, "65_2.000");
+    assert!((data.notes[3].osmd_timestamp - 2.3333333333333335).abs() < 0.0001);
+    assert_eq!(data.notes[3].osmd_match_key, "65_2.333");
 
-    // G: playback ~3.0 (floating point), OSMD 2.5 (MusicXML quantized) - G4 = MIDI 67
+    // G: after triplet ends at beat 3.0 - G4 = MIDI 67
     assert!((data.notes[4].start_time - 3.0).abs() < 0.0001);
-    assert_eq!(data.notes[4].osmd_timestamp, 2.5);
-    assert_eq!(data.notes[4].osmd_match_key, "67_2.500");
+    assert!((data.notes[4].osmd_timestamp - 3.0).abs() < 0.0001);
+    assert_eq!(data.notes[4].osmd_match_key, "67_3.000");
 }
 
 #[test]
@@ -1040,6 +1041,9 @@ fn test_star_wars_osmd_keys() {
 
 \\ $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
 \\ [Bb F ^Eb]3/ [^F Eb Bb]3/ [Bb F ^Eb]3/ [^F Eb Bb]3/
+
+\\ [^G ^F ^C]3/ [^C G ^F]3/ [^G ^C ^C]3/ [G G G]3/
+\\ [^Eb Bb ^F]3/ ^Ab-^Ab/ $/ [F F F]3/
 ---
 title: Star Wars
 time-signature: 4/4
@@ -1056,6 +1060,28 @@ written-notation: transposed
         println!(
             "[{}] {} -> \"{}\"",
             i, note.instrument.as_deref().unwrap_or("?"), note.osmd_match_key
+        );
+    }
+}
+
+#[test]
+fn test_consecutive_triplets_osmd_keys() {
+    // Test consecutive eighth note triplets - like Star Wars measure 2
+    let source = r#"---
+tempo: 120
+time-signature: 4/4
+---
+[C D E]3/ [F G A]3/ [B ^C ^D]3/ [^E ^F ^G]3/
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    println!("\n=== Consecutive Triplets OSMD Match Keys ===");
+    for (i, note) in data.notes.iter().enumerate() {
+        println!(
+            "Note {}: osmd_timestamp={:.6}, osmd_match_key=\"{}\"",
+            i, note.osmd_timestamp, note.osmd_match_key
         );
     }
 }

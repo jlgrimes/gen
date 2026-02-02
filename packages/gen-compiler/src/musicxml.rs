@@ -84,6 +84,12 @@
 //! - `semantic` - Validates AST before generation
 
 use crate::ast::*;
+
+/// MusicXML divisions per quarter note.
+/// 840 is the LCM of 2,3,4,5,6,7,8 - handles all common tuplets (triplets through septuplets)
+/// and all standard note subdivisions (down to 32nd notes) with exact integer arithmetic.
+/// Max for MIDI 1.0 compatibility is 16383, so 840 is well within range.
+pub const DIVISIONS: u32 = 840;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::Writer;
 use std::io::Cursor;
@@ -548,18 +554,18 @@ fn element_divisions_for_beaming(element: &Element) -> u32 {
 fn calculate_beam_states(elements: &[Element], time_signature: &TimeSignature) -> Vec<BeamState> {
     let mut states = vec![BeamState::None; elements.len()];
 
-    // Calculate beat size in high-res divisions (24 divisions = 1 quarter note)
-    // This allows clean representation of triplets (24 is divisible by 3) and 32nd notes
-    // For 4/4: beat = 24 divisions (quarter note)
-    // For 6/8, 9/8, 12/8: beat = 36 divisions (dotted quarter note, 3 eighth notes)
-    // For 2/4: beat = 24 divisions (quarter note)
+    // Calculate beat size in divisions (DIVISIONS per quarter note)
+    // For 4/4: beat = DIVISIONS (quarter note)
+    // For 6/8, 9/8, 12/8: beat = DIVISIONS * 3/2 (dotted quarter note, 3 eighth notes)
+    // For 2/4: beat = DIVISIONS (quarter note)
     let beat_divisions = if time_signature.beat_type == 8 && time_signature.beats % 3 == 0 {
         // Compound meter (6/8, 9/8, 12/8): beam in groups of 3 eighth notes (dotted quarter)
-        // 3 eighth notes = 36 divisions (each eighth = 12 divisions)
-        36
+        // 3 eighth notes = DIVISIONS * 3/2 (each eighth = DIVISIONS/2)
+        DIVISIONS * 3 / 2
     } else {
         // Simple meter: use beat_type to determine beat size
-        96 / time_signature.beat_type as u32
+        // quarter=1, half=2, eighth=0.5 -> DIVISIONS * (4/beat_type)
+        DIVISIONS * 4 / time_signature.beat_type as u32
     };
 
     // Track position in measure and group notes by beat
@@ -740,7 +746,7 @@ fn write_measure<W: std::io::Write>(
             .write_event(Event::Start(BytesStart::new("attributes")))
             .unwrap();
 
-        write_text_element(writer, "divisions", "8");
+        write_text_element(writer, "divisions", &DIVISIONS.to_string());
 
         // Transpose key signature if transposition is specified
         let transposed_fifths = if let Some(trans) = transposition {
@@ -1864,15 +1870,15 @@ fn note_name_to_str(name: NoteName) -> &'static str {
     }
 }
 
-/// Convert duration to MusicXML divisions (8 per quarter note)
+/// Convert duration to MusicXML divisions (DIVISIONS per quarter note)
 fn duration_to_divisions(duration: Duration, dotted: bool) -> u32 {
     let base = match duration {
-        Duration::Whole => 32,
-        Duration::Half => 16,
-        Duration::Quarter => 8,
-        Duration::Eighth => 4,
-        Duration::Sixteenth => 2,
-        Duration::ThirtySecond => 1,
+        Duration::Whole => DIVISIONS * 4,
+        Duration::Half => DIVISIONS * 2,
+        Duration::Quarter => DIVISIONS,
+        Duration::Eighth => DIVISIONS / 2,
+        Duration::Sixteenth => DIVISIONS / 4,
+        Duration::ThirtySecond => DIVISIONS / 8,
     };
 
     if dotted {
@@ -1882,20 +1888,19 @@ fn duration_to_divisions(duration: Duration, dotted: bool) -> u32 {
     }
 }
 
-/// Convert duration to high-resolution divisions (24 per quarter note) for beam calculations
-/// Using 24 divisions allows clean representation of triplets (divisible by 3) and 32nd notes
+/// Convert duration to high-resolution divisions (DIVISIONS per quarter note) for beam calculations
 fn duration_to_divisions_high_res(
     duration: Duration,
     dotted: bool,
     tuplet: Option<TupletInfo>,
 ) -> u32 {
     let base = match duration {
-        Duration::Whole => 96,
-        Duration::Half => 48,
-        Duration::Quarter => 24,
-        Duration::Eighth => 12,
-        Duration::Sixteenth => 6,
-        Duration::ThirtySecond => 3,
+        Duration::Whole => DIVISIONS * 4,
+        Duration::Half => DIVISIONS * 2,
+        Duration::Quarter => DIVISIONS,
+        Duration::Eighth => DIVISIONS / 2,
+        Duration::Sixteenth => DIVISIONS / 4,
+        Duration::ThirtySecond => DIVISIONS / 8,
     };
 
     let with_dot = if dotted { base + (base / 2) } else { base };
