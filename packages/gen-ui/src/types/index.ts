@@ -46,6 +46,7 @@ export interface PlaybackNote {
   midiNote: number;         // Concert pitch (for audio playback)
   displayMidiNote: number;  // Display pitch (transposed, for matching with sheet music)
   startTime: number;        // Actual playback start time in beats (with triplet calculations)
+  swungStartTime: number;   // Start time with swing applied (same as startTime for non-swung notes)
   duration: number;         // Actual playback duration in beats (with triplet calculations)
   noteIndex: number;        // Sequential index (0, 1, 2, ...) for matching with OSMD note order
   measureNumber: number;    // Which measure this note is in (1-indexed)

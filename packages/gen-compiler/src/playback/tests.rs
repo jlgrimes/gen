@@ -478,13 +478,14 @@ C D E
     let data = result.unwrap();
 
     // C4 = MIDI 60, display 60 (OSMD uses display MIDI directly)
-    assert_eq!(data.notes[0].osmd_match_key, "60_0.000");
+    // Single-part scores use part index 0 to match OSMD mapper format
+    assert_eq!(data.notes[0].osmd_match_key, "0_60_0.000");
 
     // D4 = MIDI 62, display 62
-    assert_eq!(data.notes[1].osmd_match_key, "62_1.000");
+    assert_eq!(data.notes[1].osmd_match_key, "0_62_1.000");
 
     // E4 = MIDI 64, display 64
-    assert_eq!(data.notes[2].osmd_match_key, "64_2.000");
+    assert_eq!(data.notes[2].osmd_match_key, "0_64_2.000");
 }
 
 #[test]
@@ -507,30 +508,31 @@ C [D E F]3 G
     }
 
     // C at beat 0 (both playback and OSMD) - C4 = MIDI 60
+    // Single-part scores use part index 0 to match OSMD mapper format
     assert_eq!(data.notes[0].start_time, 0.0);
     assert_eq!(data.notes[0].osmd_timestamp, 0.0);
-    assert_eq!(data.notes[0].osmd_match_key, "60_0.000");
+    assert_eq!(data.notes[0].osmd_match_key, "0_60_0.000");
 
     // D: playback 1.0, OSMD 1.0 (start of triplet) - D4 = MIDI 62
     assert_eq!(data.notes[1].start_time, 1.0);
     assert_eq!(data.notes[1].osmd_timestamp, 1.0);
-    assert_eq!(data.notes[1].osmd_match_key, "62_1.000");
+    assert_eq!(data.notes[1].osmd_match_key, "0_62_1.000");
 
     // E: second triplet note at 1 + 2/3 = 1.667 - E4 = MIDI 64
     // With DIVISIONS=840, triplets are exact (840/3 = 280 divisions per triplet eighth)
     assert!((data.notes[2].start_time - 1.6666666666666667).abs() < 0.0001);
     assert!((data.notes[2].osmd_timestamp - 1.6666666666666667).abs() < 0.0001);
-    assert_eq!(data.notes[2].osmd_match_key, "64_1.667");
+    assert_eq!(data.notes[2].osmd_match_key, "0_64_1.667");
 
     // F: third triplet note at 1 + 4/3 = 2.333 - F4 = MIDI 65
     assert!((data.notes[3].start_time - 2.3333333333333335).abs() < 0.0001);
     assert!((data.notes[3].osmd_timestamp - 2.3333333333333335).abs() < 0.0001);
-    assert_eq!(data.notes[3].osmd_match_key, "65_2.333");
+    assert_eq!(data.notes[3].osmd_match_key, "0_65_2.333");
 
     // G: after triplet ends at beat 3.0 - G4 = MIDI 67
     assert!((data.notes[4].start_time - 3.0).abs() < 0.0001);
     assert!((data.notes[4].osmd_timestamp - 3.0).abs() < 0.0001);
-    assert_eq!(data.notes[4].osmd_match_key, "67_3.000");
+    assert_eq!(data.notes[4].osmd_match_key, "0_67_3.000");
 }
 
 #[test]
@@ -547,20 +549,20 @@ C D E
     let data = result.unwrap();
 
     // C4 shifted up 1 octave = C5 = MIDI 72 (both playback and display)
+    // Single-part scores use part index 0 to match OSMD mapper format
     assert_eq!(data.notes[0].midi_note, 72); // Playback includes octave shift
     assert_eq!(data.notes[0].display_midi_note, 72); // Display shifted up
-    assert_eq!(data.notes[0].osmd_match_key, "72_0.000");
+    assert_eq!(data.notes[0].osmd_match_key, "0_72_0.000");
 
     // D4 shifted up 1 octave = D5 = MIDI 74
     assert_eq!(data.notes[1].midi_note, 74);
     assert_eq!(data.notes[1].display_midi_note, 74);
-    assert_eq!(data.notes[1].osmd_match_key, "74_1.000");
+    assert_eq!(data.notes[1].osmd_match_key, "0_74_1.000");
 }
 
 #[test]
 fn test_swing_eighth_notes() {
-    // Test swing metadata is correctly parsed and passed to PlaybackData
-    // NOTE: Swing timing adjustment is now handled by the frontend during playback
+    // Test swing timing is correctly calculated in swung_start_time
     let source = r#"---
 swing: /
 ---
@@ -573,16 +575,25 @@ swing: /
     // Swing type should be set
     assert_eq!(data.swing, Some(crate::playback::types::SwingType::Eighth));
 
-    // Note timings should be straight (swing applied by frontend)
+    // start_time should be straight (unswung)
     assert!((data.notes[0].start_time - 0.0).abs() < 0.01);
     assert!((data.notes[1].start_time - 0.5).abs() < 0.01);
     assert!((data.notes[2].start_time - 1.0).abs() < 0.01);
     assert!((data.notes[3].start_time - 1.5).abs() < 0.01);
+
+    // swung_start_time should have swing applied to off-beats (0.5 and 1.5)
+    // Swing ratio 2:1 means off-beats move to 2/3 of the beat pair
+    // Beat 0.5 -> 0.667 (2/3 of 1.0)
+    // Beat 1.5 -> 1.667 (1.0 + 2/3 of 1.0)
+    assert!((data.notes[0].swung_start_time - 0.0).abs() < 0.01);     // on-beat, no change
+    assert!((data.notes[1].swung_start_time - 0.667).abs() < 0.01);   // off-beat, swung
+    assert!((data.notes[2].swung_start_time - 1.0).abs() < 0.01);     // on-beat, no change
+    assert!((data.notes[3].swung_start_time - 1.667).abs() < 0.01);   // off-beat, swung
 }
 
 #[test]
 fn test_swing_sixteenth_notes() {
-    // Test sixteenth note swing metadata
+    // Test sixteenth note swing timing
     let source = r#"---
 swing: //
 ---
@@ -595,11 +606,20 @@ swing: //
     // Swing type should be set to sixteenth
     assert_eq!(data.swing, Some(crate::playback::types::SwingType::Sixteenth));
 
-    // Note timings should be straight (swing applied by frontend)
+    // start_time should be straight
     assert!((data.notes[0].start_time - 0.0).abs() < 0.01);
     assert!((data.notes[1].start_time - 0.25).abs() < 0.01);
     assert!((data.notes[2].start_time - 0.5).abs() < 0.01);
     assert!((data.notes[3].start_time - 0.75).abs() < 0.01);
+
+    // swung_start_time should have swing applied to off-beats (0.25 and 0.75)
+    // For sixteenth swing, pair length is 0.5, so off-beats move to 2/3 of 0.5 = 0.333
+    // Beat 0.25 -> 0.333
+    // Beat 0.75 -> 0.833
+    assert!((data.notes[0].swung_start_time - 0.0).abs() < 0.01);     // on-beat
+    assert!((data.notes[1].swung_start_time - 0.333).abs() < 0.01);   // off-beat, swung
+    assert!((data.notes[2].swung_start_time - 0.5).abs() < 0.01);     // on-beat
+    assert!((data.notes[3].swung_start_time - 0.833).abs() < 0.01);   // off-beat, swung
 }
 
 #[test]
@@ -989,10 +1009,11 @@ time-signature: 4/4
     // All notes are C4 = MIDI 60
     // 32nd note duration = 0.125 beats
     // Timestamps should be: 0.000, 0.125, 0.250, 0.375
-    assert_eq!(data.notes[0].osmd_match_key, "60_0.000");
-    assert_eq!(data.notes[1].osmd_match_key, "60_0.125");
-    assert_eq!(data.notes[2].osmd_match_key, "60_0.250");
-    assert_eq!(data.notes[3].osmd_match_key, "60_0.375");
+    // Single-part scores use part index 0 to match OSMD mapper format
+    assert_eq!(data.notes[0].osmd_match_key, "0_60_0.000");
+    assert_eq!(data.notes[1].osmd_match_key, "0_60_0.125");
+    assert_eq!(data.notes[2].osmd_match_key, "0_60_0.250");
+    assert_eq!(data.notes[3].osmd_match_key, "0_60_0.375");
 }
 
 #[test]
@@ -1083,5 +1104,294 @@ time-signature: 4/4
             "Note {}: osmd_timestamp={:.6}, osmd_match_key=\"{}\"",
             i, note.osmd_timestamp, note.osmd_match_key
         );
+    }
+}
+
+#[test]
+fn test_playback_triplets_with_chord_symbols() {
+    // Lead sheet scenario: triplets with chord symbols
+    let source = r#"---
+tempo: 120
+---
+{C} [C D E]3/ {G} [F G A]3/ B ^C
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    println!("\n=== Lead Sheet Triplet Playback Data ===");
+    println!("Notes: {}", data.notes.len());
+    println!("Chords: {}", data.chords.len());
+    for (i, note) in data.notes.iter().enumerate() {
+        println!(
+            "Note {}: MIDI {} at beat {:.4}, duration {:.4}",
+            i, note.midi_note, note.start_time, note.duration
+        );
+    }
+    for (i, chord) in data.chords.iter().enumerate() {
+        println!(
+            "Chord {}: {:?} at beat {:.4}, duration {:.4}",
+            i, chord.midi_notes, chord.start_time, chord.duration
+        );
+    }
+
+    // Should have 8 notes: C D E (triplet) + F G A (triplet) + B + ^C
+    assert_eq!(data.notes.len(), 8);
+    assert_eq!(data.chords.len(), 2);
+
+    // First triplet: C D E at 0, 0.333, 0.667
+    assert_eq!(data.notes[0].midi_note, 60); // C
+    assert!((data.notes[0].start_time - 0.0).abs() < 0.001);
+    assert!((data.notes[0].duration - 0.3333).abs() < 0.01);
+
+    assert_eq!(data.notes[1].midi_note, 62); // D
+    assert!((data.notes[1].start_time - 0.3333).abs() < 0.01);
+
+    assert_eq!(data.notes[2].midi_note, 64); // E
+    assert!((data.notes[2].start_time - 0.6666).abs() < 0.01);
+
+    // Second triplet: F G A at 1.0, 1.333, 1.667
+    assert_eq!(data.notes[3].midi_note, 65); // F
+    assert!((data.notes[3].start_time - 1.0).abs() < 0.001);
+
+    assert_eq!(data.notes[4].midi_note, 67); // G
+    assert!((data.notes[4].start_time - 1.3333).abs() < 0.01);
+
+    assert_eq!(data.notes[5].midi_note, 69); // A
+    assert!((data.notes[5].start_time - 1.6666).abs() < 0.01);
+
+    // B and ^C after triplets, at 2.0 and 3.0
+    assert_eq!(data.notes[6].midi_note, 71); // B
+    assert!((data.notes[6].start_time - 2.0).abs() < 0.001);
+
+    assert_eq!(data.notes[7].midi_note, 72); // ^C
+    assert!((data.notes[7].start_time - 3.0).abs() < 0.001);
+}
+
+#[test]
+fn test_playback_quarter_note_triplets_lead_sheet() {
+    // Quarter note triplets in lead sheet
+    let source = r#"---
+tempo: 120
+---
+{Am} [C D E]3 {Dm} G
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    println!("\n=== Quarter Note Triplet Lead Sheet ===");
+    for (i, note) in data.notes.iter().enumerate() {
+        println!(
+            "Note {}: MIDI {} at beat {:.4}, duration {:.4}",
+            i, note.midi_note, note.start_time, note.duration
+        );
+    }
+
+    // Quarter note triplet: 3 notes in the space of 2 quarter notes (2 beats)
+    // Each note = 2/3 beat duration
+    assert_eq!(data.notes.len(), 4);
+
+    // C at 0, duration 2/3
+    assert_eq!(data.notes[0].midi_note, 60);
+    assert!((data.notes[0].start_time - 0.0).abs() < 0.001);
+    assert!((data.notes[0].duration - 0.6666).abs() < 0.01);
+
+    // D at 2/3
+    assert_eq!(data.notes[1].midi_note, 62);
+    assert!((data.notes[1].start_time - 0.6666).abs() < 0.01);
+
+    // E at 4/3
+    assert_eq!(data.notes[2].midi_note, 64);
+    assert!((data.notes[2].start_time - 1.3333).abs() < 0.01);
+
+    // G at 2.0 (after the triplet)
+    assert_eq!(data.notes[3].midi_note, 67);
+    assert!((data.notes[3].start_time - 2.0).abs() < 0.001);
+}
+
+#[test]
+fn test_swing_does_not_affect_triplets() {
+    // Triplets should NOT be swung, even when swing is enabled
+    // This is because triplets don't fall on the off-beat grid positions
+    let source = r#"---
+swing: /
+---
+C/ D/ [E F G]3/ A/
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    println!("\n=== Swing + Triplets Test ===");
+    for (i, note) in data.notes.iter().enumerate() {
+        println!(
+            "Note {}: MIDI {} start={:.4} swung={:.4} (diff={:.4})",
+            i, note.midi_note, note.start_time, note.swung_start_time,
+            note.swung_start_time - note.start_time
+        );
+    }
+
+    // Note layout:
+    // C/ at 0.0, D/ at 0.5, triplet E F G at 1.0/1.333/1.667, A/ at 2.0
+    assert_eq!(data.notes.len(), 6);
+
+    // C at 0.0 - on-beat, no swing
+    assert!((data.notes[0].start_time - 0.0).abs() < 0.01);
+    assert!((data.notes[0].swung_start_time - 0.0).abs() < 0.01);
+
+    // D at 0.5 - off-beat, SHOULD be swung to 0.667
+    assert!((data.notes[1].start_time - 0.5).abs() < 0.01);
+    assert!((data.notes[1].swung_start_time - 0.667).abs() < 0.01);
+
+    // Triplet E at 1.0 - on-beat, no swing
+    assert!((data.notes[2].start_time - 1.0).abs() < 0.01);
+    assert!((data.notes[2].swung_start_time - 1.0).abs() < 0.01);
+
+    // Triplet F at 1.333 - NOT on the swing grid, should NOT be swung
+    assert!((data.notes[3].start_time - 0.333).abs() < 0.01 || (data.notes[3].start_time - 1.333).abs() < 0.01);
+    // swung_start_time should equal start_time (no swing applied)
+    assert!((data.notes[3].swung_start_time - data.notes[3].start_time).abs() < 0.01);
+
+    // Triplet G at 1.667 - NOT on the swing grid, should NOT be swung
+    assert!((data.notes[4].swung_start_time - data.notes[4].start_time).abs() < 0.01);
+
+    // A at 2.0 - on-beat, no swing
+    assert!((data.notes[5].start_time - 2.0).abs() < 0.01);
+    assert!((data.notes[5].swung_start_time - 2.0).abs() < 0.01);
+}
+
+#[test]
+fn test_single_part_playback_generates_valid_data() {
+    // Test that single-part (solo) scores generate all required fields
+    // for playback, including swungStartTime
+    let source = r#"---
+tempo: 120
+---
+C D E F
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    // Basic checks
+    assert_eq!(data.notes.len(), 4);
+    assert_eq!(data.tempo, 120);
+
+    // All notes should have:
+    // 1. Valid MIDI note numbers
+    // 2. Valid start_time
+    // 3. Valid swung_start_time (equal to start_time when no swing)
+    // 4. Valid duration
+    // 5. instrument = None (single-part uses frontend selection)
+    for (i, note) in data.notes.iter().enumerate() {
+        // MIDI note should be reasonable
+        assert!(note.midi_note >= 21 && note.midi_note <= 108,
+            "Note {} has invalid midi_note: {}", i, note.midi_note);
+
+        // start_time should be non-negative and finite
+        assert!(note.start_time >= 0.0 && note.start_time.is_finite(),
+            "Note {} has invalid start_time: {}", i, note.start_time);
+
+        // swung_start_time should equal start_time when no swing
+        assert!((note.swung_start_time - note.start_time).abs() < 0.001,
+            "Note {} has mismatched swung_start_time: {} vs start_time: {}",
+            i, note.swung_start_time, note.start_time);
+
+        // duration should be positive and finite
+        assert!(note.duration > 0.0 && note.duration.is_finite(),
+            "Note {} has invalid duration: {}", i, note.duration);
+
+        // Single-part should have no instrument field
+        assert!(note.instrument.is_none(),
+            "Note {} should have instrument=None for single-part, got {:?}",
+            i, note.instrument);
+    }
+
+    // Verify specific timing
+    assert!((data.notes[0].start_time - 0.0).abs() < 0.001);
+    assert!((data.notes[1].start_time - 1.0).abs() < 0.001);
+    assert!((data.notes[2].start_time - 2.0).abs() < 0.001);
+    assert!((data.notes[3].start_time - 3.0).abs() < 0.001);
+}
+
+#[test]
+fn test_single_part_with_swing_generates_valid_swung_time() {
+    // Test single-part playback WITH swing to ensure swungStartTime differs
+    let source = r#"---
+tempo: 120
+swing: /
+---
+[C D E F]/
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    assert_eq!(data.notes.len(), 4);
+    assert_eq!(data.swing, Some(crate::playback::types::SwingType::Eighth));
+
+    // Single-part should have instrument = None
+    for note in &data.notes {
+        assert!(note.instrument.is_none());
+    }
+
+    // On-beat notes (0.0, 1.0) should NOT be swung
+    assert!((data.notes[0].start_time - 0.0).abs() < 0.01);
+    assert!((data.notes[0].swung_start_time - 0.0).abs() < 0.01);
+
+    assert!((data.notes[2].start_time - 1.0).abs() < 0.01);
+    assert!((data.notes[2].swung_start_time - 1.0).abs() < 0.01);
+
+    // Off-beat notes (0.5, 1.5) SHOULD be swung
+    assert!((data.notes[1].start_time - 0.5).abs() < 0.01);
+    assert!((data.notes[1].swung_start_time - 0.667).abs() < 0.01);  // Swung!
+
+    assert!((data.notes[3].start_time - 1.5).abs() < 0.01);
+    assert!((data.notes[3].swung_start_time - 1.667).abs() < 0.01);  // Swung!
+}
+
+#[test]
+fn test_single_part_lead_sheet_playback() {
+    // Test single-part lead sheet (solo with chords) - the scenario that was broken
+    let source = r#"---
+tempo: 120
+---
+{C} C E G {G7} B D F
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    println!("\n=== Single-Part Lead Sheet ===");
+    println!("Notes: {}", data.notes.len());
+    println!("Chords: {}", data.chords.len());
+    for (i, note) in data.notes.iter().enumerate() {
+        println!(
+            "Note {}: MIDI {} at {:.3}, swung {:.3}, dur {:.3}, instrument={:?}",
+            i, note.midi_note, note.start_time, note.swung_start_time, note.duration, note.instrument
+        );
+    }
+    for (i, chord) in data.chords.iter().enumerate() {
+        println!(
+            "Chord {}: {:?} at {:.3}, dur {:.3}",
+            i, chord.midi_notes, chord.start_time, chord.duration
+        );
+    }
+
+    // Should have 6 melody notes and 2 chord symbols
+    assert_eq!(data.notes.len(), 6);
+    assert_eq!(data.chords.len(), 2);
+
+    // All notes should have valid swung_start_time (no swing = equal to start_time)
+    for note in &data.notes {
+        assert!((note.swung_start_time - note.start_time).abs() < 0.001,
+            "swung_start_time {} should equal start_time {} (no swing)",
+            note.swung_start_time, note.start_time);
+    }
+
+    // All notes should have instrument = None
+    for note in &data.notes {
+        assert!(note.instrument.is_none());
     }
 }

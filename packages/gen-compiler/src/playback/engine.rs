@@ -10,6 +10,51 @@ use crate::parser::parse;
 use super::chord_parser::parse_chord_symbol;
 use super::types::{PlaybackData, PlaybackNote, PlaybackChord, SwingType};
 
+/// Apply swing timing to a note's start time.
+///
+/// Swing delays off-beat notes to create a triplet feel. Standard jazz swing uses
+/// a 2:1 ratio where on-beat notes stay in place and off-beat notes are delayed.
+///
+/// For eighth note swing (/): affects notes starting at 0.5, 1.5, 2.5, etc. (the "and" beats)
+/// For sixteenth note swing (//): affects notes starting at 0.25, 0.75, 1.25, etc.
+///
+/// Triplets naturally don't fall on these positions, so they won't be affected.
+fn apply_swing(start_time: f64, swing: Option<SwingType>) -> f64 {
+    let swing_type = match swing {
+        Some(s) => s,
+        None => return start_time,
+    };
+
+    // Swing ratio: 2:1 triplet feel (downbeat gets 2/3, upbeat gets 1/3)
+    let swing_ratio = 2.0 / 3.0;
+
+    // Determine the swing grid based on swing type
+    // For eighth note swing: off-beats are at 0.5, 1.5, 2.5... (the "and" of each beat)
+    // For sixteenth note swing: off-beats are at 0.25, 0.75, 1.25, 1.75...
+    let swing_grid = match swing_type {
+        SwingType::Eighth => 0.5,
+        SwingType::Sixteenth => 0.25,
+    };
+
+    // Find position within the swing pair (0 to swing_grid*2)
+    let pair_length = swing_grid * 2.0; // One beat for eighths, half beat for sixteenths
+    let position_in_pair = start_time % pair_length;
+
+    // Check if this note is on the off-beat (second half of the pair)
+    // Use epsilon for floating point comparison
+    let epsilon = 0.01;
+    let is_off_beat = (position_in_pair - swing_grid).abs() < epsilon;
+
+    if is_off_beat {
+        // This is an off-beat - delay it to 2/3 of the pair
+        let pair_start = (start_time / pair_length).floor() * pair_length;
+        return pair_start + (pair_length * swing_ratio);
+    }
+
+    // On-beat or non-grid position (like triplets) - no adjustment
+    start_time
+}
+
 /// Build an expanded sequence of measure indices that respects repeats and volta endings.
 ///
 /// This function handles:
@@ -253,6 +298,12 @@ pub fn generate_playback_data(
     let total_offset = clef_offset + octave_shift;
     let _group = instrument_group.and_then(InstrumentGroup::from_str); // Reserved for future mod point support
 
+    // Extract swing setting early so we can use it while building notes
+    let swing = score.metadata.swing.map(|s| match s {
+        crate::ast::Swing::Eighth => SwingType::Eighth,
+        crate::ast::Swing::Sixteenth => SwingType::Sixteenth,
+    });
+
     let mut current_time = 0.0;      // Playback time (triplet-adjusted)
     let mut notes = Vec::new();
     let mut chords = Vec::new();
@@ -373,6 +424,7 @@ pub fn generate_playback_data(
                     }
 
                     let midi_note = note.to_midi_note(&current_key, octave_shift);
+                    let swung_start_time = apply_swing(current_time, swing);
 
                     if note.tie_start && !note.tie_stop {
                         // Start of a tied group - create note and track it
@@ -385,12 +437,14 @@ pub fn generate_playback_data(
                             midi_note, // Playback pitch (with octave shift, no clef offset)
                             display_midi_note: display_midi, // Display pitch (with full offset + transposition)
                             start_time: current_time,
+                            swung_start_time,
                             duration,
                             note_index,
                             measure_number,
                             beat_in_measure,
                             osmd_timestamp: osmd_quarter_time,
-                            osmd_match_key: format!("{}_{:.3}", display_midi, osmd_quarter_time),
+                            // Include part index 0 for single-part scores to match OSMD mapper format
+                            osmd_match_key: format!("0_{}_{:.3}", display_midi, osmd_quarter_time),
                             instrument: None, // Single-part scores use frontend instrument selection
                         });
                         note_index += 1;
@@ -416,12 +470,14 @@ pub fn generate_playback_data(
                             midi_note, // Playback pitch (with octave shift, no clef offset)
                             display_midi_note: display_midi, // Display pitch (with full offset + transposition)
                             start_time: current_time,
+                            swung_start_time,
                             duration,
                             note_index,
                             measure_number,
                             beat_in_measure,
                             osmd_timestamp: osmd_quarter_time,
-                            osmd_match_key: format!("{}_{:.3}", display_midi, osmd_quarter_time),
+                            // Include part index 0 for single-part scores to match OSMD mapper format
+                            osmd_match_key: format!("0_{}_{:.3}", display_midi, osmd_quarter_time),
                             instrument: None, // Single-part scores use frontend instrument selection
                         });
                         note_index += 1;
@@ -451,6 +507,7 @@ pub fn generate_playback_data(
                     // Simultaneous notes - handle ties for each note in the chord
                     let beat_in_measure = current_time - measure_start_time;
                     let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
+                    let swung_start_time = apply_swing(current_time, swing);
 
                     for note in chord_notes {
                         let midi_note = note.to_midi_note(&current_key, octave_shift);
@@ -464,12 +521,14 @@ pub fn generate_playback_data(
                                 midi_note,
                                 display_midi_note: display_midi,
                                 start_time: current_time,
+                                swung_start_time,
                                 duration,
                                 note_index,
                                 measure_number,
                                 beat_in_measure,
                                 osmd_timestamp: osmd_quarter_time,
-                                osmd_match_key: format!("{}_{:.3}", display_midi, osmd_quarter_time),
+                                // Include part index 0 for single-part scores to match OSMD mapper format
+                                osmd_match_key: format!("0_{}_{:.3}", display_midi, osmd_quarter_time),
                                 instrument: None,
                             });
                             note_index += 1;
@@ -491,12 +550,14 @@ pub fn generate_playback_data(
                                 midi_note,
                                 display_midi_note: display_midi,
                                 start_time: current_time,
+                                swung_start_time,
                                 duration,
                                 note_index,
                                 measure_number,
                                 beat_in_measure,
                                 osmd_timestamp: osmd_quarter_time,
-                                osmd_match_key: format!("{}_{:.3}", display_midi, osmd_quarter_time),
+                                // Include part index 0 for single-part scores to match OSMD mapper format
+                                osmd_match_key: format!("0_{}_{:.3}", display_midi, osmd_quarter_time),
                                 instrument: None,
                             });
                             note_index += 1;
@@ -545,15 +606,6 @@ pub fn generate_playback_data(
         120 // Default quarter-note BPM
     };
 
-    // Convert swing metadata to playback swing type
-    // Note: Swing timing is applied by the frontend during playback, not here.
-    // This allows the frontend to apply swing in real-time without affecting
-    // the note scheduling or visual synchronization.
-    let swing = score.metadata.swing.map(|s| match s {
-        crate::ast::Swing::Eighth => SwingType::Eighth,
-        crate::ast::Swing::Sixteenth => SwingType::Sixteenth,
-    });
-
     Ok(PlaybackData {
         tempo: quarter_note_bpm,
         notes,
@@ -569,6 +621,12 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
     let mut chords = Vec::new();
 
     let osmd_to_quarter_multiplier = 4.0 / score.metadata.time_signature.beat_type as f64;
+
+    // Extract swing setting early so we can use it while building notes
+    let swing = score.metadata.swing.map(|s| match s {
+        crate::ast::Swing::Eighth => SwingType::Eighth,
+        crate::ast::Swing::Sixteenth => SwingType::Sixteenth,
+    });
 
     // Global note index across all parts
     let mut global_note_index = 0usize;
@@ -703,6 +761,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
 
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         let beat_in_measure = current_time - measure_start_time;
+                        let swung_start_time = apply_swing(current_time, swing);
                         // Include part_idx in the key to distinguish notes at the same pitch/time in different parts
                         let osmd_match_key = format!("{}_{}_{:.3}", part_idx, display_midi_note, osmd_quarter_time);
 
@@ -714,6 +773,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 midi_note,
                                 display_midi_note,
                                 start_time: current_time,
+                                swung_start_time,
                                 duration,
                                 note_index: global_note_index,
                                 measure_number,
@@ -741,6 +801,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 midi_note,
                                 display_midi_note,
                                 start_time: current_time,
+                                swung_start_time,
                                 duration,
                                 note_index: global_note_index,
                                 measure_number,
@@ -774,6 +835,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         // Simultaneous notes for multi-part scores - handle ties for each note
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         let beat_in_measure = current_time - measure_start_time;
+                        let swung_start_time = apply_swing(current_time, swing);
 
                         for note in chord_notes {
                             let base_midi = note.to_midi_note(&current_key, 0);
@@ -790,6 +852,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                     midi_note,
                                     display_midi_note,
                                     start_time: current_time,
+                                    swung_start_time,
                                     duration,
                                     note_index: global_note_index,
                                     measure_number,
@@ -817,6 +880,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                     midi_note,
                                     display_midi_note,
                                     start_time: current_time,
+                                    swung_start_time,
                                     duration,
                                     note_index: global_note_index,
                                     measure_number,
@@ -866,11 +930,6 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
     } else {
         120 // Default quarter-note BPM
     };
-
-    let swing = score.metadata.swing.map(|s| match s {
-        crate::ast::Swing::Eighth => SwingType::Eighth,
-        crate::ast::Swing::Sixteenth => SwingType::Sixteenth,
-    });
 
     Ok(PlaybackData {
         tempo: quarter_note_bpm,

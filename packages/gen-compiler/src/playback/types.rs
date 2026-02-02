@@ -53,6 +53,8 @@ pub struct PlaybackNote {
     pub midi_note: u8,
     pub display_midi_note: u8,
     pub start_time: f64,
+    /// Start time with swing applied (same as start_time for triplets, swung for regular notes)
+    pub swung_start_time: f64,
     pub duration: f64,
     pub note_index: usize,
     pub measure_number: usize,
