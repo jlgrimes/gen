@@ -802,6 +802,30 @@ impl Instrument {
             }
         }
     }
+
+    /// String ID for playback, matching soundfont-player instrument names
+    pub fn soundfont_id(&self) -> &'static str {
+        match self {
+            Instrument::Flute => "flute",
+            Instrument::Oboe => "oboe",
+            Instrument::Bassoon => "bassoon",
+            Instrument::Trombone => "trombone",
+            Instrument::Tuba => "tuba",
+            Instrument::Piano => "acoustic_grand_piano",
+            Instrument::Violin => "violin",
+            Instrument::Viola => "viola",
+            Instrument::Cello => "cello",
+            Instrument::Bass => "contrabass",
+            Instrument::Guitar => "acoustic_guitar_nylon",
+            Instrument::Trumpet => "trumpet",
+            Instrument::Clarinet => "clarinet",
+            Instrument::TenorSax => "tenor_sax",
+            Instrument::SopranoSax => "soprano_sax",
+            Instrument::AltoSax => "alto_sax",
+            Instrument::BariSax => "baritone_sax",
+            Instrument::FrenchHorn => "french_horn",
+        }
+    }
 }
 
 /// A part in a multi-instrument score

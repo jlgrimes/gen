@@ -907,3 +907,51 @@ time-signature: 4/4
     assert_eq!(data.notes[14].midi_note, 60); // C4 (was ^C shifted down)
     assert_eq!(data.notes[15].midi_note, 62); // D4 (was ^D shifted down)
 }
+
+#[test]
+fn test_multi_part_playback_instrument_field() {
+    // Test that the instrument field is populated for multi-part scores
+    let source = r#"---
+title: Test Instrument Field
+time-signature: 4/4
+---
+@part:trumpet C D E F
+@part:trombone G A B ^C
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    // Should have 8 notes total (4 from each part)
+    assert_eq!(data.notes.len(), 8);
+
+    // Trumpet notes (0-3) should have instrument = "trumpet"
+    assert_eq!(data.notes[0].instrument, Some("trumpet".to_string()));
+    assert_eq!(data.notes[1].instrument, Some("trumpet".to_string()));
+    assert_eq!(data.notes[2].instrument, Some("trumpet".to_string()));
+    assert_eq!(data.notes[3].instrument, Some("trumpet".to_string()));
+
+    // Trombone notes (4-7) should have instrument = "trombone"
+    assert_eq!(data.notes[4].instrument, Some("trombone".to_string()));
+    assert_eq!(data.notes[5].instrument, Some("trombone".to_string()));
+    assert_eq!(data.notes[6].instrument, Some("trombone".to_string()));
+    assert_eq!(data.notes[7].instrument, Some("trombone".to_string()));
+}
+
+#[test]
+fn test_single_part_playback_no_instrument_field() {
+    // Test that single-part scores have instrument = None
+    let source = r#"---
+tempo: 120
+---
+C D E F
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    // All notes should have instrument = None for single-part scores
+    for note in &data.notes {
+        assert_eq!(note.instrument, None);
+    }
+}

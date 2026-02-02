@@ -35,6 +35,7 @@ pub enum TieType {
 /// - `beat_in_measure`: Beat position within the measure (for OSMD timestamp matching)
 /// - `osmd_timestamp`: OSMD's display timestamp (accumulated note lengths, not triplet-adjusted)
 /// - `osmd_match_key`: Pre-computed key for matching with OSMD GraphicalNotes: "{midi}_{timestamp}"
+/// - `instrument`: Optional instrument ID for multi-part scores (e.g., "trumpet", "trombone")
 ///
 /// # MIDI Note vs Display MIDI Note
 /// - **Concert Pitch (midi_note)**: Used for audio playback, unaffected by clef
@@ -58,6 +59,8 @@ pub struct PlaybackNote {
     pub beat_in_measure: f64,
     pub osmd_timestamp: f64,
     pub osmd_match_key: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instrument: Option<String>,
 }
 
 /// Playback data for a chord (multiple notes played simultaneously)

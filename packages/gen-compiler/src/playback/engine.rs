@@ -385,6 +385,7 @@ pub fn generate_playback_data(
                             beat_in_measure,
                             osmd_timestamp: osmd_quarter_time,
                             osmd_match_key: format!("{}_{:.3}", display_midi, osmd_quarter_time),
+                            instrument: None, // Single-part scores use frontend instrument selection
                         });
                         note_index += 1;
                         pending_tie = Some((note_idx, duration));
@@ -416,6 +417,7 @@ pub fn generate_playback_data(
                             beat_in_measure,
                             osmd_timestamp: osmd_quarter_time,
                             osmd_match_key: format!("{}_{:.3}", display_midi, osmd_quarter_time),
+                            instrument: None, // Single-part scores use frontend instrument selection
                         });
                         note_index += 1;
                         pending_tie = None;
@@ -517,6 +519,9 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
 
         // Get the instrument's octave shift for proper playback
         let part_octave_shift = part.instrument.octave_shift();
+
+        // Get the instrument soundfont ID for playback routing
+        let instrument_id = part.instrument.soundfont_id().to_string();
 
         // Pre-calculate OSMD timestamps for each measure in this part
         let mut measure_osmd_times: Vec<f64> = Vec::with_capacity(part.measures.len());
@@ -640,6 +645,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 beat_in_measure,
                                 osmd_timestamp: osmd_quarter_time,
                                 osmd_match_key,
+                                instrument: Some(instrument_id.clone()),
                             });
                             global_note_index += 1;
                             pending_tie = Some((note_idx, duration));
@@ -667,6 +673,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 beat_in_measure,
                                 osmd_timestamp: osmd_quarter_time,
                                 osmd_match_key,
+                                instrument: Some(instrument_id.clone()),
                             });
                             global_note_index += 1;
                             pending_tie = None;

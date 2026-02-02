@@ -54,9 +54,9 @@ function applySwing(startTime: number, _duration: number, swingType: SwingType):
 
 export class PlaybackEngine {
   private audioContext: AudioContext;
-  private instrument: any; // Soundfont.Player for melody
-  private pianoInstrument: any; // Soundfont.Player for chords (always piano)
-  private instrumentName: string | null = null;
+  private instruments: Map<string, any> = new Map(); // Map of soundfont name -> Soundfont.Player
+  private defaultInstrument: any; // Default instrument for single-part scores
+  private defaultInstrumentName: string | null = null;
   private startTime: number = 0;
   private pausedAt: number = 0;
   private currentBeat: number = 0;
@@ -71,36 +71,69 @@ export class PlaybackEngine {
     this.audioContext = new AudioContext();
   }
 
+  /**
+   * Load a single instrument (for single-part scores using the UI dropdown)
+   */
   async loadInstrument(instrumentName: string): Promise<void> {
     // Only load if different instrument
-    if (this.instrumentName === instrumentName && this.instrument) {
+    if (this.defaultInstrumentName === instrumentName && this.defaultInstrument) {
       return;
     }
 
-    this.instrumentName = instrumentName;
+    this.defaultInstrumentName = instrumentName;
     try {
-      // Load melody instrument
-      this.instrument = await Soundfont.instrument(
-        this.audioContext,
-        instrumentName as any,
-        { soundfont: 'MusyngKite' } // High-quality soundfont from CDN
-      );
+      // Load default instrument (for single-part or as fallback)
+      this.defaultInstrument = await this.getOrLoadInstrument(instrumentName);
 
-      // Always load piano for chords (if not already the melody instrument)
-      if (instrumentName !== 'acoustic_grand_piano' && !this.pianoInstrument) {
-        this.pianoInstrument = await Soundfont.instrument(
-          this.audioContext,
-          'acoustic_grand_piano' as any,
-          { soundfont: 'MusyngKite' }
-        );
-      } else if (instrumentName === 'acoustic_grand_piano') {
-        // If melody is piano, use same instrument for chords
-        this.pianoInstrument = this.instrument;
+      // Always ensure piano is loaded for chords
+      if (instrumentName !== 'acoustic_grand_piano') {
+        await this.getOrLoadInstrument('acoustic_grand_piano');
       }
     } catch (err) {
       console.error('Failed to load instrument:', err);
       throw err;
     }
+  }
+
+  /**
+   * Get an instrument from cache or load it
+   */
+  private async getOrLoadInstrument(instrumentName: string): Promise<any> {
+    if (this.instruments.has(instrumentName)) {
+      return this.instruments.get(instrumentName);
+    }
+
+    console.log('[Playback] Loading instrument:', instrumentName);
+    const instrument = await Soundfont.instrument(
+      this.audioContext,
+      instrumentName as any,
+      { soundfont: 'MusyngKite' } // High-quality soundfont from CDN
+    );
+    this.instruments.set(instrumentName, instrument);
+    return instrument;
+  }
+
+  /**
+   * Load all unique instruments needed for multi-part playback
+   */
+  private async loadInstrumentsForPlayback(data: PlaybackData): Promise<void> {
+    // Collect unique instrument names from notes
+    const instrumentNames = new Set<string>();
+    for (const note of data.notes) {
+      if (note.instrument) {
+        instrumentNames.add(note.instrument);
+      }
+    }
+
+    // Always need piano for chords
+    instrumentNames.add('acoustic_grand_piano');
+
+    // Load all instruments in parallel
+    const loadPromises = Array.from(instrumentNames).map(name =>
+      this.getOrLoadInstrument(name)
+    );
+    await Promise.all(loadPromises);
+    console.log('[Playback] Loaded instruments:', Array.from(instrumentNames));
   }
 
   async play(
@@ -111,18 +144,26 @@ export class PlaybackEngine {
     // Recreate audio context if it was closed
     if (this.audioContext.state === 'closed') {
       this.audioContext = new AudioContext();
-      this.instrument = null; // Need to reload instrument with new context
-      this.pianoInstrument = null;
-      this.instrumentName = null;
+      this.instruments.clear(); // Need to reload all instruments with new context
+      this.defaultInstrument = null;
+      this.defaultInstrumentName = null;
     }
 
-    if (!this.instrument) {
-      throw new Error('Instrument not loaded');
+    // Check if this is a multi-part score (notes have instrument field)
+    const isMultiPart = data.notes.some(n => n.instrument);
+
+    if (isMultiPart) {
+      // Load all instruments needed for multi-part playback
+      await this.loadInstrumentsForPlayback(data);
+    } else {
+      // Single-part: use default instrument
+      if (!this.defaultInstrument) {
+        throw new Error('Instrument not loaded');
+      }
     }
 
-    if (!this.pianoInstrument) {
-      throw new Error('Piano instrument not loaded');
-    }
+    // Always ensure piano is available for chords
+    const pianoInstrument = await this.getOrLoadInstrument('acoustic_grand_piano');
 
     // Resume audio context if suspended (browser autoplay policy)
     if (this.audioContext.state === 'suspended') {
@@ -173,7 +214,22 @@ export class PlaybackEngine {
       // Only schedule notes that haven't passed yet
       if (absoluteTime > this.audioContext.currentTime) {
         const noteName = midiToNoteName(note.midiNote);
-        this.instrument.play(
+
+        // Get the correct instrument for this note
+        let instrument: any;
+        if (note.instrument) {
+          // Multi-part: use the note's specific instrument
+          instrument = this.instruments.get(note.instrument);
+          if (!instrument) {
+            console.warn(`[Playback] Instrument not found: ${note.instrument}, using default`);
+            instrument = this.defaultInstrument || pianoInstrument;
+          }
+        } else {
+          // Single-part: use default instrument
+          instrument = this.defaultInstrument || pianoInstrument;
+        }
+
+        instrument.play(
           noteName,
           absoluteTime,
           {
@@ -195,7 +251,7 @@ export class PlaybackEngine {
         // Play each note in the chord
         for (const midiNote of chord.midiNotes) {
           const noteName = midiToNoteName(midiNote);
-          this.pianoInstrument.play(
+          pianoInstrument.play(
             noteName,
             absoluteTime,
             {
@@ -243,11 +299,8 @@ export class PlaybackEngine {
       this.animationFrame = undefined;
     }
 
-    // Stop all scheduled notes
-    this.instrument?.stop();
-    if (this.pianoInstrument && this.pianoInstrument !== this.instrument) {
-      this.pianoInstrument.stop();
-    }
+    // Stop all scheduled notes on all instruments
+    this.stopAllInstruments();
   }
 
   stop(): void {
@@ -260,10 +313,17 @@ export class PlaybackEngine {
       this.animationFrame = undefined;
     }
 
-    // Stop all scheduled notes
-    this.instrument?.stop();
-    if (this.pianoInstrument && this.pianoInstrument !== this.instrument) {
-      this.pianoInstrument.stop();
+    // Stop all scheduled notes on all instruments
+    this.stopAllInstruments();
+  }
+
+  private stopAllInstruments(): void {
+    // Stop default instrument
+    this.defaultInstrument?.stop();
+
+    // Stop all loaded instruments
+    for (const instrument of this.instruments.values()) {
+      instrument?.stop();
     }
   }
 

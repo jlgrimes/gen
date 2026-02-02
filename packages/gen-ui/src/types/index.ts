@@ -52,6 +52,7 @@ export interface PlaybackNote {
   beatInMeasure: number;    // Beat position within the measure (for OSMD timestamp matching)
   osmdTimestamp: number;    // OSMD's display timestamp (different from startTime for triplets)
   osmdMatchKey: string;     // Pre-computed key for matching with OSMD: "{osmd_midi}_{osmdTimestamp}"
+  instrument?: string;      // Soundfont instrument ID for multi-part scores (e.g., "trumpet", "trombone")
 }
 
 export interface PlaybackChord {
