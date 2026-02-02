@@ -32,21 +32,26 @@ export default defineConfig({
         {
           label: 'Getting Started',
           items: [
-            { label: 'Welcome', slug: 'welcome' },
             { label: 'Quick Start', slug: 'quick-start' },
           ],
         },
         {
           label: 'Language Guide',
           items: [
-            { label: 'Gen Basics', slug: 'guide/basics' },
+            { label: 'Basics', slug: 'guide/basics' },
+            { label: 'Chords & Harmony', slug: 'guide/chords' },
+            { label: 'Groups & Articulation', slug: 'guide/groups' },
+            { label: 'Multi-Part Scores', slug: 'guide/multi-part' },
+            { label: 'Advanced Features', slug: 'guide/advanced' },
             { label: 'Examples', slug: 'guide/examples' },
           ],
         },
         {
           label: 'Reference',
           items: [
-            { label: 'Compiler Architecture', slug: 'reference/compiler' },
+            { label: 'Compiler API', slug: 'reference/compiler' },
+            { label: 'Guitar Tablature', slug: 'reference/tablature' },
+            { label: 'Metadata', slug: 'reference/metadata' },
             { label: 'Gen UI Application', slug: 'reference/gen-ui' },
           ],
         },

@@ -1,6 +1,8 @@
 ---
 title: Gen UI Application
 description: Desktop application for editing and viewing Gen scores
+sidebar:
+  order: 4
 ---
 
 Gen UI is a Tauri v2 + React desktop application for editing and viewing Gen scores as rendered sheet music.

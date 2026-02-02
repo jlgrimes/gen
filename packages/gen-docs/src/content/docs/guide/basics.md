@@ -1,75 +1,241 @@
 ---
-title: Gen Basics
-description: Complete guide to the Gen music notation language
+title: Language Basics
+description: Complete reference for Gen notes, rhythms, and octaves
+sidebar:
+  order: 1
 ---
 
-## Document Anatomy
+This guide covers the core building blocks of Gen: notes, rhythms, octaves, accidentals, and rests.
 
-A Gen document consists of optional metadata at the top, followed by music content where each line is its own measure.
+## Document Structure
+
+A Gen file has two parts: optional YAML metadata, followed by music where each line is a measure.
 
 ```
 ---
-title: My song
+title: My Song
 composer: Me
 time-signature: 4/4
+key-signature: G
+tempo: 120
 ---
 
-C C G G
-A A Gp
-F F E E
-D D Cp
+G A B ^C
+^D ^E ^F# ^G
 ```
 
-## Metadata Fields
+See [Metadata Reference](/reference/metadata/) for all available fields.
 
-| Field | Description | Default |
-|-------|-------------|---------|
-| title | Title of the song | |
-| composer | Composer of the song | |
-| time-signature | Time signature | `4/4` |
-| key-signature | Key signature (see table below) | `C` |
-| written-pitch | What the document is written in | `C` |
-| tempo | Tempo in BPM with optional rhythm modifier | `120` |
+## Note Anatomy
 
-### Key Signatures
+```
+^Ab/
+│││└─ Rhythm: / = eighth note
+││└── Accidental: b = flat
+│└─── Note name: A
+└──── Octave: ^ = one octave up
+```
 
-The `key-signature` field accepts key names (major or minor), or sharp/flat count notation.
+**Format:** `[octave][note][accidental][rhythm]`
 
-**Major Keys:**
+Only the note name is required. Everything else is optional.
+
+## Notes
+
+The seven note names:
+
+| Note | Name |
+|------|------|
+| `C` | C |
+| `D` | D |
+| `E` | E |
+| `F` | F |
+| `G` | G |
+| `A` | A |
+| `B` | B |
+
+## Rests
+
+Use `$` for rests:
+
+```
+C D $ F      # Quarter rest on beat 3
+C $/ $/ D    # Two eighth rests
+$o           # Whole rest
+```
+
+Rests accept rhythm modifiers but not pitch modifiers.
+
+## Rhythm Modifiers
+
+Placed at the end of a note:
+
+| Modifier | Duration | Divisions |
+|----------|----------|-----------|
+| *(none)* | Quarter note | 1 beat |
+| `p` | Half note | 2 beats |
+| `o` | Whole note | 4 beats |
+| `/` | Eighth note | ½ beat |
+| `//` | Sixteenth note | ¼ beat |
+| `///` | 32nd note | ⅛ beat |
+
+### Dotted Notes
+
+Add `*` after the rhythm modifier to dot the note (adds 50% duration):
+
+| Example | Duration |
+|---------|----------|
+| `C*` | Dotted quarter (1.5 beats) |
+| `Cp*` | Dotted half (3 beats) |
+| `C/*` | Dotted eighth (0.75 beats) |
+| `Co*` | Dotted whole (6 beats) |
+
+## Accidentals
+
+Placed after the note name:
+
+| Modifier | Result |
+|----------|--------|
+| `#` | Sharp |
+| `b` | Flat |
+| `%` | Natural (force) |
+
+```
+F#     # F sharp
+Bb     # B flat
+F%     # F natural (overrides key signature)
+```
+
+### Key Signatures and Accidentals
+
+When you set a key signature, notes automatically follow it:
+
+```
+---
+key-signature: G    # One sharp (F#)
+---
+
+F G A B    # The F is automatically F#
+Fb G A B   # Explicit Fb to get F natural
+```
+
+Use `%` to force a natural when the key signature would otherwise apply an accidental:
+
+```
+---
+key-signature: F    # One flat (Bb)
+---
+
+B C D E    # The B is automatically Bb
+B% C D E   # Force B natural with %
+```
+
+## Octaves
+
+### The Octave System
+
+Gen uses an **absolute octave system** centered on middle C:
+
+| Modifier | Octave | Range |
+|----------|--------|-------|
+| `__` | 2 | Two octaves below middle |
+| `_` | 3 | One octave below middle |
+| *(none)* | 4 | Middle octave (contains middle C) |
+| `^` | 5 | One octave above middle |
+| `^^` | 6 | Two octaves above middle |
+
+### Octave Boundaries
+
+**The octave always resets at C**, regardless of key signature:
+
+- Base octave: C D E F G A B
+- Next octave up: ^C ^D ^E ^F ^G ^A ^B
+
+This means going from B to the next C up requires changing octave:
+
+```
+G A B ^C ^D    # Ascending through the break
+^D ^C B A G    # Descending through the break
+```
+
+### Common Patterns
+
+```
+# Scale going up
+C D E F G A B ^C
+
+# Scale going down
+^C B A G F E D C
+
+# Arpeggio spanning octaves
+C E G ^C ^E ^G ^^C
+
+# Low melody
+_G _A _B C D E F G
+```
+
+### Octave Examples
+
+| Example | Note | Octave |
+|---------|------|--------|
+| `C` | Middle C | 4 |
+| `^C` | C above middle | 5 |
+| `_C` | C below middle | 3 |
+| `^^G` | G two octaves up | 6 |
+| `__D` | D two octaves down | 2 |
+
+## Putting It Together
+
+Here's how all the elements combine:
+
+```
+---
+title: Example
+time-signature: 4/4
+key-signature: G
+---
+
+G A B ^C              # Quarter notes, ascending
+^D/ ^E/ ^F#/ ^G/      # Eighth notes
+^G ^F# ^E ^D          # Quarter notes, descending
+^C* B/ Gp             # Dotted quarter, eighth, half
+```
+
+## Key Signature Reference
+
+### Major Keys
 
 | Key | Sharps/Flats |
 |-----|--------------|
-| `C` | 0 (none) |
-| `G` | 1 sharp |
-| `D` | 2 sharps |
-| `A` | 3 sharps |
+| `C` | None |
+| `G` | 1 sharp (F#) |
+| `D` | 2 sharps (F#, C#) |
+| `A` | 3 sharps (F#, C#, G#) |
 | `E` | 4 sharps |
 | `B` | 5 sharps |
 | `F#` | 6 sharps |
-| `C#` | 7 sharps |
-| `F` | 1 flat |
-| `Bb` | 2 flats |
+| `F` | 1 flat (Bb) |
+| `Bb` | 2 flats (Bb, Eb) |
 | `Eb` | 3 flats |
 | `Ab` | 4 flats |
 | `Db` | 5 flats |
 | `Gb` | 6 flats |
-| `Cb` | 7 flats |
 
-**Minor Keys:**
+### Minor Keys
 
-Add `m` suffix to specify minor keys (e.g., `Am`, `Em`, `Dm`, `F#m`, `Bbm`).
+Add `m` suffix for minor keys:
 
 | Key | Sharps/Flats | Relative Major |
 |-----|--------------|----------------|
-| `Am` | 0 (none) | C major |
-| `Em` | 1 sharp | G major |
-| `Bm` | 2 sharps | D major |
-| `F#m` | 3 sharps | A major |
-| `Dm` | 1 flat | F major |
-| `Gm` | 2 flats | Bb major |
-| `Cm` | 3 flats | Eb major |
+| `Am` | None | C |
+| `Em` | 1 sharp | G |
+| `Bm` | 2 sharps | D |
+| `F#m` | 3 sharps | A |
+| `Dm` | 1 flat | F |
+| `Gm` | 2 flats | Bb |
+| `Cm` | 3 flats | Eb |
 
-**By Sharp/Flat Count:**
+### By Sharp/Flat Count
 
 | Notation | Meaning |
 |----------|---------|
@@ -79,250 +245,22 @@ Add `m` suffix to specify minor keys (e.g., `Am`, `Em`, `Dm`, `F#m`, `Bbm`).
 | `bb` | 2 flats |
 | `bbb` | 3 flats |
 
-For 1 flat, use `F` (key name) since `b` alone is ambiguous.
-
-**How key signatures work:** Notes without explicit accidentals automatically follow the key signature. In G major, an `F` sounds as F#. Override with an explicit accidental like `Fb` for F natural.
-
-### Tempo
-
-The `tempo` field specifies BPM with optional rhythm modifiers.
-
-**Syntax:** `BPM[rhythm]`
-
-| Example | Meaning |
-|---------|---------|
-| `120` | Quarter note at 120 BPM |
-| `160p` | Half note at 160 BPM |
-| `180/` | Eighth note at 180 BPM |
-| `60o` | Whole note at 60 BPM |
-| `"120*"` | Dotted quarter at 120 BPM (quote required) |
-
----
-
-## Note Anatomy
-
-```
-_Ab/
-[octave][note][accidental][rhythm]
-```
-
-### Rhythm Modifiers
-
-| Modifier | Result |
-|----------|--------|
-| (none) | Quarter note |
-| `/` | Eighth note |
-| `//` | Sixteenth note |
-| `///` | 32nd note |
-| `p` | Half note |
-| `o` | Whole note |
-| `/*` | Dotted eighth |
-| `p*` | Dotted half |
-
-### Notes
-
-| Note | Result |
-|------|--------|
-| `A` - `G` | Notes A through G |
-| `$` | Rest (no sound) |
-
-Rhythm modifiers apply to rests, but pitch modifiers do not.
-
-### Octave Modifiers (before the note)
-
-| Modifier | Result |
-|----------|--------|
-| (none) | Middle octave |
-| `_` | One octave down |
-| `__` | Two octaves down |
-| `^` | One octave up |
-| `^^` | Two octaves up |
-
-### Accidentals (after the note name)
-
-| Modifier | Result |
-|----------|--------|
-| `b` | Flat |
-| `#` | Sharp |
-| (none) | Natural |
-
-### Understanding Octave Boundaries
-
-The octave system is **absolute** and **always based on C**, regardless of key signature:
-
-- **Base octave:** C, D, E, F, G, A, B
-- **High octave (^):** ^C, ^D, ^E, ^F, ^G, ^A, ^B
-- **Low octave (_):** _C, _D, _E, _F, _G, _A, _B
-
-**The octave always resets at C:**
-- B to ^C is moving up across the octave boundary
-- ^B to ^C stays in the same octave
-
-**Examples:**
-- Melody going up: `G A B ^C ^D ^E`
-- Melody going down: `^E ^D ^C B A G`
-
----
-
-## Group Modifiers
-
-Groups apply modifiers to multiple notes using brackets `[...]`.
-
-### Rhythm Grouping
-
-Apply the same rhythm to multiple notes:
-
-```
-[C D E F]//
-```
-
-Equivalent to: `C// D// E// F//`
-
-### Octave Modifiers on Groups
-
-Apply octave shifts to entire groups by putting the modifier **before** the bracket:
-
-```
-^[A B C D]      # All notes up one octave
-^[A B C D]/    # Eighth notes, all up one octave
-_[E F G A]     # All notes down one octave
-```
-
-**Combining with individual modifiers:**
-
-```
-^[^A B _C]     # A becomes ^^, B becomes ^, _C becomes middle
-```
-
-### Measure Octave Modifiers
-
-Apply octave shift to ALL notes in a measure with `@:^` or `@:_`:
-
-```
-A B C D @:^    # All notes shifted up one octave
-C D E F @:__   # All notes shifted down two octaves
-```
-
----
-
-## Tuplets
-
-Create triplets (and other tuplets) with brackets and a number:
-
-```
-[_G C E]3      # Quarter note triplet
-[C D E]3/      # Eighth note triplet
-```
-
-**Tuplet types:**
-
-| Syntax | Meaning |
-|--------|---------|
-| `[...]2` | Duplet |
-| `[...]3` | Triplet |
-| `[...]4` | Quadruplet |
-| `[...]5` | Quintuplet |
-| `[...]6` | Sextuplet |
-
-**With rhythm:**
-
-| Syntax | Meaning |
-|--------|---------|
-| `[...]3` | Quarter note triplet |
-| `[...]3/` | Eighth note triplet |
-| `[...]3//` | Sixteenth note triplet |
-| `[...]3p` | Half note triplet |
-
----
-
-## Ties
-
-Connect notes with a hyphen:
-
-```
-C-D
-```
-
-Ties only work between individual notes.
-
----
-
-## Slurs
-
-Wrap notes in parentheses:
-
-```
-(_Bb D F) Bb
-```
-
-Slurs the first three notes.
-
----
-
-## Chord Symbols
-
-Add chord symbols with `@ch:`:
-
-```
-@ch:C C E G ^C          # C chord on first note
-@ch:Dm7 D F A ^C        # Dm7 chord on first note
-@ch:C C D @ch:G E F G   # Multiple chords per measure
-```
-
----
-
 ## Key Changes
 
-Change key signature mid-piece with `@key:`:
+Change key mid-piece with `@key:`:
 
 ```
 ---
 key-signature: C
 ---
-C D E F                    # C major
-@key:G G A B ^C            # Changes to G major
-@key:F F G A Bb            # Changes to F major
+
+C D E F              # C major
+@key:G G A B ^C      # Now G major (F#)
+@key:F F G A Bb      # Now F major (Bb)
 ```
 
----
+## Next Steps
 
-## Repeats
-
-Mark repeat sections:
-
-```
-||: C D E F
-G A B ^C :||
-```
-
-- `||:` starts a repeat (beginning of measure)
-- `:||` ends a repeat (end of measure)
-
-### First/Second Endings
-
-```
-Fo
-1. Eb $ Bb* Ab/ :||
-2. Eb $ Ebp
-```
-
-Requirements:
-- `1.` must have a repeat sign at the end
-- `2.` must immediately follow `1.`
-- `2.` cannot have a repeat sign
-
----
-
-## Instrument Transposition
-
-The viewer supports transposing instruments:
-
-| Instrument | Written Pitch |
-|------------|---------------|
-| Flute | ^C |
-| Piccolo | ^^C |
-| Clarinet | Bb |
-| Bass Clarinet | _Bb |
-| Alto Sax | Eb |
-| Tenor Sax | _Bb |
-| Baritone Sax | _Eb |
+- **[Chords](/guide/chords/)** — Simultaneous notes and chord symbols
+- **[Groups](/guide/groups/)** — Bracket groups, tuplets, ties, and slurs
+- **[Multi-Part](/guide/multi-part/)** — Writing for multiple instruments

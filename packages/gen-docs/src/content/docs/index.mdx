@@ -6,7 +6,7 @@ hero:
   tagline: Write music as text. Compile to sheet music.
   actions:
     - text: Get Started
-      link: /welcome/
+      link: /quick-start/
       icon: right-arrow
       variant: primary
     - text: View on GitHub
@@ -16,19 +16,40 @@ hero:
 
 import { Card, CardGrid } from '@astrojs/starlight/components';
 
-## Quick Example
+## Write Music Like Code
 
 ```
 ---
-title: Twinkle Twinkle
+title: Ode to Joy
+composer: Beethoven
 time-signature: 4/4
+key-signature: C
 ---
 
-C C G G
-A A Gp
-F F E E
-D D Cp
+E E F G
+G F E D
+C C D E
+E* D/ Dp
 ```
+
+Gen is a text-based notation language that compiles to MusicXML for rendering as sheet music. No mouse clicking, no drag-and-drop—just type your music.
+
+## Features
+
+<CardGrid>
+  <Card title="Simple Syntax" icon="pencil">
+    Notes are just letters: `C D E F G A B`. Add rhythm with `/` for eighths, `p` for halves. That's it.
+  </Card>
+  <Card title="Chords & Harmony" icon="bars">
+    Write chords with `(C E G)` and add lead sheet symbols with `{Cmaj7}`.
+  </Card>
+  <Card title="Multi-Part Scores" icon="document">
+    Write for ensembles with `@part:trumpet`, `@part:trombone`. Automatic transposition included.
+  </Card>
+  <Card title="Guitar TAB" icon="list-format">
+    Export to guitar tablature with automatic fingering calculation.
+  </Card>
+</CardGrid>
 
 ## Learn Gen
 
@@ -37,12 +58,16 @@ D D Cp
     Get up and running in 5 minutes with the [Quick Start guide](/quick-start/).
   </Card>
   <Card title="Language Basics" icon="document">
-    Learn the complete syntax in the [Gen Basics guide](/guide/basics/).
+    Learn notes, rhythms, and octaves in the [Basics guide](/guide/basics/).
+  </Card>
+  <Card title="Chords & Symbols" icon="bars">
+    Write harmony with the [Chords guide](/guide/chords/).
   </Card>
   <Card title="Examples" icon="list-format">
     See complete scores in the [Examples section](/guide/examples/).
   </Card>
-  <Card title="Try Online" icon="laptop">
-    Write Gen in your browser at [gen.band](https://gen.band).
-  </Card>
 </CardGrid>
+
+## Try Online
+
+Write Gen in your browser at [gen.band](https://gen.band).
