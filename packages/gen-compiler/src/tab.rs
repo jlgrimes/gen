@@ -268,6 +268,73 @@ fn find_optimal_path(all_positions: &[Vec<TabPosition>]) -> Vec<Option<TabPositi
     result
 }
 
+/// Find the optimal path with tie constraints.
+/// Tied notes (tie_to_previous[i] == true) must use the same position as the previous note.
+fn find_optimal_path_with_ties(
+    all_positions: &[Vec<TabPosition>],
+    tie_to_previous: &[bool],
+) -> Vec<Option<TabPosition>> {
+    if all_positions.is_empty() {
+        return vec![];
+    }
+
+    // First, identify "tie groups" - sequences of tied notes that must share a position
+    // A tie group starts with a non-tied note and includes all following tied notes
+    let mut tie_group_leader: Vec<Option<usize>> = vec![None; all_positions.len()];
+    let mut current_leader: Option<usize> = None;
+
+    for i in 0..all_positions.len() {
+        if all_positions[i].is_empty() {
+            // Rest - no tie group
+            current_leader = None;
+            tie_group_leader[i] = None;
+        } else if tie_to_previous[i] && current_leader.is_some() {
+            // This note is tied to previous - same group
+            tie_group_leader[i] = current_leader;
+        } else {
+            // This note starts a new group (or is standalone)
+            current_leader = Some(i);
+            tie_group_leader[i] = Some(i); // Leader of its own group
+        }
+    }
+
+    // Build positions for pathfinding:
+    // - For tie group leaders: all possible positions
+    // - For tied notes: empty (they'll inherit from their leader)
+    let pathfinding_positions: Vec<Vec<TabPosition>> = all_positions
+        .iter()
+        .enumerate()
+        .map(|(i, positions)| {
+            if let Some(leader) = tie_group_leader[i] {
+                if leader == i {
+                    // This is a leader - use all positions
+                    positions.clone()
+                } else {
+                    // This is a tied follower - no independent positions
+                    vec![]
+                }
+            } else {
+                // Rest or no positions
+                vec![]
+            }
+        })
+        .collect();
+
+    // Run Dijkstra on the reduced graph
+    let leader_positions = find_optimal_path(&pathfinding_positions);
+
+    // Expand results: tied notes get the same position as their leader
+    let mut result: Vec<Option<TabPosition>> = vec![None; all_positions.len()];
+
+    for i in 0..all_positions.len() {
+        if let Some(leader) = tie_group_leader[i] {
+            result[i] = leader_positions[leader];
+        }
+    }
+
+    result
+}
+
 /// Legacy function for backwards compatibility - now uses pathfinding internally
 /// when called in isolation, falls back to simple heuristics
 pub fn find_best_position(
@@ -326,6 +393,7 @@ enum TabElement {
         midi: u8,
         duration: Duration,
         dotted: bool,
+        tie_stop: bool,  // This note continues from previous (must use same position)
     },
     Rest {
         duration: Duration,
@@ -362,6 +430,7 @@ pub fn to_tab(score: &Score) -> Tab {
                         midi,
                         duration: note.duration.clone(),
                         dotted: note.dotted,
+                        tie_stop: note.tie_stop,
                     }));
                 }
                 Element::Rest { duration, dotted, .. } => {
@@ -386,27 +455,35 @@ pub fn to_tab(score: &Score) -> Tab {
     }
 
     // Phase 2: Generate all possible positions for each element
-    let all_positions: Vec<Vec<TabPosition>> = all_elements
-        .iter()
-        .map(|(_, elem)| {
-            match elem {
-                TabElement::Note { midi, .. } => TabPosition::all_positions_for_midi(*midi),
-                TabElement::Rest { .. } => vec![], // Rests have no positions
-                TabElement::Chord { midis, .. } => {
-                    // For chords, find the best single position (bass note)
-                    // TODO: Full chord fingering with multiple strings
-                    if let Some(&bass_midi) = midis.first() {
-                        TabPosition::all_positions_for_midi(bass_midi)
-                    } else {
-                        vec![]
-                    }
-                }
-            }
-        })
-        .collect();
+    // Also track which elements are tied to the previous one
+    let mut all_positions: Vec<Vec<TabPosition>> = Vec::new();
+    let mut tie_to_previous: Vec<bool> = Vec::new();
 
-    // Phase 3: Run Dijkstra to find optimal path
-    let optimal_positions = find_optimal_path(&all_positions);
+    for (_, elem) in &all_elements {
+        match elem {
+            TabElement::Note { midi, tie_stop, .. } => {
+                all_positions.push(TabPosition::all_positions_for_midi(*midi));
+                tie_to_previous.push(*tie_stop);
+            }
+            TabElement::Rest { .. } => {
+                all_positions.push(vec![]); // Rests have no positions
+                tie_to_previous.push(false);
+            }
+            TabElement::Chord { midis, .. } => {
+                // For chords, find the best single position (bass note)
+                // TODO: Full chord fingering with multiple strings
+                if let Some(&bass_midi) = midis.first() {
+                    all_positions.push(TabPosition::all_positions_for_midi(bass_midi));
+                } else {
+                    all_positions.push(vec![]);
+                }
+                tie_to_previous.push(false);
+            }
+        }
+    }
+
+    // Phase 3: Run Dijkstra to find optimal path (with tie constraints)
+    let optimal_positions = find_optimal_path_with_ties(&all_positions, &tie_to_previous);
 
     // Phase 4: Build TabMeasures from results
     let num_measures = score.measures.len();
@@ -674,6 +751,9 @@ G A B ^C
         assert!(musicxml.contains("<unpitched>"), "Should use unpitched for TAB");
         assert!(musicxml.contains("<display-step>"), "Should have display-step");
 
+        // Should hide measure numbers for TAB
+        assert!(musicxml.contains("<measure-numbering>none</measure-numbering>"), "Should hide measure numbers");
+
         println!("Generated TAB MusicXML:\n{}", &musicxml[..musicxml.len().min(2000)]);
     }
 
@@ -760,5 +840,41 @@ A C D E G
         assert_eq!(result[1].unwrap().fret, 2);
 
         println!("Optimal path: {:?}", result);
+    }
+
+    #[test]
+    fn test_tied_notes_same_position() {
+        // Tied notes should always use the same fingering position
+        // E- E means E tied to E (held across beat)
+        let source = r#"---
+title: Tied Notes Test
+time-signature: 4/4
+key-signature: C
+---
+E- E D C
+"#;
+
+        let score = parse(source).unwrap();
+        let tab = to_tab(&score);
+
+        // Get the positions of the first two notes (E tied to E)
+        let positions: Vec<TabPosition> = tab.measures[0]
+            .notes
+            .iter()
+            .filter_map(|n| n.position)
+            .collect();
+
+        assert!(positions.len() >= 2, "Should have at least 2 notes with positions");
+
+        // The first two notes (tied E notes) MUST have the same position
+        assert_eq!(
+            positions[0], positions[1],
+            "Tied notes must have the same fingering position! Got {:?} and {:?}",
+            positions[0], positions[1]
+        );
+
+        println!("Tied notes positions: {:?}", positions);
+        let formatted = format_tab(&tab);
+        println!("{}", formatted);
     }
 }

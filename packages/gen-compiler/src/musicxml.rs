@@ -864,6 +864,17 @@ fn write_measure<W: std::io::Write>(
             .write_event(Event::End(BytesEnd::new("attributes")))
             .unwrap();
 
+        // Hide measure numbers for TAB (they're confusing with tablature)
+        if clef == Clef::Tab {
+            writer
+                .write_event(Event::Start(BytesStart::new("print")))
+                .unwrap();
+            write_text_element(writer, "measure-numbering", "none");
+            writer
+                .write_event(Event::End(BytesEnd::new("print")))
+                .unwrap();
+        }
+
         // Add tempo marking on first measure
         if let Some(tempo_info) = tempo {
             write_tempo_direction(writer, tempo_info, time_signature);
