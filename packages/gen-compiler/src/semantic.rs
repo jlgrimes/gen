@@ -302,6 +302,24 @@ fn validate_measure(
         });
     }
 
+    // Validate additional voices (voice 2, 3, etc.)
+    for (voice_idx, voice_elements) in measure.voices.iter().enumerate() {
+        let voice_num = voice_idx + 2; // voice 2, 3, etc.
+        let voice_duration: f64 = voice_elements.iter().map(|e| element_duration(e)).sum();
+
+        if (voice_duration - expected_duration).abs() > tolerance {
+            return Err(GenError::SemanticError {
+                measure: measure_number,
+                message: format!(
+                    "Voice {} duration mismatch: expected {} beats, got {} beats",
+                    voice_num,
+                    expected_duration * (time_signature.beat_type as f64),
+                    voice_duration * (time_signature.beat_type as f64)
+                ),
+            });
+        }
+    }
+
     Ok(())
 }
 
@@ -488,6 +506,51 @@ mod tests {
         // Quarter note quintuplet (5 quarters in time of 4) = 4 beats
         // This alone fills a 4/4 measure
         let score = parse("[C C D E C]5").unwrap();
+        assert!(validate(&score).is_ok());
+    }
+
+    // Voice continuation tests
+
+    #[test]
+    fn test_valid_voice_continuation() {
+        // Two voices, both filling the measure correctly
+        // Voice 1: 2 half notes = 4 beats
+        // Voice 2: 8 eighth notes = 4 beats
+        let score = parse("Cp Cp\n&& G/ G/ G/ G/ G/ G/ G/ G/").unwrap();
+        assert!(validate(&score).is_ok());
+    }
+
+    #[test]
+    fn test_invalid_voice_too_short() {
+        // Voice 1: 4 quarter notes = 4 beats (valid)
+        // Voice 2: 2 eighth notes = 1 beat (invalid)
+        let score = parse("C D E F\n&& G/ G/").unwrap();
+        let result = validate(&score);
+        assert!(result.is_err());
+        if let Err(GenError::SemanticError { message, .. }) = result {
+            assert!(message.contains("Voice 2"), "Error should mention Voice 2");
+        }
+    }
+
+    #[test]
+    fn test_invalid_voice_too_long() {
+        // Voice 1: whole note = 4 beats (valid)
+        // Voice 2: 5 quarter notes = 5 beats (invalid)
+        let score = parse("Co\n&& G G G G G").unwrap();
+        let result = validate(&score);
+        assert!(result.is_err());
+        if let Err(GenError::SemanticError { message, .. }) = result {
+            assert!(message.contains("Voice 2"), "Error should mention Voice 2");
+        }
+    }
+
+    #[test]
+    fn test_multiple_valid_voices() {
+        // Three voices, all valid
+        // Voice 1: whole note = 4 beats
+        // Voice 2: 2 half notes = 4 beats
+        // Voice 3: 4 quarter notes = 4 beats
+        let score = parse("Co\n&& Gp Gp\n&& A A A A").unwrap();
         assert!(validate(&score).is_ok());
     }
 }

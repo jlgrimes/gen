@@ -114,7 +114,15 @@ The `written-notation` field controls how notes are interpreted for transposing 
 **Notes:** `A B C D E F G` or `$` for rest
 
 **Accidentals (after note name):**
-- `#` = sharp, `b` = flat
+- `#` = sharp, `b` = flat, `%` = natural (explicitly cancel key signature or sticky accidental)
+
+**Sticky Accidentals (like real sheet music):**
+- An accidental on a note applies to all subsequent notes of the **same pitch** (name + octave) within the **same measure**
+- `F# F F` → all three F notes are F# (only first shows the sharp symbol)
+- `F# F% F` → F#, F natural, F natural (the `%` cancels the sticky accidental)
+- `F# ^F` → F# (middle octave), F natural (high octave) - different octaves are independent
+- Accidentals reset at measure boundaries (new measure = start fresh)
+- Use `%` to explicitly show a natural sign when needed
 
 **Rhythm modifiers (at END):**
 - (none) = quarter note
@@ -247,6 +255,47 @@ Add chord symbols (lead sheet notation) above notes using curly braces:
 {Dm7} [C E A]/    # Dm7 whole note, eighth note arpeggio
 {G7}p {C} G       # G7 half note, then C whole note on G
 ```
+
+### Voice Continuation (Multiple Voices)
+Add multiple simultaneous voices with different rhythms using `&&`:
+
+**Syntax:**
+```
+Cp Cp
+&& G/ G/ G/ G/ G/ G/ G/ G/
+```
+
+**How it works:**
+- Line starting with `&&` = "add this voice to the previous measure"
+- Each voice must fill the measure duration independently
+- Multiple `&&` lines stack additional voices (voice 2, 3, 4...)
+- No `&&` after voices = return to single voice
+
+**Examples:**
+```
+# Voice 1: 2 half notes, Voice 2: 8 eighth notes
+Cp Cp
+&& G/ G/ G/ G/ G/ G/ G/ G/
+
+# Three voices
+Co
+&& Ep Ep
+&& G/ G/ G/ G/ G/ G/ G/ G/
+
+# Voice split then return to unison
+Cp Cp
+&& G/ G/ G/ G/
+C D E F               # Back to single voice
+```
+
+**Validation:**
+- Each voice is validated independently against the time signature
+- If voice 2 duration doesn't match the measure, you get an error like:
+  "Voice 2 duration mismatch: expected 4 beats, got 2 beats"
+
+**MusicXML Output:**
+- Generates proper `<voice>` tags (1, 2, 3, etc.)
+- Uses `<backup>` elements to rewind between voices
 
 ## Building
 

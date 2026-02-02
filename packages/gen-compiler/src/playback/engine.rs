@@ -372,6 +372,10 @@ pub fn generate_playback_data(
             current_key = new_key.clone();
         }
 
+        // Track sticky accidentals within this measure
+        // An accidental on a note applies to all subsequent notes of the same pitch in the measure
+        let mut accidental_state: std::collections::HashMap<(NoteName, Octave), Accidental> = std::collections::HashMap::new();
+
         for element in &measure.elements {
             let duration = element.total_beats(&score.metadata.time_signature);
 
@@ -423,14 +427,26 @@ pub fn generate_playback_data(
                         }
                     }
 
-                    let midi_note = note.to_midi_note(&current_key, octave_shift);
+                    // Update accidental state for this note (sticky accidentals)
+                    let pitch_key = (note.name, note.octave);
+                    match note.accidental {
+                        Accidental::Sharp | Accidental::Flat => {
+                            accidental_state.insert(pitch_key, note.accidental);
+                        }
+                        Accidental::ForceNatural => {
+                            accidental_state.insert(pitch_key, Accidental::Natural);
+                        }
+                        Accidental::Natural => {}
+                    }
+
+                    let midi_note = note.to_midi_note(&current_key, octave_shift, &accidental_state);
                     let swung_start_time = apply_swing(current_time, swing);
 
                     if note.tie_start && !note.tie_stop {
                         // Start of a tied group - create note and track it
                         let note_idx = notes.len();
                         let beat_in_measure = current_time - measure_start_time;
-                        let display_midi_base = note.to_midi_note(&current_key, total_offset);
+                        let display_midi_base = note.to_midi_note(&current_key, total_offset, &accidental_state);
                         let display_midi = (display_midi_base as i16 + transposition_chromatic as i16).clamp(0, 127) as u8;
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         notes.push(PlaybackNote {
@@ -463,7 +479,7 @@ pub fn generate_playback_data(
                     } else {
                         // Regular note (not tied)
                         let beat_in_measure = current_time - measure_start_time;
-                        let display_midi_base = note.to_midi_note(&current_key, total_offset);
+                        let display_midi_base = note.to_midi_note(&current_key, total_offset, &accidental_state);
                         let display_midi = (display_midi_base as i16 + transposition_chromatic as i16).clamp(0, 127) as u8;
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         notes.push(PlaybackNote {
@@ -510,8 +526,20 @@ pub fn generate_playback_data(
                     let swung_start_time = apply_swing(current_time, swing);
 
                     for note in chord_notes {
-                        let midi_note = note.to_midi_note(&current_key, octave_shift);
-                        let display_midi_base = note.to_midi_note(&current_key, total_offset);
+                        // Update accidental state for each chord note (sticky accidentals)
+                        let pitch_key = (note.name, note.octave);
+                        match note.accidental {
+                            Accidental::Sharp | Accidental::Flat => {
+                                accidental_state.insert(pitch_key, note.accidental);
+                            }
+                            Accidental::ForceNatural => {
+                                accidental_state.insert(pitch_key, Accidental::Natural);
+                            }
+                            Accidental::Natural => {}
+                        }
+
+                        let midi_note = note.to_midi_note(&current_key, octave_shift, &accidental_state);
+                        let display_midi_base = note.to_midi_note(&current_key, total_offset, &accidental_state);
                         let display_midi = (display_midi_base as i16 + transposition_chromatic as i16).clamp(0, 127) as u8;
 
                         if note.tie_start && !note.tie_stop {
@@ -702,6 +730,9 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                 current_key = new_key.clone();
             }
 
+            // Track sticky accidentals within this measure
+            let mut accidental_state: std::collections::HashMap<(NoteName, Octave), Accidental> = std::collections::HashMap::new();
+
             for element in &measure.elements {
                 let duration = element.total_beats(&score.metadata.time_signature);
 
@@ -751,8 +782,20 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             }
                         }
 
+                        // Update accidental state for this note (sticky accidentals)
+                        let pitch_key = (note.name, note.octave);
+                        match note.accidental {
+                            Accidental::Sharp | Accidental::Flat => {
+                                accidental_state.insert(pitch_key, note.accidental);
+                            }
+                            Accidental::ForceNatural => {
+                                accidental_state.insert(pitch_key, Accidental::Natural);
+                            }
+                            Accidental::Natural => {}
+                        }
+
                         // Calculate MIDI note with octave shift for playback
-                        let base_midi = note.to_midi_note(&current_key, 0);
+                        let base_midi = note.to_midi_note(&current_key, 0, &accidental_state);
                         // Apply octave shift and written notation transposition for playback sound
                         let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12) + (written_notation_offset as i16)).clamp(0, 127) as u8;
 
@@ -838,7 +881,19 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         let swung_start_time = apply_swing(current_time, swing);
 
                         for note in chord_notes {
-                            let base_midi = note.to_midi_note(&current_key, 0);
+                            // Update accidental state for each chord note (sticky accidentals)
+                            let pitch_key = (note.name, note.octave);
+                            match note.accidental {
+                                Accidental::Sharp | Accidental::Flat => {
+                                    accidental_state.insert(pitch_key, note.accidental);
+                                }
+                                Accidental::ForceNatural => {
+                                    accidental_state.insert(pitch_key, Accidental::Natural);
+                                }
+                                Accidental::Natural => {}
+                            }
+
+                            let base_midi = note.to_midi_note(&current_key, 0, &accidental_state);
                             // Apply octave shift and written notation transposition for playback sound
                             let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12) + (written_notation_offset as i16)).clamp(0, 127) as u8;
                             // Display MIDI is what OSMD shows (no written notation transposition)

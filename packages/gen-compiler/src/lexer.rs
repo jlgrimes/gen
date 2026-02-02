@@ -104,6 +104,7 @@ pub enum Token {
     // Multi-part support
     PartDef(String),   // @part:instrument - defines a part with instrument name
     PartContinue,      // \\ - continues to next measure for all parts
+    VoiceContinue,     // && - adds a voice layer to the previous measure
 }
 
 /// A token with its position in the source
@@ -461,6 +462,20 @@ impl<'a> Lexer<'a> {
                             line,
                             column,
                             message: "Single backslash is not valid. Use '\\\\' for part continuation.".to_string(),
+                        });
+                    }
+                }
+                '&' => {
+                    self.advance();
+                    // Check for && (voice continuation marker)
+                    if let Some(&'&') = self.peek() {
+                        self.advance();
+                        Token::VoiceContinue
+                    } else {
+                        return Err(GenError::ParseError {
+                            line,
+                            column,
+                            message: "Single '&' is not valid. Use '&&' for voice continuation.".to_string(),
                         });
                     }
                 }
@@ -894,6 +909,70 @@ mod tests {
         match err {
             GenError::ParseError { message, .. } => {
                 assert!(message.contains("requires an instrument name"));
+            }
+            _ => panic!("Expected ParseError"),
+        }
+    }
+
+    #[test]
+    fn test_voice_continue() {
+        let mut lexer = Lexer::new("&& C D E");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::VoiceContinue,
+                &Token::Whitespace,
+                &Token::NoteC,
+                &Token::Whitespace,
+                &Token::NoteD,
+                &Token::Whitespace,
+                &Token::NoteE,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_voice_continue_multiline() {
+        let mut lexer = Lexer::new("Cp Cp\n&& G/ G/ G/ G/");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::NoteC,
+                &Token::SmallP,
+                &Token::Whitespace,
+                &Token::NoteC,
+                &Token::SmallP,
+                &Token::Newline,
+                &Token::VoiceContinue,
+                &Token::Whitespace,
+                &Token::NoteG,
+                &Token::Slash,
+                &Token::Whitespace,
+                &Token::NoteG,
+                &Token::Slash,
+                &Token::Whitespace,
+                &Token::NoteG,
+                &Token::Slash,
+                &Token::Whitespace,
+                &Token::NoteG,
+                &Token::Slash,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_invalid_single_ampersand() {
+        let mut lexer = Lexer::new("& C D");
+        let result = lexer.tokenize();
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        match err {
+            GenError::ParseError { message, .. } => {
+                assert!(message.contains("Single '&' is not valid"));
             }
             _ => panic!("Expected ParseError"),
         }

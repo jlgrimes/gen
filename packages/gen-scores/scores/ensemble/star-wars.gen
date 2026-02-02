@@ -1,14 +1,14 @@
 @part:trumpet   (^^C ^E)-(^^C ^E)/ $/ $p
-@part:trombone  Bb* [Bb Bb Bb Bb]/// Bb* [Bb Bb Bb Bb]///
-@part:tuba      _Bb-_Bb/ $/ $p
+@part:trombone  Bb* [B B B B]/// B* [B B B B]///
+@part:tuba      _Bb-_B/ $/ $p
 
 \\ $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
-\\ [Bb F ^Eb]3/ [^F Eb Bb]3/ [Bb F ^Eb]3/ ^F/ [Bb Bb Bb]3//
+\\ [Bb F ^Eb]3/ [^F ^E B]3/ [B F ^E]3/ ^F/ [B B B]3//
 \\ $o
 
 \\ [^G ^F ^C]3/ [^C G ^F]3/ [^G ^C// ^C// ^C]3/ [G G G]3/
-\\ [^Eb Bb ^F]3/ ^Ab-^Ab/ $/ [F F F]3/
-\\ [Eb _Bb F]3/ Ab-Ab/ $/ [_F _F _F]3/
+\\ [^Eb Bb ^F]3/ ^Ab-^A/ $/ [F F F]3/
+\\ [Eb _Bb F]3/ Ab-A/ $/ [_F _F _F]3/
 ---
 title: Star Wars
 time-signature: 4/4

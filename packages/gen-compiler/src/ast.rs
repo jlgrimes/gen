@@ -322,7 +322,7 @@ pub struct RawMetadata {
 }
 
 /// Note names A through G
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum NoteName {
     #[default]
     C,
@@ -335,7 +335,7 @@ pub enum NoteName {
 }
 
 /// Accidentals: sharp, flat, natural (default/unspecified), or force natural (explicit %)
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Accidental {
     #[default]
     Natural,      // No accidental specified - follows key signature
@@ -345,7 +345,7 @@ pub enum Accidental {
 }
 
 /// Octave relative to middle octave
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Octave {
     DoubleLow,  // __
     Low,        // _
@@ -506,8 +506,18 @@ impl Note {
     }
 
     /// Returns MIDI note number (C4 = 60, middle C)
-    /// Takes into account: note name, explicit accidental, octave offset, key signature
-    pub fn to_midi_note(&self, key_sig: &KeySignature, clef_offset: i8) -> u8 {
+    /// Takes into account: note name, explicit accidental, octave offset, key signature,
+    /// and sticky accidentals from earlier in the measure.
+    ///
+    /// The accidental_state parameter tracks accidentals that have been applied to notes
+    /// earlier in the same measure. If a note doesn't have an explicit accidental but
+    /// the same pitch had one earlier, that accidental "sticks" (standard music notation).
+    pub fn to_midi_note(
+        &self,
+        key_sig: &KeySignature,
+        clef_offset: i8,
+        accidental_state: &std::collections::HashMap<(NoteName, Octave), Accidental>,
+    ) -> u8 {
         // Base MIDI numbers for each note (C4=60)
         let base_midi = match self.name {
             NoteName::C => 60,
@@ -519,19 +529,28 @@ impl Note {
             NoteName::B => 71,
         };
 
-        // Apply key signature accidentals if note doesn't have explicit accidental
-        let accidental_offset = match self.accidental {
-            Accidental::Sharp => 1,
-            Accidental::Flat => -1,
-            Accidental::ForceNatural => 0,
+        // Determine effective accidental using sticky accidental logic:
+        // 1. Explicit accidental on this note takes precedence
+        // 2. Check if same pitch had an accidental earlier in measure (sticky)
+        // 3. Fall back to key signature
+        let pitch_key = (self.name, self.octave);
+        let effective_accidental = match self.accidental {
+            Accidental::Sharp | Accidental::Flat => self.accidental,
+            Accidental::ForceNatural => Accidental::Natural,
             Accidental::Natural => {
-                // Follow key signature
-                match key_sig.accidental_for_note(self.name) {
-                    Accidental::Sharp => 1,
-                    Accidental::Flat => -1,
-                    _ => 0,
+                // Check sticky accidentals first, then key signature
+                if let Some(&sticky) = accidental_state.get(&pitch_key) {
+                    sticky
+                } else {
+                    key_sig.accidental_for_note(self.name)
                 }
             }
+        };
+
+        let accidental_offset = match effective_accidental {
+            Accidental::Sharp => 1,
+            Accidental::Flat => -1,
+            Accidental::Natural | Accidental::ForceNatural => 0,
         };
 
         // Apply octave offset (^ = +12, _ = -12, etc.)
@@ -548,6 +567,14 @@ impl Note {
 
         // Clamp to valid MIDI range (0-127)
         total.clamp(0, 127) as u8
+    }
+
+    /// Returns MIDI note number without considering sticky accidentals.
+    /// Use this when you don't have measure context (e.g., standalone note calculations).
+    /// For measure-aware MIDI calculation, use `to_midi_note` with accidental_state.
+    pub fn to_midi_note_simple(&self, key_sig: &KeySignature, clef_offset: i8) -> u8 {
+        let empty_state = std::collections::HashMap::new();
+        self.to_midi_note(key_sig, clef_offset, &empty_state)
     }
 
     /// Transpose this note by a number of semitones
@@ -673,12 +700,13 @@ pub enum Ending {
 /// A single measure containing musical elements
 #[derive(Debug, Clone)]
 pub struct Measure {
-    pub elements: Vec<Element>,
-    pub repeat_start: bool,   // ||: at the beginning of the measure
-    pub repeat_end: bool,     // :|| at the end of the measure
-    pub ending: Option<Ending>, // 1. or 2. volta bracket
+    pub elements: Vec<Element>,       // Voice 1 (primary voice)
+    pub voices: Vec<Vec<Element>>,    // Additional voices (voice 2, 3, etc.) - empty for single-voice measures
+    pub repeat_start: bool,           // ||: at the beginning of the measure
+    pub repeat_end: bool,             // :|| at the end of the measure
+    pub ending: Option<Ending>,       // 1. or 2. volta bracket
     pub key_change: Option<KeySignature>, // @key: annotation - changes key signature from this point forward
-    pub is_pickup: bool, // @pickup annotation - skip duration validation for this measure
+    pub is_pickup: bool,              // @pickup annotation - skip duration validation for this measure
 }
 
 /// Instrument groups for mod points and transposition

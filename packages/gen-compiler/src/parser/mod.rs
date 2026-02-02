@@ -240,6 +240,42 @@ impl Parser {
                 self.current_measure_index += 1;
             }
             self.skip_whitespace_and_newlines();
+
+            // Check for voice continuation lines (&&)
+            // These add additional voices to the previous measure
+            while let Some(t) = self.current() {
+                if t.token == Token::VoiceContinue {
+                    self.advance(); // consume &&
+                    // Skip whitespace after &&
+                    while let Some(t) = self.current() {
+                        if t.token == Token::Whitespace {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+                    // Parse the voice line as a measure (without incrementing measure index)
+                    // We temporarily decrement to use the same chord annotations etc.
+                    if self.current_measure_index > 0 {
+                        self.current_measure_index -= 1;
+                    }
+                    let (voice_measure_opt, voice_tie_stop, _) = self.parse_measure(false, None)?;
+                    self.current_measure_index += 1; // restore
+
+                    if let Some(voice_measure) = voice_measure_opt {
+                        // Add this voice's elements to the previous measure
+                        if let Some(prev_measure) = measures.last_mut() {
+                            prev_measure.voices.push(voice_measure.elements);
+                        }
+                    }
+                    // Note: we ignore tie state from voice lines for now
+                    let _ = voice_tie_stop;
+
+                    self.skip_whitespace_and_newlines();
+                } else {
+                    break;
+                }
+            }
         }
 
         Ok(Score { metadata, measures, parts: Vec::new(), mod_points, line_to_measure })
@@ -867,7 +903,7 @@ impl Parser {
         if elements.is_empty() && !repeat_start && !repeat_end && ending.is_none() {
             Ok((None, next_note_has_tie_stop, ending))
         } else {
-            Ok((Some(Measure { elements, repeat_start, repeat_end, ending, key_change: None, is_pickup: false }), next_note_has_tie_stop, ending))
+            Ok((Some(Measure { elements, voices: vec![], repeat_start, repeat_end, ending, key_change: None, is_pickup: false }), next_note_has_tie_stop, ending))
         }
     }
 
@@ -3498,6 +3534,80 @@ time-signature: 4/4
         assert!(result.is_err());
         if let Err(GenError::ParseError { message, .. }) = result {
             assert!(message.contains("Unknown instrument"));
+        }
+    }
+
+    // Voice continuation tests
+
+    #[test]
+    fn test_voice_continuation_basic() {
+        // Two voices: half note C + eighth note Gs
+        let source = "Cp Cp\n&& G/ G/ G/ G/";
+        let score = parse(source).unwrap();
+
+        // Should have one measure with voice continuation
+        assert_eq!(score.measures.len(), 1);
+
+        // Voice 1 (primary): two half notes
+        assert_eq!(score.measures[0].elements.len(), 2);
+        if let Element::Note(n) = &score.measures[0].elements[0] {
+            assert_eq!(n.name, NoteName::C);
+            assert_eq!(n.duration, Duration::Half);
+        }
+
+        // Voice 2: four eighth notes
+        assert_eq!(score.measures[0].voices.len(), 1);
+        assert_eq!(score.measures[0].voices[0].len(), 4);
+        if let Element::Note(n) = &score.measures[0].voices[0][0] {
+            assert_eq!(n.name, NoteName::G);
+            assert_eq!(n.duration, Duration::Eighth);
+        }
+    }
+
+    #[test]
+    fn test_voice_continuation_multiple_voices() {
+        // Three voices in one measure
+        let source = "Co\n&& Ep Ep\n&& G/ G/ G/ G/ G/ G/ G/ G/";
+        let score = parse(source).unwrap();
+
+        assert_eq!(score.measures.len(), 1);
+        assert_eq!(score.measures[0].elements.len(), 1);  // Voice 1: whole note
+        assert_eq!(score.measures[0].voices.len(), 2);     // Two additional voices
+        assert_eq!(score.measures[0].voices[0].len(), 2);  // Voice 2: two half notes
+        assert_eq!(score.measures[0].voices[1].len(), 8);  // Voice 3: eight eighth notes
+    }
+
+    #[test]
+    fn test_voice_continuation_returns_to_single() {
+        // Voice split in measure 1, back to single voice in measure 2
+        let source = "Cp Cp\n&& G/ G/ G/ G/\nC D E F";
+        let score = parse(source).unwrap();
+
+        assert_eq!(score.measures.len(), 2);
+
+        // Measure 1 has voices
+        assert_eq!(score.measures[0].voices.len(), 1);
+
+        // Measure 2 is single voice (no voice continuation)
+        assert_eq!(score.measures[1].voices.len(), 0);
+        assert_eq!(score.measures[1].elements.len(), 4);
+    }
+
+    #[test]
+    fn test_voice_continuation_with_rests() {
+        // Voice 2 starts with a rest
+        let source = "Co\n&& $p G/ G/";
+        let score = parse(source).unwrap();
+
+        assert_eq!(score.measures.len(), 1);
+        assert_eq!(score.measures[0].voices.len(), 1);
+        assert_eq!(score.measures[0].voices[0].len(), 3);
+
+        // First element should be a rest
+        if let Element::Rest { duration, .. } = &score.measures[0].voices[0][0] {
+            assert_eq!(*duration, Duration::Half);
+        } else {
+            panic!("Expected rest as first element of voice 2");
         }
     }
 }

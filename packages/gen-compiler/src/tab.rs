@@ -422,10 +422,24 @@ pub fn to_tab(score: &Score) -> Tab {
 
         measure_boundaries.push(all_elements.len());
 
+        // Track sticky accidentals within each measure
+        let mut accidental_state: std::collections::HashMap<(crate::ast::NoteName, crate::ast::Octave), crate::ast::Accidental> = std::collections::HashMap::new();
+
         for element in &measure.elements {
             match element {
                 Element::Note(note) => {
-                    let midi = note.to_midi_note(key_sig, 0);
+                    // Update accidental state for this note
+                    let pitch_key = (note.name, note.octave);
+                    match note.accidental {
+                        crate::ast::Accidental::Sharp | crate::ast::Accidental::Flat => {
+                            accidental_state.insert(pitch_key, note.accidental);
+                        }
+                        crate::ast::Accidental::ForceNatural => {
+                            accidental_state.insert(pitch_key, crate::ast::Accidental::Natural);
+                        }
+                        crate::ast::Accidental::Natural => {}
+                    }
+                    let midi = note.to_midi_note(key_sig, 0, &accidental_state);
                     all_elements.push((measure_idx, TabElement::Note {
                         midi,
                         duration: note.duration.clone(),
@@ -442,7 +456,20 @@ pub fn to_tab(score: &Score) -> Tab {
                 Element::Chord { notes: chord_notes, duration, dotted, .. } => {
                     let midis: Vec<u8> = chord_notes
                         .iter()
-                        .map(|n| n.to_midi_note(key_sig, 0))
+                        .map(|n| {
+                            // Update accidental state for each chord note
+                            let pitch_key = (n.name, n.octave);
+                            match n.accidental {
+                                crate::ast::Accidental::Sharp | crate::ast::Accidental::Flat => {
+                                    accidental_state.insert(pitch_key, n.accidental);
+                                }
+                                crate::ast::Accidental::ForceNatural => {
+                                    accidental_state.insert(pitch_key, crate::ast::Accidental::Natural);
+                                }
+                                crate::ast::Accidental::Natural => {}
+                            }
+                            n.to_midi_note(key_sig, 0, &accidental_state)
+                        })
                         .collect();
                     all_elements.push((measure_idx, TabElement::Chord {
                         midis,

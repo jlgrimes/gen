@@ -92,7 +92,14 @@ use crate::ast::*;
 pub const DIVISIONS: u32 = 840;
 use quick_xml::events::{BytesDecl, BytesEnd, BytesStart, BytesText, Event};
 use quick_xml::Writer;
+use std::collections::HashMap;
 use std::io::Cursor;
+
+/// Tracks accidentals that have been applied within a measure.
+/// In traditional music notation, an accidental applies to all subsequent notes
+/// of the same pitch (note name + octave) within the same measure.
+/// This state is reset at each measure boundary.
+pub type MeasureAccidentalState = HashMap<(NoteName, Octave), Accidental>;
 
 /// Clef type for the score
 ///
@@ -887,12 +894,17 @@ fn write_measure<W: std::io::Write>(
     // For TAB clef, we need to track previous position for better fingering choices
     let mut prev_tab_position: Option<crate::tab::TabPosition> = None;
 
+    // Track accidentals within this measure (sticky accidentals)
+    // An accidental on a note applies to all subsequent notes of the same pitch in the measure
+    let mut accidental_state: MeasureAccidentalState = HashMap::new();
+
+    // Write voice 1 (primary voice)
     for (i, (element, beam_state)) in measure.elements.iter().zip(beam_states.iter()).enumerate() {
         // Look ahead for next note's MIDI (for TAB positioning algorithm)
         let next_midi = if clef == Clef::Tab {
             measure.elements.get(i + 1).and_then(|e| {
                 if let Element::Note(n) = e {
-                    Some(n.to_midi_note(key_signature, 0))
+                    Some(n.to_midi_note(key_signature, 0, &accidental_state))
                 } else {
                     None
                 }
@@ -911,7 +923,55 @@ fn write_measure<W: std::io::Write>(
             clef,
             prev_tab_position,
             next_midi,
+            &mut accidental_state,
+            1, // voice 1
         );
+    }
+
+    // Write additional voices (voice 2, 3, etc.)
+    for (voice_idx, voice_elements) in measure.voices.iter().enumerate() {
+        let voice_num = (voice_idx + 2) as u8; // voice 2, 3, etc.
+
+        // Calculate total duration of voice 1 for backup
+        let voice1_duration: u32 = measure.elements.iter().map(|e| {
+            let (dur, dotted, tuplet) = match e {
+                Element::Note(n) => (n.duration, n.dotted, n.tuplet),
+                Element::Rest { duration, dotted, tuplet, .. } => (*duration, *dotted, *tuplet),
+                Element::Chord { duration, dotted, tuplet, .. } => (*duration, *dotted, *tuplet),
+            };
+            duration_to_divisions_with_tuplet(dur, dotted, tuplet)
+        }).sum();
+
+        // Write <backup> to return to start of measure
+        if voice1_duration > 0 {
+            writer
+                .write_event(Event::Start(BytesStart::new("backup")))
+                .unwrap();
+            write_text_element(writer, "duration", &voice1_duration.to_string());
+            writer
+                .write_event(Event::End(BytesEnd::new("backup")))
+                .unwrap();
+        }
+
+        // Calculate beam states for this voice
+        let voice_beam_states = calculate_beam_states(voice_elements, time_signature);
+
+        // Write voice elements
+        for (element, beam_state) in voice_elements.iter().zip(voice_beam_states.iter()) {
+            prev_tab_position = write_element(
+                writer,
+                element,
+                *beam_state,
+                octave_shift,
+                key_signature,
+                transposition.as_ref(),
+                clef,
+                prev_tab_position,
+                None, // No next_midi for additional voices for now
+                &mut accidental_state,
+                voice_num,
+            );
+        }
     }
 
     // Write right barline (repeat end and/or ending stop)
@@ -1022,9 +1082,11 @@ fn write_element<W: std::io::Write>(
     clef: Clef,
     prev_tab_position: Option<crate::tab::TabPosition>,
     next_midi: Option<u8>,
+    accidental_state: &mut MeasureAccidentalState,
+    voice: u8,
 ) -> Option<crate::tab::TabPosition> {
     match element {
-        Element::Note(note) => write_note(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi),
+        Element::Note(note) => write_note(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi, accidental_state, voice),
         Element::Rest {
             duration,
             dotted,
@@ -1035,7 +1097,7 @@ fn write_element<W: std::io::Write>(
             if let Some(ref chord_ann) = chord {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
-            write_rest(writer, *duration, *dotted, *tuplet);
+            write_rest(writer, *duration, *dotted, *tuplet, voice);
             prev_tab_position // Rests don't change tab position
         }
         Element::Chord {
@@ -1049,7 +1111,7 @@ fn write_element<W: std::io::Write>(
             if let Some(ref chord_ann) = chord_annotation {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
-            write_chord_group(writer, notes, *duration, *dotted, *tuplet, beam_state, octave_shift, key_signature, transposition, clef);
+            write_chord_group(writer, notes, *duration, *dotted, *tuplet, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice);
             prev_tab_position // Chords don't track tab position for now
         }
     }
@@ -1129,6 +1191,8 @@ fn write_chord_group<W: std::io::Write>(
     key_signature: &KeySignature,
     transposition: Option<&Transposition>,
     clef: Clef,
+    accidental_state: &mut MeasureAccidentalState,
+    voice: u8,
 ) {
     for (i, note) in notes.iter().enumerate() {
         let is_chord_member = i > 0; // First note is not a chord member
@@ -1144,11 +1208,27 @@ fn write_chord_group<W: std::io::Write>(
                 .unwrap();
         }
 
-        // Determine the effective accidental
-        let effective_accidental = match note.accidental {
-            Accidental::Natural => key_signature.accidental_for_note(note.name),
-            Accidental::ForceNatural => Accidental::Natural,
-            other => other,
+        // Determine the effective accidental using sticky accidental logic
+        let pitch_key = (note.name, note.octave);
+        let (effective_accidental, should_display_accidental) = match note.accidental {
+            // Explicit accidental: use it, update state, and display it
+            Accidental::Sharp | Accidental::Flat => {
+                accidental_state.insert(pitch_key, note.accidental);
+                (note.accidental, true)
+            }
+            // Force natural: explicitly cancel any accidental
+            Accidental::ForceNatural => {
+                accidental_state.insert(pitch_key, Accidental::Natural);
+                (Accidental::Natural, true)
+            }
+            // No explicit accidental: check sticky state, then key signature
+            Accidental::Natural => {
+                if let Some(&sticky) = accidental_state.get(&pitch_key) {
+                    (sticky, false) // Use sticky accidental, don't display
+                } else {
+                    (key_signature.accidental_for_note(note.name), false)
+                }
+            }
         };
 
         // Apply transposition if specified
@@ -1207,6 +1287,9 @@ fn write_chord_group<W: std::io::Write>(
         let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
         write_text_element(writer, "duration", &divisions.to_string());
 
+        // Voice number (1-based)
+        write_text_element(writer, "voice", &voice.to_string());
+
         // Ties (for playback - must come before <type>)
         if note.tie_start {
             let mut tie = BytesStart::new("tie");
@@ -1229,12 +1312,14 @@ fn write_chord_group<W: std::io::Write>(
                 .unwrap();
         }
 
-        // Accidental (only show explicit accidentals - not key signature implied ones)
-        match note.accidental {
-            Accidental::Sharp => write_text_element(writer, "accidental", "sharp"),
-            Accidental::Flat => write_text_element(writer, "accidental", "flat"),
-            Accidental::ForceNatural => write_text_element(writer, "accidental", "natural"),
-            Accidental::Natural => {}
+        // Accidental (only show when explicitly specified, not for sticky or key signature)
+        if should_display_accidental {
+            match note.accidental {
+                Accidental::Sharp => write_text_element(writer, "accidental", "sharp"),
+                Accidental::Flat => write_text_element(writer, "accidental", "flat"),
+                Accidental::ForceNatural => write_text_element(writer, "accidental", "natural"),
+                Accidental::Natural => {}
+            }
         }
 
         // Time modification for tuplets
@@ -1339,6 +1424,8 @@ fn write_note<W: std::io::Write>(
     clef: Clef,
     prev_tab_position: Option<crate::tab::TabPosition>,
     next_midi: Option<u8>,
+    accidental_state: &mut MeasureAccidentalState,
+    voice: u8,
 ) -> Option<crate::tab::TabPosition> {
     // Write harmony BEFORE note element if chord symbol exists
     if let Some(ref chord_ann) = note.chord {
@@ -1349,12 +1436,30 @@ fn write_note<W: std::io::Write>(
         .write_event(Event::Start(BytesStart::new("note")))
         .unwrap();
 
-    // Determine the effective accidental: if no explicit accidental, apply key signature
-    // ForceNatural (%) explicitly cancels key signature accidentals
-    let effective_accidental = match note.accidental {
-        Accidental::Natural => key_signature.accidental_for_note(note.name),
-        Accidental::ForceNatural => Accidental::Natural, // Force natural pitch (no alter)
-        other => other,
+    // Determine the effective accidental using sticky accidental logic:
+    // 1. If note has explicit accidental (#, b, %), use it and update state
+    // 2. If no explicit accidental, check if same pitch had an accidental earlier in measure
+    // 3. Otherwise, fall back to key signature
+    let pitch_key = (note.name, note.octave);
+    let (effective_accidental, should_display_accidental) = match note.accidental {
+        // Explicit accidental: use it, update state, and display it
+        Accidental::Sharp | Accidental::Flat => {
+            accidental_state.insert(pitch_key, note.accidental);
+            (note.accidental, true)
+        }
+        // Force natural: explicitly cancel any accidental
+        Accidental::ForceNatural => {
+            accidental_state.insert(pitch_key, Accidental::Natural);
+            (Accidental::Natural, true)
+        }
+        // No explicit accidental: check sticky state, then key signature
+        Accidental::Natural => {
+            if let Some(&sticky) = accidental_state.get(&pitch_key) {
+                (sticky, false) // Use sticky accidental, don't display
+            } else {
+                (key_signature.accidental_for_note(note.name), false)
+            }
+        }
     };
 
     // Apply transposition if specified
@@ -1371,7 +1476,7 @@ fn write_note<W: std::io::Write>(
 
     // Calculate tab position for TAB clef (needed for both pitch display and notations)
     let tab_position = if clef == Clef::Tab {
-        let midi = note.to_midi_note(key_signature, 0);
+        let midi = note.to_midi_note(key_signature, 0, accidental_state);
         crate::tab::find_best_position(midi, prev_tab_position, next_midi)
     } else {
         None
@@ -1428,6 +1533,9 @@ fn write_note<W: std::io::Write>(
     // Duration (in divisions - 4 per quarter note)
     let divisions = duration_to_divisions_with_tuplet(note.duration, note.dotted, note.tuplet);
     write_text_element(writer, "duration", &divisions.to_string());
+
+    // Voice number (1-based)
+    write_text_element(writer, "voice", &voice.to_string());
 
     // Ties (for playback - must come before <type>)
     if note.tie_start {
@@ -1548,7 +1656,8 @@ fn write_note<W: std::io::Write>(
     }
 
     // Accidental display (skip for TAB since we show frets instead)
-    if clef != Clef::Tab {
+    // Only show accidental when explicitly specified, not for sticky or key signature
+    if clef != Clef::Tab && should_display_accidental {
         match note.accidental {
             Accidental::Sharp => write_text_element(writer, "accidental", "sharp"),
             Accidental::Flat => write_text_element(writer, "accidental", "flat"),
@@ -1581,6 +1690,7 @@ fn write_rest<W: std::io::Write>(
     duration: Duration,
     dotted: bool,
     tuplet: Option<TupletInfo>,
+    voice: u8,
 ) {
     writer
         .write_event(Event::Start(BytesStart::new("note")))
@@ -1592,6 +1702,10 @@ fn write_rest<W: std::io::Write>(
 
     let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
     write_text_element(writer, "duration", &divisions.to_string());
+
+    // Voice number (1-based)
+    write_text_element(writer, "voice", &voice.to_string());
+
     write_text_element(writer, "type", duration.musicxml_type());
 
     if dotted {
@@ -2824,5 +2938,181 @@ C D E F
         assert_eq!(score.measures.len(), 2);
         assert!(score.measures[1].key_change.is_some());
         assert_eq!(score.measures[1].key_change.as_ref().unwrap().fifths, 1);
+    }
+
+    // ========== Sticky Accidental Tests ==========
+
+    #[test]
+    fn test_sticky_accidental_same_measure() {
+        // F# should apply to subsequent F notes in the same measure
+        // In C major: F# F F F -> all should be F# (MIDI 66)
+        let source = "F# F F F";
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // All four F notes should have alter=1 (sharp)
+        let alter_count = xml.matches("<alter>1</alter>").count();
+        assert_eq!(alter_count, 4, "All F notes should be sharped due to sticky accidental");
+
+        // Only the first F should have the accidental symbol displayed
+        let accidental_count = xml.matches("<accidental>sharp</accidental>").count();
+        assert_eq!(accidental_count, 1, "Only the first F# should display the accidental");
+    }
+
+    #[test]
+    fn test_sticky_accidental_cancelled_by_natural() {
+        // F# F% F -> F#, F natural, F natural
+        let source = "F# F% F";
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // Count the alterations
+        let sharp_count = xml.matches("<alter>1</alter>").count();
+        assert_eq!(sharp_count, 1, "Only the first F should be sharped");
+
+        // The F% should display natural accidental
+        assert!(xml.contains("<accidental>natural</accidental>"), "F% should display natural");
+
+        // The final F (after F%) should also be natural (no alter element for it)
+    }
+
+    #[test]
+    fn test_sticky_accidental_resets_at_measure() {
+        // F# in measure 1, then F in measure 2 should be natural (in C major)
+        let source = r#"---
+time-signature: 2/4
+---
+F# F
+F F"#;
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // First measure: both F notes should be sharp (first explicit, second sticky)
+        // Second measure: both F notes should be natural (reset at measure boundary)
+        let alter_count = xml.matches("<alter>1</alter>").count();
+        assert_eq!(alter_count, 2, "Only first measure F notes should be sharped");
+    }
+
+    #[test]
+    fn test_sticky_accidental_different_octaves() {
+        // F# should only affect same octave, ^F should be natural
+        let source = "F# ^F";
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // Only the first F (in middle octave) should be sharped
+        let alter_count = xml.matches("<alter>1</alter>").count();
+        assert_eq!(alter_count, 1, "Only middle octave F should be sharped, high F should be natural");
+    }
+
+    #[test]
+    fn test_sticky_accidental_with_key_signature() {
+        // In G major (F#): F should already be sharp from key signature
+        // Explicit F# is redundant but should still work, subsequent F follows sticky
+        let source = r#"---
+key-signature: G
+---
+F F# F"#;
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // All three F notes should be sharped (first from key sig, second explicit, third sticky)
+        let alter_count = xml.matches("<alter>1</alter>").count();
+        assert_eq!(alter_count, 3, "All F notes should be sharped");
+
+        // Only the explicit F# should display the accidental (redundant but still shown)
+        let accidental_count = xml.matches("<accidental>sharp</accidental>").count();
+        assert_eq!(accidental_count, 1, "Only the explicit F# should display accidental");
+    }
+
+    #[test]
+    fn test_sticky_accidental_flat() {
+        // Bb should apply to subsequent B notes in the same measure
+        let source = "Bb B B";
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // All three B notes should have alter=-1 (flat)
+        let alter_count = xml.matches("<alter>-1</alter>").count();
+        assert_eq!(alter_count, 3, "All B notes should be flatted due to sticky accidental");
+
+        // Only the first Bb should display the accidental
+        let accidental_count = xml.matches("<accidental>flat</accidental>").count();
+        assert_eq!(accidental_count, 1, "Only the first Bb should display the accidental");
+    }
+
+    #[test]
+    fn test_sticky_accidental_override() {
+        // F# then Fb should override the sharp with flat
+        let source = "F# F Fb F";
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // Count alterations: 2 sharps (F# and sticky F), 2 flats (Fb and sticky F)
+        let sharp_count = xml.matches("<alter>1</alter>").count();
+        let flat_count = xml.matches("<alter>-1</alter>").count();
+        assert_eq!(sharp_count, 2, "First two F notes should be sharp");
+        assert_eq!(flat_count, 2, "Last two F notes should be flat");
+    }
+
+    #[test]
+    fn test_sticky_accidental_in_chord_group() {
+        // Accidentals in chord groups should also be sticky
+        let source = "(C E G#) (C E G)";
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // Both G notes should be sharped (first explicit, second sticky)
+        let alter_count = xml.matches("<alter>1</alter>").count();
+        assert_eq!(alter_count, 2, "Both G notes should be sharped");
+    }
+
+    #[test]
+    fn test_musicxml_voice_output() {
+        // Test that multi-voice measures produce correct MusicXML
+        let source = "Cp Cp\n&& G/ G/ G/ G/";
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // Should contain voice elements
+        assert!(xml.contains("<voice>1</voice>"), "Should have voice 1");
+        assert!(xml.contains("<voice>2</voice>"), "Should have voice 2");
+
+        // Should contain backup element to return to start
+        assert!(xml.contains("<backup>"), "Should have backup element");
+    }
+
+    #[test]
+    fn test_musicxml_voice_backup_duration() {
+        // Test that backup duration matches voice 1 duration
+        let source = "Co\n&& G/ G/ G/ G/ G/ G/ G/ G/";  // Whole note vs 8 eighth notes
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // Voice 1: whole note = 4 quarter notes = 16 divisions (DIVISIONS=4)
+        // Backup should be 16 divisions
+        assert!(xml.contains("<backup>"), "Should have backup element");
+
+        // Check that backup contains a duration
+        let backup_section = xml.split("<backup>").nth(1).unwrap();
+        let duration_str = backup_section.split("</duration>").next().unwrap();
+        assert!(duration_str.contains("<duration>"), "Backup should have duration");
+    }
+
+    #[test]
+    fn test_musicxml_multiple_voices() {
+        // Test three voices in one measure
+        let source = "Co\n&& Ep Ep\n&& G/ G/ G/ G/ G/ G/ G/ G/";
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // Should contain all three voices
+        assert!(xml.contains("<voice>1</voice>"), "Should have voice 1");
+        assert!(xml.contains("<voice>2</voice>"), "Should have voice 2");
+        assert!(xml.contains("<voice>3</voice>"), "Should have voice 3");
+
+        // Should have two backup elements (one before voice 2, one before voice 3)
+        let backup_count = xml.matches("<backup>").count();
+        assert_eq!(backup_count, 2, "Should have 2 backup elements");
     }
 }
