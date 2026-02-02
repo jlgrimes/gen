@@ -624,8 +624,9 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         let base_midi = note.to_midi_note(&current_key, 0);
                         let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
 
-                        // Display MIDI is the base note (what appears on sheet music)
-                        let display_midi_note = base_midi;
+                        // Display MIDI includes the octave shift because MusicXML applies it,
+                        // so OSMD's halfTone will reflect the shifted octave
+                        let display_midi_note = midi_note;
 
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         let beat_in_measure = current_time - measure_start_time;
