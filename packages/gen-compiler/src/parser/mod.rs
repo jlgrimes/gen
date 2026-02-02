@@ -317,7 +317,7 @@ impl Parser {
                 // Parse the measure content for this part
                 let (measure_opt, _, _) = self.parse_measure(false, None)?;
 
-                let part = Part {
+                let mut part = Part {
                     instrument,
                     measures: if let Some(measure) = measure_opt {
                         vec![measure]
@@ -326,10 +326,36 @@ impl Parser {
                     },
                 };
 
+                // Check for voice continuation lines (&&) for this part's first measure
+                self.skip_whitespace_and_newlines();
+                while let Some(t) = self.current() {
+                    if t.token == Token::VoiceContinue {
+                        self.advance(); // consume &&
+                        // Skip whitespace after &&
+                        while let Some(t) = self.current() {
+                            if t.token == Token::Whitespace {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                        // Parse the voice line as a measure
+                        let (voice_measure_opt, _, _) = self.parse_measure(false, None)?;
+
+                        if let Some(voice_measure) = voice_measure_opt {
+                            // Add this voice's elements to this part's first measure
+                            if let Some(first_measure) = part.measures.first_mut() {
+                                first_measure.voices.push(voice_measure.elements);
+                            }
+                        }
+                        self.skip_whitespace_and_newlines();
+                    } else {
+                        break;
+                    }
+                }
+
                 part_indices.push(parts.len());
                 parts.push(part);
-
-                self.skip_whitespace_and_newlines();
             } else {
                 break;
             }
@@ -377,8 +403,36 @@ impl Parser {
                             parts[part_idx].measures.push(measure);
                         }
 
-                        part_idx += 1;
+                        // Check for voice continuation lines (&&) for this part
+                        // These add additional voices to the measure we just parsed
                         self.skip_whitespace_and_newlines();
+                        while let Some(t) = self.current() {
+                            if t.token == Token::VoiceContinue {
+                                self.advance(); // consume &&
+                                // Skip whitespace after &&
+                                while let Some(t) = self.current() {
+                                    if t.token == Token::Whitespace {
+                                        self.advance();
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                // Parse the voice line as a measure
+                                let (voice_measure_opt, _, _) = self.parse_measure(false, None)?;
+
+                                if let Some(voice_measure) = voice_measure_opt {
+                                    // Add this voice's elements to the current part's last measure
+                                    if let Some(last_measure) = parts[part_idx].measures.last_mut() {
+                                        last_measure.voices.push(voice_measure.elements);
+                                    }
+                                }
+                                self.skip_whitespace_and_newlines();
+                            } else {
+                                break;
+                            }
+                        }
+
+                        part_idx += 1;
                     } else if t.token == Token::Newline || t.token == Token::Whitespace {
                         self.advance();
                     } else {
