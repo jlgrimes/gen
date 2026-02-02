@@ -654,15 +654,35 @@ impl Parser {
             if let Some(current_t) = self.current() {
                 // Check for chord group (simultaneous notes)
                 if current_t.token == Token::LeftParen {
-                    let chord_element = self.parse_chord_group(group_octave_offset)?;
+                    let mut chord_element = self.parse_chord_group(group_octave_offset)?;
 
                     // Apply measure octave modifier to all notes in the chord
-                    let mut chord_element = chord_element;
                     if let Element::Chord { notes, .. } = &mut chord_element {
                         if let Some(&offset) = self.measure_octave_modifiers.get(&self.current_measure_index) {
                             for note in notes.iter_mut() {
                                 note.octave = Self::apply_octave_offset(note.octave, offset);
                             }
+                        }
+
+                        // Apply tie_stop to all notes if pending from previous hyphen
+                        if next_note_has_tie_stop {
+                            for note in notes.iter_mut() {
+                                note.tie_stop = true;
+                            }
+                            next_note_has_tie_stop = false;
+                        }
+                    }
+
+                    // Check for hyphen after chord (tie to next chord/note)
+                    if let Some(t) = self.current() {
+                        if t.token == Token::Hyphen {
+                            self.advance();
+                            if let Element::Chord { notes, .. } = &mut chord_element {
+                                for note in notes.iter_mut() {
+                                    note.tie_start = true;
+                                }
+                            }
+                            next_note_has_tie_stop = true;
                         }
                     }
 

@@ -602,6 +602,16 @@ fn calculate_beam_states(elements: &[Element], time_signature: &TimeSignature) -
                         group_position += note_divs;
                         i += 1;
                     }
+                    Element::Chord { duration, .. } if is_beamable(*duration) => {
+                        let chord_divs = element_divisions_for_beaming(&elements[i]);
+                        // Check if adding this chord would cross the beat boundary
+                        if group_position + chord_divs > beat_end_pos && i > start {
+                            // Don't include this chord, it would cross the beat
+                            break;
+                        }
+                        group_position += chord_divs;
+                        i += 1;
+                    }
                     _ => break,
                 }
             }
@@ -1186,6 +1196,18 @@ fn write_chord_group<W: std::io::Write>(
         let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
         write_text_element(writer, "duration", &divisions.to_string());
 
+        // Ties (for playback - must come before <type>)
+        if note.tie_start {
+            let mut tie = BytesStart::new("tie");
+            tie.push_attribute(("type", "start"));
+            writer.write_event(Event::Empty(tie)).unwrap();
+        }
+        if note.tie_stop {
+            let mut tie = BytesStart::new("tie");
+            tie.push_attribute(("type", "stop"));
+            writer.write_event(Event::Empty(tie)).unwrap();
+        }
+
         // Type
         write_text_element(writer, "type", duration.musicxml_type());
 
@@ -1247,13 +1269,30 @@ fn write_chord_group<W: std::io::Write>(
             }
         }
 
-        // Tuplet notation (only for first note of chord, and only at tuplet boundaries)
-        if !is_chord_member {
+        // Notations (tuplet markers only for first note, ties for all notes)
+        let has_tuplet_notation = !is_chord_member && tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
+        let has_tie_notation = note.tie_start || note.tie_stop;
+
+        if has_tuplet_notation || has_tie_notation {
+            writer
+                .write_event(Event::Start(BytesStart::new("notations")))
+                .unwrap();
+
+            // Tied notations (for visual display)
+            if note.tie_start {
+                let mut tied = BytesStart::new("tied");
+                tied.push_attribute(("type", "start"));
+                writer.write_event(Event::Empty(tied)).unwrap();
+            }
+            if note.tie_stop {
+                let mut tied = BytesStart::new("tied");
+                tied.push_attribute(("type", "stop"));
+                writer.write_event(Event::Empty(tied)).unwrap();
+            }
+
+            // Tuplet notation (only for first note of chord)
             if let Some(ref tuplet_info) = tuplet {
-                if tuplet_info.is_start || tuplet_info.is_stop {
-                    writer
-                        .write_event(Event::Start(BytesStart::new("notations")))
-                        .unwrap();
+                if !is_chord_member {
                     if tuplet_info.is_start {
                         let mut tuplet_elem = BytesStart::new("tuplet");
                         tuplet_elem.push_attribute(("type", "start"));
@@ -1265,11 +1304,12 @@ fn write_chord_group<W: std::io::Write>(
                         tuplet_elem.push_attribute(("type", "stop"));
                         writer.write_event(Event::Empty(tuplet_elem)).unwrap();
                     }
-                    writer
-                        .write_event(Event::End(BytesEnd::new("notations")))
-                        .unwrap();
                 }
             }
+
+            writer
+                .write_event(Event::End(BytesEnd::new("notations")))
+                .unwrap();
         }
 
         writer
