@@ -936,6 +936,11 @@ time-signature: 4/4
     assert_eq!(data.notes[5].instrument, Some("trombone".to_string()));
     assert_eq!(data.notes[6].instrument, Some("trombone".to_string()));
     assert_eq!(data.notes[7].instrument, Some("trombone".to_string()));
+
+    // osmdMatchKey should include part index (0 for trumpet, 1 for trombone)
+    // Format: "{partIdx}_{midiNote}_{timestamp}"
+    assert!(data.notes[0].osmd_match_key.starts_with("0_")); // Part 0 (trumpet)
+    assert!(data.notes[4].osmd_match_key.starts_with("1_")); // Part 1 (trombone)
 }
 
 #[test]

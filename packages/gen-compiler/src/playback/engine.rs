@@ -512,7 +512,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
     let mut global_note_index = 0usize;
 
     // Process each part
-    for (_part_idx, part) in score.parts.iter().enumerate() {
+    for (part_idx, part) in score.parts.iter().enumerate() {
         let mut current_time = 0.0;
         let mut current_key = score.metadata.key_signature.clone();
         let mut pending_tie: Option<(usize, f64)> = None; // (note index, accumulated duration)
@@ -629,7 +629,8 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
 
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         let beat_in_measure = current_time - measure_start_time;
-                        let osmd_match_key = format!("{}_{:.3}", display_midi_note, osmd_quarter_time);
+                        // Include part_idx in the key to distinguish notes at the same pitch/time in different parts
+                        let osmd_match_key = format!("{}_{}_{:.3}", part_idx, display_midi_note, osmd_quarter_time);
 
                         // Handle ties similar to single-part logic
                         if note.tie_start && !note.tie_stop {

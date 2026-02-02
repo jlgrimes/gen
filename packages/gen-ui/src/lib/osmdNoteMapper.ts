@@ -57,8 +57,13 @@ export class OSMDNoteMapper {
     // Traverse: MeasureList → GraphicalMeasure → staffEntries → voiceEntries → notes
     // For triplets and other complex rhythms, notes in the same staffEntry but different
     // voiceEntries have different start times. We need to accumulate durations.
+    //
+    // For multi-part scores, measureList is an array where each index corresponds to
+    // a staff/part. We include the staffIdx in the key to distinguish notes at the
+    // same pitch and time in different parts.
     for (const measureList of graphicSheet.MeasureList) {
-      for (const measure of measureList) {
+      for (let staffIdx = 0; staffIdx < measureList.length; staffIdx++) {
+        const measure = measureList[staffIdx];
         if (!measure) continue;
 
         for (const staffEntry of measure.staffEntries) {
@@ -80,7 +85,8 @@ export class OSMDNoteMapper {
                 const midiNote = extractMidiNote(note);
                 // Calculate actual timestamp: base + accumulated duration
                 const timestamp = baseTimestamp + accumulatedDuration;
-                const key = this.makeKey(midiNote, timestamp);
+                // Include staffIdx in key for multi-part score support
+                const key = this.makeKeyWithPart(staffIdx, midiNote, timestamp);
 
                 // Store in map (handle potential collisions with array)
                 if (!this.noteMap.has(key)) {
@@ -168,10 +174,18 @@ export class OSMDNoteMapper {
   }
 
   /**
-   * Creates a composite key for the note map.
+   * Creates a composite key for the note map (legacy, for single-part scores).
    */
   private makeKey(midiNote: number, timestamp: number): string {
     return `${midiNote}_${timestamp.toFixed(3)}`;
+  }
+
+  /**
+   * Creates a composite key including part/staff index (for multi-part scores).
+   * Format: "{partIdx}_{midiNote}_{timestamp}"
+   */
+  private makeKeyWithPart(partIdx: number, midiNote: number, timestamp: number): string {
+    return `${partIdx}_${midiNote}_${timestamp.toFixed(3)}`;
   }
 
   /**
