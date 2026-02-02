@@ -423,21 +423,11 @@ fn to_musicxml_multi_part(score: &Score, display_pitch: DisplayPitch) -> String 
             crate::ast::Clef::Alto => Clef::Treble, // TODO: Add Alto clef support to musicxml Clef enum
         };
 
-        // Determine transposition based on display_pitch mode
-        // AST is always in concert pitch, so when displaying transposed (written) pitch,
-        // we need to apply the instrument's transposition
-        let part_transposition: Option<Transposition> = match display_pitch {
-            DisplayPitch::Concert => None,
-            DisplayPitch::Transposed => {
-                let group_key = match part.instrument.group() {
-                    InstrumentGroup::Bb => "Bb",
-                    InstrumentGroup::Eb => "Eb",
-                    InstrumentGroup::F => "F",
-                    InstrumentGroup::Concert => "C",
-                };
-                Transposition::for_key(group_key)
-            }
-        };
+        // No transposition in MusicXML - display exactly what's in the AST
+        // The AST contains what the user wrote (written pitch for transposed, concert for concert)
+        // Transposition for playback is handled separately in the playback engine
+        let _ = display_pitch; // Suppress unused warning for now
+        let part_transposition: Option<Transposition> = None;
 
         // Track current key signature as it changes through the score
         let mut current_key_signature = score.metadata.key_signature.clone();
@@ -532,8 +522,8 @@ fn is_beamable(duration: Duration) -> bool {
     )
 }
 
-/// Get the duration of an element in divisions (12 per quarter note for internal beam calculations)
-/// Using 12 divisions allows clean representation of triplets (divisible by 3)
+/// Get the duration of an element in divisions (24 per quarter note for internal beam calculations)
+/// Using 24 divisions allows clean representation of triplets (divisible by 3) and 32nd notes
 fn element_divisions_for_beaming(element: &Element) -> u32 {
     match element {
         Element::Note(note) => {
@@ -558,18 +548,18 @@ fn element_divisions_for_beaming(element: &Element) -> u32 {
 fn calculate_beam_states(elements: &[Element], time_signature: &TimeSignature) -> Vec<BeamState> {
     let mut states = vec![BeamState::None; elements.len()];
 
-    // Calculate beat size in high-res divisions (12 divisions = 1 quarter note)
-    // This allows clean representation of triplets (12 is divisible by 3)
-    // For 4/4: beat = 12 divisions (quarter note)
-    // For 6/8, 9/8, 12/8: beat = 18 divisions (dotted quarter note, 3 eighth notes)
-    // For 2/4: beat = 12 divisions (quarter note)
+    // Calculate beat size in high-res divisions (24 divisions = 1 quarter note)
+    // This allows clean representation of triplets (24 is divisible by 3) and 32nd notes
+    // For 4/4: beat = 24 divisions (quarter note)
+    // For 6/8, 9/8, 12/8: beat = 36 divisions (dotted quarter note, 3 eighth notes)
+    // For 2/4: beat = 24 divisions (quarter note)
     let beat_divisions = if time_signature.beat_type == 8 && time_signature.beats % 3 == 0 {
         // Compound meter (6/8, 9/8, 12/8): beam in groups of 3 eighth notes (dotted quarter)
-        // 3 eighth notes = 18 divisions (each eighth = 6 divisions)
-        18
+        // 3 eighth notes = 36 divisions (each eighth = 12 divisions)
+        36
     } else {
         // Simple meter: use beat_type to determine beat size
-        48 / time_signature.beat_type as u32
+        96 / time_signature.beat_type as u32
     };
 
     // Track position in measure and group notes by beat
@@ -750,7 +740,7 @@ fn write_measure<W: std::io::Write>(
             .write_event(Event::Start(BytesStart::new("attributes")))
             .unwrap();
 
-        write_text_element(writer, "divisions", "4");
+        write_text_element(writer, "divisions", "8");
 
         // Transpose key signature if transposition is specified
         let transposed_fifths = if let Some(trans) = transposition {
@@ -1874,15 +1864,15 @@ fn note_name_to_str(name: NoteName) -> &'static str {
     }
 }
 
-/// Convert duration to MusicXML divisions (4 per quarter note)
+/// Convert duration to MusicXML divisions (8 per quarter note)
 fn duration_to_divisions(duration: Duration, dotted: bool) -> u32 {
     let base = match duration {
-        Duration::Whole => 16,
-        Duration::Half => 8,
-        Duration::Quarter => 4,
-        Duration::Eighth => 2,
-        Duration::Sixteenth => 1,
-        Duration::ThirtySecond => 1, // MusicXML may need finer divisions for 32nd notes
+        Duration::Whole => 32,
+        Duration::Half => 16,
+        Duration::Quarter => 8,
+        Duration::Eighth => 4,
+        Duration::Sixteenth => 2,
+        Duration::ThirtySecond => 1,
     };
 
     if dotted {
@@ -1892,20 +1882,20 @@ fn duration_to_divisions(duration: Duration, dotted: bool) -> u32 {
     }
 }
 
-/// Convert duration to high-resolution divisions (12 per quarter note) for beam calculations
-/// Using 12 divisions allows clean representation of triplets (divisible by 2, 3, 4, 6)
+/// Convert duration to high-resolution divisions (24 per quarter note) for beam calculations
+/// Using 24 divisions allows clean representation of triplets (divisible by 3) and 32nd notes
 fn duration_to_divisions_high_res(
     duration: Duration,
     dotted: bool,
     tuplet: Option<TupletInfo>,
 ) -> u32 {
     let base = match duration {
-        Duration::Whole => 48,
-        Duration::Half => 24,
-        Duration::Quarter => 12,
-        Duration::Eighth => 6,
-        Duration::Sixteenth => 3,
-        Duration::ThirtySecond => 2, // Approximate, but fine for beaming
+        Duration::Whole => 96,
+        Duration::Half => 48,
+        Duration::Quarter => 24,
+        Duration::Eighth => 12,
+        Duration::Sixteenth => 6,
+        Duration::ThirtySecond => 3,
     };
 
     let with_dot = if dotted { base + (base / 2) } else { base };

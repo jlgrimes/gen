@@ -12,19 +12,6 @@ function extractMidiNote(graphicalNote: GraphicalNote): number {
 }
 
 /**
- * Extracts timestamp (in beats) from OSMD's GraphicalStaffEntry.
- * OSMD uses divisions as the unit (where divisions per quarter note varies),
- * but we need quarter notes as beats.
- * In 4/4 time with divisions=1, OSMD beat 0.25 = our beat 1.0 (multiply by 4).
- */
-function extractTimestamp(staffEntry: any): number {
-  const fraction = staffEntry.getAbsoluteTimestamp();
-  // OSMD timestamp is in "measures", convert to quarter note beats
-  // In 4/4 time: 1 measure = 4 quarter notes
-  return fraction.RealValue * 4;
-}
-
-/**
  * Checks if two timestamps match within tolerance.
  */
 function matchesTimestamp(playbackTime: number, graphicalTime: number, tolerance: number = 0.01): boolean {
@@ -55,9 +42,7 @@ export class OSMDNoteMapper {
     }
 
     // Traverse: MeasureList → GraphicalMeasure → staffEntries → voiceEntries → notes
-    // For triplets and other complex rhythms, notes in the same staffEntry but different
-    // voiceEntries have different start times. We need to accumulate durations.
-    //
+    // Each note's sourceNote has its own absolute timestamp, which handles all rhythm cases.
     // For multi-part scores, measureList is an array where each index corresponds to
     // a staff/part. We include the staffIdx in the key to distinguish notes at the
     // same pitch and time in different parts.
@@ -67,24 +52,19 @@ export class OSMDNoteMapper {
         if (!measure) continue;
 
         for (const staffEntry of measure.staffEntries) {
-          const baseTimestamp = extractTimestamp(staffEntry);
-          let accumulatedDuration = 0;
-
           for (const voiceEntry of staffEntry.graphicalVoiceEntries) {
             for (const note of voiceEntry.notes) {
               // Skip rests
               if (!note.sourceNote || note.sourceNote.isRest()) {
-                // Still accumulate duration for rests
-                if (note.sourceNote && note.sourceNote.Length) {
-                  accumulatedDuration += note.sourceNote.Length.RealValue * 4;
-                }
                 continue;
               }
 
               try {
                 const midiNote = extractMidiNote(note);
-                // Calculate actual timestamp: base + accumulated duration
-                const timestamp = baseTimestamp + accumulatedDuration;
+                // Get timestamp directly from the sourceNote - this handles all rhythm cases
+                // including 32nd notes, triplets, etc.
+                const noteTimestamp = note.sourceNote.getAbsoluteTimestamp();
+                const timestamp = noteTimestamp.RealValue * 4; // Convert to quarter note beats
                 // Include staffIdx in key for multi-part score support
                 const key = this.makeKeyWithPart(staffIdx, midiNote, timestamp);
 
@@ -93,11 +73,6 @@ export class OSMDNoteMapper {
                   this.noteMap.set(key, []);
                 }
                 this.noteMap.get(key)!.push(note);
-
-                // Accumulate this note's duration for the next note
-                if (note.sourceNote.Length) {
-                  accumulatedDuration += note.sourceNote.Length.RealValue * 4;
-                }
 
               } catch (err) {
                 console.warn('OSMDNoteMapper: Failed to extract MIDI note', err);
@@ -109,9 +84,6 @@ export class OSMDNoteMapper {
     }
 
     this.isIndexed = true;
-
-    // DEBUG: Log all keys created by OSMD
-    console.log('[OSMDNoteMapper] Built index with keys:', Array.from(this.noteMap.keys()).sort());
   }
 
   /**

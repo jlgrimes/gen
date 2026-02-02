@@ -66,6 +66,7 @@ export function GenMonacoEditor({
         verticalScrollbarSize: 10,
         horizontalScrollbarSize: 10,
       },
+      contextmenu: false, // Use native browser context menu for paste
     });
 
     editorRef.current = editor;

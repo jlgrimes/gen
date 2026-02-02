@@ -549,8 +549,13 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
         // Get the instrument soundfont ID for playback routing
         let instrument_id = part.instrument.soundfont_id().to_string();
 
-        // Note: Transposition for written-notation is now handled at parse time.
-        // The AST always contains concert pitch, so no runtime transposition needed here.
+        // Calculate written notation transposition offset for playback
+        // When written_notation is Transposed, notes in AST are in written pitch,
+        // so we need to apply the instrument's transposition to get concert pitch for playback
+        let written_notation_offset: i8 = match score.metadata.written_notation {
+            WrittenNotation::Transposed => part.instrument.transposition(),
+            WrittenNotation::Concert => 0,
+        };
 
         // Pre-calculate OSMD timestamps for each measure in this part
         let mut measure_osmd_times: Vec<f64> = Vec::with_capacity(part.measures.len());
@@ -652,12 +657,12 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         }
 
                         // Calculate MIDI note with octave shift for playback
-                        // Note: AST is already in concert pitch (transposition handled at parse time)
                         let base_midi = note.to_midi_note(&current_key, 0);
-                        let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
+                        // Apply octave shift and written notation transposition for playback sound
+                        let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12) + (written_notation_offset as i16)).clamp(0, 127) as u8;
 
-                        // Display MIDI is the same as playback MIDI (both in concert pitch with octave shift)
-                        let display_midi_note = midi_note;
+                        // Display MIDI is what OSMD shows (no written notation transposition)
+                        let display_midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
 
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         let beat_in_measure = current_time - measure_start_time;
@@ -736,9 +741,10 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
 
                         for note in chord_notes {
                             let base_midi = note.to_midi_note(&current_key, 0);
-                            // Apply octave shift for playback (AST already in concert pitch)
-                            let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
-                            let display_midi_note = midi_note;
+                            // Apply octave shift and written notation transposition for playback sound
+                            let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12) + (written_notation_offset as i16)).clamp(0, 127) as u8;
+                            // Display MIDI is what OSMD shows (no written notation transposition)
+                            let display_midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
                             let osmd_match_key = format!("{}_{}_{:.3}", part_idx, display_midi_note, osmd_quarter_time);
 
                             notes.push(PlaybackNote {

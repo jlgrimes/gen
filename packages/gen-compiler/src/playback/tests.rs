@@ -960,3 +960,102 @@ C D E F
         assert_eq!(note.instrument, None);
     }
 }
+
+#[test]
+fn test_osmd_match_keys_32nd_notes() {
+    // Test that 32nd notes get unique osmd_match_keys with correct timestamps
+    // 32nd note = 0.125 quarter note beats
+    let source = r#"---
+tempo: 120
+time-signature: 4/4
+---
+[C C C C]///
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    println!("\n=== 32nd Note OSMD Match Keys ===");
+    for (i, note) in data.notes.iter().enumerate() {
+        println!(
+            "Note {}: midi={}, osmd_timestamp={:.3}, osmd_match_key=\"{}\"",
+            i, note.midi_note, note.osmd_timestamp, note.osmd_match_key
+        );
+    }
+
+    assert_eq!(data.notes.len(), 4);
+
+    // All notes are C4 = MIDI 60
+    // 32nd note duration = 0.125 beats
+    // Timestamps should be: 0.000, 0.125, 0.250, 0.375
+    assert_eq!(data.notes[0].osmd_match_key, "60_0.000");
+    assert_eq!(data.notes[1].osmd_match_key, "60_0.125");
+    assert_eq!(data.notes[2].osmd_match_key, "60_0.250");
+    assert_eq!(data.notes[3].osmd_match_key, "60_0.375");
+}
+
+#[test]
+fn test_osmd_match_keys_32nd_notes_multi_part() {
+    // Test 32nd notes in multi-part scores (like star-wars.gen)
+    let source = r#"---
+title: Test 32nd Multi-Part
+time-signature: 4/4
+tempo: 108
+---
+@part:trumpet [C C C C]///
+@part:trombone Gp*
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    println!("\n=== Multi-Part 32nd Note OSMD Match Keys ===");
+    for (i, note) in data.notes.iter().enumerate() {
+        println!(
+            "Note {}: instrument={:?}, midi={}, osmd_timestamp={:.3}, osmd_match_key=\"{}\"",
+            i, note.instrument, note.midi_note, note.osmd_timestamp, note.osmd_match_key
+        );
+    }
+
+    // Trumpet: 4 x 32nd notes of C (MIDI 60)
+    // Trombone: 1 x dotted half G (MIDI 55 with -1 octave shift)
+    assert_eq!(data.notes.len(), 5);
+
+    // Trumpet 32nd notes should have part index 0
+    // Timestamps: 0.000, 0.125, 0.250, 0.375
+    assert_eq!(data.notes[0].osmd_match_key, "0_60_0.000");
+    assert_eq!(data.notes[1].osmd_match_key, "0_60_0.125");
+    assert_eq!(data.notes[2].osmd_match_key, "0_60_0.250");
+    assert_eq!(data.notes[3].osmd_match_key, "0_60_0.375");
+
+    // Trombone note at time 0 with part index 1
+    assert_eq!(data.notes[4].osmd_match_key, "1_55_0.000");
+}
+
+#[test]
+fn test_star_wars_osmd_keys() {
+    // Print all osmd_match_keys for star wars to compare with OSMD output
+    let source = r#"@part:trumpet   ^^C-^^C/ $/ $p
+@part:trombone  Bb* [Bb Bb Bb Bb]/// Bb* [Bb Bb Bb Bb]///
+
+\\ $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
+\\ [Bb F ^Eb]3/ [^F Eb Bb]3/ [Bb F ^Eb]3/ [^F Eb Bb]3/
+---
+title: Star Wars
+time-signature: 4/4
+tempo: 108
+written-notation: transposed
+---"#;
+
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    println!("\n=== Star Wars All OSMD Match Keys ===");
+    for (i, note) in data.notes.iter().enumerate() {
+        println!(
+            "[{}] {} -> \"{}\"",
+            i, note.instrument.as_deref().unwrap_or("?"), note.osmd_match_key
+        );
+    }
+}
