@@ -786,6 +786,22 @@ impl Instrument {
             InstrumentGroup::F => "f-horn",
         }
     }
+
+    /// Octave shift for notation display
+    /// Bass clef instruments are shifted down one octave so middle C appears correctly
+    pub fn octave_shift(&self) -> i8 {
+        match self.clef() {
+            Clef::Bass => -1,
+            Clef::Alto => 0,
+            Clef::Treble => {
+                // Flute/piccolo often written an octave higher
+                match self {
+                    Instrument::Flute => 1,
+                    _ => 0,
+                }
+            }
+        }
+    }
 }
 
 /// A part in a multi-instrument score

@@ -226,6 +226,11 @@ pub fn generate_playback_data(
 ) -> Result<PlaybackData, GenError> {
     let score = parse(source)?;
 
+    // Handle multi-part scores
+    if score.is_multi_part() {
+        return generate_multi_part_playback_data(&score);
+    }
+
     // Calculate clef offset for display MIDI note calculation
     // Bass clef displays 2 octaves lower than treble
     let clef_offset = match clef {
@@ -480,6 +485,247 @@ pub fn generate_playback_data(
     // Note: Swing timing is applied by the frontend during playback, not here.
     // This allows the frontend to apply swing in real-time without affecting
     // the note scheduling or visual synchronization.
+    let swing = score.metadata.swing.map(|s| match s {
+        crate::ast::Swing::Eighth => SwingType::Eighth,
+        crate::ast::Swing::Sixteenth => SwingType::Sixteenth,
+    });
+
+    Ok(PlaybackData {
+        tempo: quarter_note_bpm,
+        notes,
+        chords,
+        swing,
+    })
+}
+
+/// Generate playback data for multi-part scores
+/// All parts are combined into a single playback stream
+fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenError> {
+    let mut notes = Vec::new();
+    let mut chords = Vec::new();
+
+    let osmd_to_quarter_multiplier = 4.0 / score.metadata.time_signature.beat_type as f64;
+
+    // Global note index across all parts
+    let mut global_note_index = 0usize;
+
+    // Process each part
+    for (_part_idx, part) in score.parts.iter().enumerate() {
+        let mut current_time = 0.0;
+        let mut current_key = score.metadata.key_signature.clone();
+        let mut pending_tie: Option<(usize, f64)> = None; // (note index, accumulated duration)
+
+        // Get the instrument's octave shift for proper playback
+        let part_octave_shift = part.instrument.octave_shift();
+
+        // Pre-calculate OSMD timestamps for each measure in this part
+        let mut measure_osmd_times: Vec<f64> = Vec::with_capacity(part.measures.len());
+        let mut osmd_time = 0.0;
+        for measure in &part.measures {
+            measure_osmd_times.push(osmd_time);
+            for element in &measure.elements {
+                let osmd_duration = match element {
+                    Element::Note(note) => {
+                        let base = note.duration.as_beats(&score.metadata.time_signature);
+                        let with_dot = if note.dotted { base * 1.5 } else { base };
+                        if let Some(tuplet) = &note.tuplet {
+                            let divisions = 4.0;
+                            let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
+                            musicxml_dur / divisions
+                        } else {
+                            with_dot
+                        }
+                    },
+                    Element::Rest { duration: rest_dur, dotted, tuplet, .. } => {
+                        let base = rest_dur.as_beats(&score.metadata.time_signature);
+                        let with_dot = if *dotted { base * 1.5 } else { base };
+                        if let Some(t) = tuplet {
+                            let divisions = 4.0;
+                            let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
+                            musicxml_dur / divisions
+                        } else {
+                            with_dot
+                        }
+                    },
+                };
+                osmd_time += osmd_duration;
+            }
+        }
+
+        // Build playback sequence (handles repeats)
+        let playback_sequence = build_playback_sequence(&part.measures);
+
+        for (measure_idx, _osmd_measure_idx) in &playback_sequence {
+            let measure = &part.measures[*measure_idx];
+            let measure_number = measure_idx + 1; // 1-indexed
+            let measure_start_time = current_time;
+            let measure_osmd_start = measure_osmd_times[*measure_idx];
+            let mut element_osmd_offset = 0.0;
+
+            // Check for key changes
+            if let Some(new_key) = &measure.key_change {
+                current_key = new_key.clone();
+            }
+
+            for element in &measure.elements {
+                let duration = element.total_beats(&score.metadata.time_signature);
+
+                // Calculate OSMD duration for this element
+                let osmd_duration = match element {
+                    Element::Note(note) => {
+                        let base = note.duration.as_beats(&score.metadata.time_signature);
+                        let with_dot = if note.dotted { base * 1.5 } else { base };
+                        if let Some(tuplet) = &note.tuplet {
+                            let divisions = 4.0;
+                            let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
+                            musicxml_dur / divisions
+                        } else {
+                            with_dot
+                        }
+                    },
+                    Element::Rest { duration: rest_dur, dotted, tuplet, .. } => {
+                        let base = rest_dur.as_beats(&score.metadata.time_signature);
+                        let with_dot = if *dotted { base * 1.5 } else { base };
+                        if let Some(t) = tuplet {
+                            let divisions = 4.0;
+                            let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
+                            musicxml_dur / divisions
+                        } else {
+                            with_dot
+                        }
+                    },
+                };
+
+                let element_osmd_time = measure_osmd_start + element_osmd_offset;
+
+                match element {
+                    Element::Note(note) => {
+                        // Handle chord symbol if present
+                        if let Some(chord_ann) = &note.chord {
+                            let chord_notes = parse_chord_symbol(&chord_ann.symbol);
+                            if !chord_notes.is_empty() {
+                                let chord_duration = chord_ann.duration_beats(&score.metadata.time_signature);
+                                let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
+                                chords.push(PlaybackChord {
+                                    midi_notes: chord_notes,
+                                    start_time: current_time,
+                                    duration: chord_duration,
+                                    osmd_timestamp: osmd_quarter_time,
+                                });
+                            }
+                        }
+
+                        // Calculate MIDI note with octave shift for playback
+                        let base_midi = note.to_midi_note(&current_key, 0);
+                        let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
+
+                        // Display MIDI is the base note (what appears on sheet music)
+                        let display_midi_note = base_midi;
+
+                        let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
+                        let beat_in_measure = current_time - measure_start_time;
+                        let osmd_match_key = format!("{}_{:.3}", display_midi_note, osmd_quarter_time);
+
+                        // Handle ties similar to single-part logic
+                        if note.tie_start && !note.tie_stop {
+                            // Start of a tied group
+                            let note_idx = notes.len();
+                            notes.push(PlaybackNote {
+                                midi_note,
+                                display_midi_note,
+                                start_time: current_time,
+                                duration,
+                                note_index: global_note_index,
+                                measure_number,
+                                beat_in_measure,
+                                osmd_timestamp: osmd_quarter_time,
+                                osmd_match_key,
+                            });
+                            global_note_index += 1;
+                            pending_tie = Some((note_idx, duration));
+                        } else if note.tie_stop && note.tie_start {
+                            // Middle of a tied group - extend first note's duration
+                            if let Some((idx, accumulated)) = pending_tie {
+                                notes[idx].duration = accumulated + duration;
+                                pending_tie = Some((idx, accumulated + duration));
+                            }
+                        } else if note.tie_stop && !note.tie_start {
+                            // End of a tied group - extend first note's duration
+                            if let Some((idx, accumulated)) = pending_tie {
+                                notes[idx].duration = accumulated + duration;
+                                pending_tie = None;
+                            }
+                        } else {
+                            // Regular note (not tied)
+                            notes.push(PlaybackNote {
+                                midi_note,
+                                display_midi_note,
+                                start_time: current_time,
+                                duration,
+                                note_index: global_note_index,
+                                measure_number,
+                                beat_in_measure,
+                                osmd_timestamp: osmd_quarter_time,
+                                osmd_match_key,
+                            });
+                            global_note_index += 1;
+                            pending_tie = None;
+                        }
+                    }
+                    Element::Rest { chord, .. } => {
+                        // Handle chord on rest
+                        if let Some(chord_ann) = chord {
+                            let chord_notes = parse_chord_symbol(&chord_ann.symbol);
+                            if !chord_notes.is_empty() {
+                                let chord_duration = chord_ann.duration_beats(&score.metadata.time_signature);
+                                let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
+                                chords.push(PlaybackChord {
+                                    midi_notes: chord_notes,
+                                    start_time: current_time,
+                                    duration: chord_duration,
+                                    osmd_timestamp: osmd_quarter_time,
+                                });
+                            }
+                        }
+                        pending_tie = None;
+                    }
+                }
+
+                current_time += duration;
+                element_osmd_offset += osmd_duration;
+            }
+        }
+    }
+
+    // Get tempo and calculate beat conversion
+    let (_tempo_bpm, tempo_beat_duration) = if let Some(ref tempo) = score.metadata.tempo {
+        let beat_duration = tempo.duration.as_beats(&score.metadata.time_signature);
+        let with_dot = if tempo.dotted { beat_duration * 1.5 } else { beat_duration };
+        (tempo.bpm, with_dot)
+    } else {
+        // Default: 120 quarter-note BPM
+        let quarter_duration = crate::ast::Duration::Quarter.as_beats(&score.metadata.time_signature);
+        (120, quarter_duration)
+    };
+
+    // Convert all startTime and duration from time-signature beats to tempo's beat unit
+    for note in &mut notes {
+        note.start_time /= tempo_beat_duration;
+        note.duration /= tempo_beat_duration;
+    }
+
+    for chord in &mut chords {
+        chord.start_time /= tempo_beat_duration;
+        chord.duration /= tempo_beat_duration;
+    }
+
+    // Return quarter-note equivalent BPM for a unified playback API
+    let quarter_note_bpm = if let Some(ref tempo) = score.metadata.tempo {
+        tempo.to_quarter_note_bpm() as u16
+    } else {
+        120 // Default quarter-note BPM
+    };
+
     let swing = score.metadata.swing.map(|s| match s {
         crate::ast::Swing::Eighth => SwingType::Eighth,
         crate::ast::Swing::Sixteenth => SwingType::Sixteenth,

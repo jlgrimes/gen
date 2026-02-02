@@ -443,6 +443,9 @@ fn to_musicxml_multi_part(score: &Score) -> String {
                 false
             };
 
+            // Get the instrument's octave shift for proper notation display
+            let part_octave_shift = part.instrument.octave_shift();
+
             write_measure(
                 &mut writer,
                 measure,
@@ -450,9 +453,9 @@ fn to_musicxml_multi_part(score: &Score) -> String {
                 &score.metadata.time_signature,
                 &current_key_signature,
                 i == 0,
-                None, // No transposition for now
+                None, // No transposition for now - will be added in future
                 part_clef,
-                0, // No octave shift for now
+                part_octave_shift,
                 is_ending_start,
                 is_ending_stop,
                 if part_idx == 0 { score.metadata.tempo.as_ref() } else { None }, // Only show tempo on first part

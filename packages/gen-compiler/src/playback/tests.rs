@@ -816,3 +816,70 @@ C D E F
     assert_eq!(data.notes[0].midi_note, 60);
     assert_eq!(data.notes[3].midi_note, 65);
 }
+
+#[test]
+fn test_multi_part_playback() {
+    // Simple two-part score
+    let source = r#"---
+title: Test Multi-Part
+time-signature: 4/4
+---
+@part:trumpet C C C C
+@part:trombone G G G G
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    // Should have 8 notes total (4 from each part)
+    assert_eq!(data.notes.len(), 8);
+
+    // Trumpet plays C (MIDI 60)
+    assert_eq!(data.notes[0].midi_note, 60); // C4
+    assert_eq!(data.notes[1].midi_note, 60);
+    assert_eq!(data.notes[2].midi_note, 60);
+    assert_eq!(data.notes[3].midi_note, 60);
+
+    // Trombone plays G with octave shift (-1 for bass clef = -12 semitones)
+    // G4 = 67, with -1 octave = 55
+    assert_eq!(data.notes[4].midi_note, 55); // G3 (trombone octave shift)
+    assert_eq!(data.notes[5].midi_note, 55);
+    assert_eq!(data.notes[6].midi_note, 55);
+    assert_eq!(data.notes[7].midi_note, 55);
+}
+
+#[test]
+fn test_multi_part_playback_with_continuation() {
+    // Multi-part score with measure continuations
+    let source = r#"---
+title: Test Multi-Part Continuation
+time-signature: 4/4
+---
+@part:trumpet C C C C
+@part:trombone G G G G
+
+\\ D E F G
+\\ A B ^C ^D
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    // Should have 16 notes total (8 from each part, 2 measures each)
+    assert_eq!(data.notes.len(), 16);
+
+    // First part (trumpet): C C C C D E F G
+    assert_eq!(data.notes[0].midi_note, 60); // C4
+    assert_eq!(data.notes[4].midi_note, 62); // D4
+    assert_eq!(data.notes[5].midi_note, 64); // E4
+    assert_eq!(data.notes[6].midi_note, 65); // F4
+    assert_eq!(data.notes[7].midi_note, 67); // G4
+
+    // Second part (trombone with -1 octave): G G G G A B ^C ^D
+    // A4=69 -> A3=57, B4=71 -> B3=59, ^C=C5=72 -> C4=60, ^D=D5=74 -> D4=62
+    assert_eq!(data.notes[8].midi_note, 55);  // G3
+    assert_eq!(data.notes[12].midi_note, 57); // A3
+    assert_eq!(data.notes[13].midi_note, 59); // B3
+    assert_eq!(data.notes[14].midi_note, 60); // C4 (was ^C shifted down)
+    assert_eq!(data.notes[15].midi_note, 62); // D4 (was ^D shifted down)
+}
