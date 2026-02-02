@@ -160,9 +160,9 @@ export class PlaybackEngine {
     }
 
     for (const note of data.notes) {
-      // Use swungStartTime from backend - it already has swing applied correctly
-      // (and skips triplets which shouldn't be swung)
-      const timeInSeconds = note.swungStartTime / beatsPerSecond;
+      // Only use swungStartTime if swing is explicitly enabled in the YAML metadata
+      const startTime = data.swing ? note.swungStartTime : note.startTime;
+      const timeInSeconds = startTime / beatsPerSecond;
       const durationInSeconds = note.duration / beatsPerSecond;
       const absoluteTime = this.audioContext.currentTime + startBuffer + timeInSeconds - this.pausedAt;
 
