@@ -64,6 +64,9 @@ pub fn validate(score: &Score) -> Result<(), GenError> {
         // Skip duration validation for pickup measures (@pickup annotation)
         if !measure.is_pickup {
             validate_measure(measure, &score.metadata.time_signature, i + 1)?;
+        } else if score.metadata.swing.is_some() {
+            // Validate pickup measure has whole-beat duration when swing is enabled
+            validate_pickup_with_swing(measure, &score.metadata.time_signature, i + 1)?;
         }
     }
     validate_repeats(score)?;
@@ -107,8 +110,46 @@ fn validate_multi_part(score: &Score) -> Result<(), GenError> {
                     part_idx + 1,
                     part.instrument.name(),
                 )?;
+            } else if score.metadata.swing.is_some() {
+                // Validate pickup measure has whole-beat duration when swing is enabled
+                validate_pickup_with_swing(measure, &score.metadata.time_signature, i + 1)?;
             }
         }
+    }
+
+    Ok(())
+}
+
+/// Validate that a pickup measure has whole-beat duration when swing is enabled
+///
+/// Swing timing calculations use modulo on beat positions, which doesn't work
+/// correctly with fractional beat pickups (e.g., a half-beat pickup would have
+/// notes at -0.5, which breaks the swing grid alignment).
+fn validate_pickup_with_swing(
+    measure: &Measure,
+    time_sig: &TimeSignature,
+    measure_number: usize,
+) -> Result<(), GenError> {
+    let total_duration = calculate_measure_duration(measure);
+
+    // Convert duration from fraction of whole note to beats
+    // e.g., in 4/4: beat_type=4, so 1 beat = 0.25 whole note
+    let beat_duration = 1.0 / time_sig.beat_type as f64;
+    let beats = total_duration / beat_duration;
+
+    // Check if beats is a whole number (within tolerance)
+    let tolerance = 0.001;
+    let rounded_beats = beats.round();
+    if (beats - rounded_beats).abs() > tolerance {
+        return Err(GenError::SemanticError {
+            measure: measure_number,
+            message: format!(
+                "Pickup measure with swing must have a whole number of beats. \
+                 Got {} beats. When using swing, pickups like a single eighth note \
+                 don't work correctly - use a full beat or more.",
+                beats
+            ),
+        });
     }
 
     Ok(())
