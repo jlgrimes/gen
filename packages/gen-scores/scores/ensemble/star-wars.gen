@@ -1,28 +1,37 @@
 @part:flute     (Bb ^Bb)-(B ^B)/ $/ $p
+@part:oboe      ^Bb-^B/ $/ $p
+@part:oboe      Bb-B/ $/ $p
 @part:clarinet  ^^C-^^C/ $/ $p
 @part:clarinet  ^C-^C/ $/ $p
 @part:horn      (^F A)/ $/ F-[F F]/ [F F F]3/
 @part:horn      (F ^C)/ $/ F-[F F]/ [F F F]3/
 @part:trumpet   (^^C ^E)-(^^C ^E)/ $/ $p
+@part:trumpet   ^G-^G/ $/ $p
 @part:trombone  Bb* [B B B B]/// B* [B B B B]///
 @part:tuba      __Bb-__B/ $/ $p
 
 \\ $o
+\\ $p* [Ab A A]3/
+\\ $p* [Eb E E]3/
 \\ $p* [C C C]3/
 \\ $o
 \\ F* ^C/ ^F ^[Eb E E]3/
 \\ F* (F ^C)/ (F ^C) [(Bb F) (B F) (B F)]3/
 \\ $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
+\\ $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
 \\ [Bb F ^Eb]3/ [^F ^E B]3/ [B F ^E]3/ ^F/ [B B B]3//
 \\ $o
 
 \\ $p $ [(_A A) (_Bb Bb) (C ^C) (Db ^Db) (Eb ^Eb) (F ^F) (G ^G) (A ^A)]///~
-\\ $p* [B% ^C ^D ^Eb ^F ^G ^A ^B]///~
-\\ $p* [_B C D Eb F G A B]///~
+\\ F [F F F]3/ F/ $/ [B% ^C ^D ^Eb ^F ^G ^A ^B]///~
+\\ Eb [E E E]3/ E/ $/ [A% Bb ^C ^Db ^Eb ^F ^G ^A]///~
+\\ _Bb [C C C]3/ C/ $/ [A% Bb ^C ^Db ^Eb ^F ^G ^A]///~
+\\  $p* [_B C D Eb F G A B]///~
 \\ [^F ^F ^F]3/ ^F ^C [^C ^C ^C]3/
 && ^C [^C ^C ^C]3/ ^C G
 \\ Bb [B B B]3/ B E%
 && [F F F]3/ F $ [C C C]3/
+\\ [^G ^F ^C]3/ [^C G ^F]3/ [^G ^C// ^C// ^C]3/ [G G G]3/
 \\ [^G ^F ^C]3/ [^C G ^F]3/ [^G ^C// ^C// ^C]3/ [G G G]3/
 \\ [^Eb Bb ^F]3/ ^Ab-^A/ $/ [F F F]3/
 \\ [Eb _Bb F]3/ Ab-A/ $/ [_F _F _F]3/
