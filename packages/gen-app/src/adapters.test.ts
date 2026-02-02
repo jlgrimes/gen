@@ -251,7 +251,7 @@ describe('tauriCompiler', () => {
     vi.mocked(invoke).mockResolvedValue(mockResult);
 
     const source = '---\ntitle: Test\n---\nC D E F';
-    const clefs: Array<'treble' | 'bass'> = ['treble', 'bass'];
+    const clefs: Array<'treble' | 'bass' | 'tab'> = ['treble', 'bass', 'tab'];
 
     for (const clef of clefs) {
       vi.clearAllMocks();

@@ -61,11 +61,12 @@ function updateUrl(score: string | null, instrumentId: string | null) {
 // (removed MobileTab type - using overlay instead)
 
 // Clef options
-type Clef = 'treble' | 'bass';
+type Clef = 'treble' | 'bass' | 'tab';
 
 const CLEF_OPTIONS: { label: string; value: Clef }[] = [
   { label: 'Treble', value: 'treble' },
   { label: 'Bass', value: 'bass' },
+  { label: 'TAB', value: 'tab' },
 ];
 
 // Transpose key options with halftone values for OSMD
@@ -140,6 +141,13 @@ const INSTRUMENT_PRESETS: InstrumentPreset[] = [
     octaveShift: 0,
     clef: 'treble',
   },
+  {
+    id: 'guitar-tab',
+    label: 'Guitar TAB',
+    transposeIndex: 0,
+    octaveShift: 0,
+    clef: 'tab',
+  },
 ];
 
 // Map instrument presets to soundfont instrument names
@@ -150,6 +158,7 @@ const INSTRUMENT_TO_SOUNDFONT: Record<string, string> = {
   'bb': 'trumpet', // For Bb Trumpet/Clarinet/Tenor Sax, default to trumpet
   'eb': 'alto_sax', // For Eb Alto/Baritone Sax
   'f-horn': 'french_horn',
+  'guitar-tab': 'acoustic_guitar_nylon',
 };
 
 // Parse mod points from source text

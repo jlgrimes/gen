@@ -152,6 +152,7 @@ pub fn compile_with_options(
     let score = parse(source)?;
     let clef = match clef {
         "bass" => Clef::Bass,
+        "tab" => Clef::Tab,
         _ => Clef::Treble,
     };
     Ok(to_musicxml_with_options(
@@ -279,6 +280,7 @@ pub fn compile_with_mod_points(
     let score = parse(source)?;
     let clef = match clef {
         "bass" => Clef::Bass,
+        "tab" => Clef::Tab,
         _ => Clef::Treble,
     };
     let group = instrument_group.and_then(InstrumentGroup::from_str);
