@@ -51,7 +51,15 @@ use crate::error::GenError;
 /// 1. Measure durations match time signature
 /// 2. Repeat markers are properly matched
 /// 3. Endings are correctly structured
+///
+/// For multi-part scores, also validates:
+/// 4. All parts have the same number of measures
 pub fn validate(score: &Score) -> Result<(), GenError> {
+    // Check if this is a multi-part score
+    if score.is_multi_part() {
+        return validate_multi_part(score);
+    }
+
     for (i, measure) in score.measures.iter().enumerate() {
         // Skip duration validation for pickup measures (@pickup annotation)
         if !measure.is_pickup {
@@ -60,6 +68,81 @@ pub fn validate(score: &Score) -> Result<(), GenError> {
     }
     validate_repeats(score)?;
     validate_endings(score)?;
+    Ok(())
+}
+
+/// Validate a multi-part score
+fn validate_multi_part(score: &Score) -> Result<(), GenError> {
+    if score.parts.is_empty() {
+        return Ok(());
+    }
+
+    // Check all parts have the same number of measures
+    let first_part_measures = score.parts[0].measures.len();
+    for (part_idx, part) in score.parts.iter().enumerate().skip(1) {
+        if part.measures.len() != first_part_measures {
+            return Err(GenError::SemanticError {
+                measure: 0,
+                message: format!(
+                    "Part {} ({}) has {} measures, but Part 1 ({}) has {} measures. All parts must have the same number of measures.",
+                    part_idx + 1,
+                    part.instrument.name(),
+                    part.measures.len(),
+                    score.parts[0].instrument.name(),
+                    first_part_measures
+                ),
+            });
+        }
+    }
+
+    // Validate each part's measures
+    for (part_idx, part) in score.parts.iter().enumerate() {
+        for (i, measure) in part.measures.iter().enumerate() {
+            // Skip duration validation for pickup measures
+            if !measure.is_pickup {
+                validate_measure_for_part(
+                    measure,
+                    &score.metadata.time_signature,
+                    i + 1,
+                    part_idx + 1,
+                    part.instrument.name(),
+                )?;
+            }
+        }
+    }
+
+    Ok(())
+}
+
+/// Validate a single measure for a specific part (with part info in error messages)
+fn validate_measure_for_part(
+    measure: &Measure,
+    time_sig: &TimeSignature,
+    measure_number: usize,
+    part_number: usize,
+    part_name: &str,
+) -> Result<(), GenError> {
+    let total_duration = calculate_measure_duration(measure);
+    let expected_duration = time_signature_duration(time_sig);
+
+    // Allow a small tolerance for floating point comparison
+    let tolerance = 0.001;
+    if (total_duration - expected_duration).abs() > tolerance {
+        return Err(GenError::SemanticError {
+            measure: measure_number,
+            message: format!(
+                "Part {} ({}): Measure duration {} does not match time signature {}/{}. Expected {} beats, got {} beats.",
+                part_number,
+                part_name,
+                measure_number,
+                time_sig.beats,
+                time_sig.beat_type,
+                expected_duration,
+                total_duration
+            ),
+        });
+    }
+
     Ok(())
 }
 

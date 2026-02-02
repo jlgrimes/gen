@@ -200,6 +200,11 @@ impl Parser {
         }
     }
 
+    /// Check if the token stream contains multi-part markers
+    fn is_multi_part(&self) -> bool {
+        self.tokens.iter().any(|t| matches!(t.token, Token::PartDef(_)))
+    }
+
     /// Parse the music content into a Score (metadata already extracted)
     /// mod_points, line_to_measure, chord_annotations, key_changes, measure_octave_modifiers, and pickup_measures are passed in from the outer parse function
     pub(crate) fn parse_music(&mut self, metadata: Metadata, mod_points: ModPoints, line_to_measure: HashMap<usize, usize>, chord_annotations: ChordAnnotations, key_changes: HashMap<usize, KeySignature>, measure_octave_modifiers: HashMap<usize, i8>, pickup_measures: HashSet<usize>) -> Result<Score, GenError> {
@@ -208,6 +213,12 @@ impl Parser {
         self.current_measure_index = 0;
         self.skip_whitespace_and_newlines();
 
+        // Check if this is a multi-part score
+        if self.is_multi_part() {
+            return self.parse_multi_part_music(metadata, mod_points, line_to_measure, key_changes, pickup_measures);
+        }
+
+        // Single-part score (original logic)
         let mut measures = Vec::new();
         let mut in_slur = false;  // Track whether we're inside a slur across measures
         let mut slur_start_marked = false;  // Track if slur_start has been marked on a note
@@ -235,7 +246,143 @@ impl Parser {
             self.skip_whitespace_and_newlines();
         }
 
-        Ok(Score { metadata, measures, mod_points, line_to_measure })
+        Ok(Score { metadata, measures, parts: Vec::new(), mod_points, line_to_measure })
+    }
+
+    /// Parse multi-part music (conductor's score format)
+    ///
+    /// Format:
+    /// ```text
+    /// @part:trumpet C D E F
+    /// @part:trombone G A B C
+    ///
+    /// \\ E F G A      (trumpet measure 2)
+    /// \\ D E F G      (trombone measure 2)
+    /// ```
+    fn parse_multi_part_music(&mut self, metadata: Metadata, mod_points: ModPoints, line_to_measure: HashMap<usize, usize>, key_changes: HashMap<usize, KeySignature>, pickup_measures: HashSet<usize>) -> Result<Score, GenError> {
+        let mut parts: Vec<Part> = Vec::new();
+        let mut part_indices: Vec<usize> = Vec::new(); // Maps line position to part index
+        let mut current_measure_num: usize;
+
+        self.skip_whitespace_and_newlines();
+
+        // First, parse all @part: definitions for measure 1
+        while let Some(t) = self.current() {
+            if let Token::PartDef(instrument_name) = &t.token {
+                let instrument_name = instrument_name.clone();
+                let line = t.line;
+                self.advance(); // consume PartDef token
+
+                // Parse the instrument
+                let instrument = Instrument::from_str(&instrument_name).ok_or_else(|| {
+                    GenError::ParseError {
+                        line,
+                        column: 1,
+                        message: format!("Unknown instrument '{}'. Valid instruments: trumpet, trombone, alto-sax, tenor-sax, bari-sax, clarinet, flute, piano, violin, viola, cello, bass, guitar, french-horn, oboe, bassoon, tuba, soprano-sax", instrument_name),
+                    }
+                })?;
+
+                // Parse the measure content for this part
+                let (measure_opt, _, _, _, _) = self.parse_measure(false, false, false, None)?;
+
+                let part = Part {
+                    instrument,
+                    measures: if let Some(measure) = measure_opt {
+                        vec![measure]
+                    } else {
+                        vec![]
+                    },
+                };
+
+                part_indices.push(parts.len());
+                parts.push(part);
+
+                self.skip_whitespace_and_newlines();
+            } else {
+                break;
+            }
+        }
+
+        if parts.is_empty() {
+            return Err(GenError::ParseError {
+                line: 1,
+                column: 1,
+                message: "Multi-part score detected but no @part: definitions found".to_string(),
+            });
+        }
+
+        current_measure_num = 1;
+
+        // Now parse subsequent measures using \\ continuation markers
+        while self.current().is_some() {
+            self.skip_whitespace_and_newlines();
+
+            if self.current().is_none() {
+                break;
+            }
+
+            // Expect a block of \\ lines for each part
+            let mut part_idx = 0;
+            let num_parts = parts.len();
+
+            while part_idx < num_parts {
+                if let Some(t) = self.current() {
+                    if t.token == Token::PartContinue {
+                        self.advance(); // consume PartContinue token
+
+                        // Parse the measure content
+                        let (measure_opt, _, _, _, _) = self.parse_measure(false, false, false, None)?;
+
+                        if let Some(mut measure) = measure_opt {
+                            // Apply key change if one exists for this measure
+                            if let Some(key_sig) = key_changes.get(&current_measure_num) {
+                                measure.key_change = Some(key_sig.clone());
+                            }
+                            // Apply pickup flag if this measure has @pickup annotation
+                            if pickup_measures.contains(&current_measure_num) {
+                                measure.is_pickup = true;
+                            }
+                            parts[part_idx].measures.push(measure);
+                        }
+
+                        part_idx += 1;
+                        self.skip_whitespace_and_newlines();
+                    } else if t.token == Token::Newline || t.token == Token::Whitespace {
+                        self.advance();
+                    } else {
+                        // Not a PartContinue - could be end of measures or error
+                        break;
+                    }
+                } else {
+                    break;
+                }
+            }
+
+            // Only increment measure number if we parsed at least one continuation
+            if part_idx > 0 {
+                current_measure_num += 1;
+            }
+
+            // If we didn't get all parts, that's an error (unless we're at end of file)
+            if part_idx > 0 && part_idx < num_parts && self.current().is_some() {
+                return Err(GenError::ParseError {
+                    line: self.current().map_or(0, |t| t.line),
+                    column: 1,
+                    message: format!(
+                        "Expected {} '\\\\' continuations for measure {}, but only found {}",
+                        num_parts, current_measure_num, part_idx
+                    ),
+                });
+            }
+        }
+
+        Ok(Score {
+            metadata,
+            measures: Vec::new(), // Empty for multi-part scores
+            parts,
+            mod_points,
+            line_to_measure,
+        })
     }
 
     /// Static method to parse YAML metadata content
@@ -3122,6 +3269,94 @@ time-signature: 6/8
             assert_eq!(n.chord.as_ref().unwrap().duration, Duration::Half);
         } else {
             panic!("Expected Note element");
+        }
+    }
+
+    // Multi-part tests
+
+    #[test]
+    fn test_multi_part_basic() {
+        let source = "@part:trumpet C D E F\n@part:trombone G A B C";
+        let score = parse(source).unwrap();
+
+        // Should be multi-part score
+        assert!(score.is_multi_part());
+        assert_eq!(score.parts.len(), 2);
+        assert!(score.measures.is_empty());
+
+        // Check instruments
+        assert_eq!(score.parts[0].instrument, Instrument::Trumpet);
+        assert_eq!(score.parts[1].instrument, Instrument::Trombone);
+
+        // Check measures
+        assert_eq!(score.parts[0].measures.len(), 1);
+        assert_eq!(score.parts[1].measures.len(), 1);
+        assert_eq!(score.parts[0].measures[0].elements.len(), 4);
+        assert_eq!(score.parts[1].measures[0].elements.len(), 4);
+    }
+
+    #[test]
+    fn test_multi_part_with_continuations() {
+        let source = "@part:trumpet C D E F\n@part:trombone G A B C\n\n\\\\ E F G A\n\\\\ B C D E";
+        let score = parse(source).unwrap();
+
+        assert!(score.is_multi_part());
+        assert_eq!(score.parts.len(), 2);
+
+        // Each part should have 2 measures
+        assert_eq!(score.parts[0].measures.len(), 2);
+        assert_eq!(score.parts[1].measures.len(), 2);
+
+        // Check measure 2 content
+        assert_eq!(score.parts[0].measures[1].elements.len(), 4);
+        assert_eq!(score.parts[1].measures[1].elements.len(), 4);
+    }
+
+    #[test]
+    fn test_multi_part_with_metadata() {
+        let source = r#"---
+title: Fanfare
+time-signature: 4/4
+---
+@part:trumpet C D E F
+@part:trombone G A B C"#;
+        let score = parse(source).unwrap();
+
+        assert!(score.is_multi_part());
+        assert_eq!(score.metadata.title, Some("Fanfare".to_string()));
+        assert_eq!(score.parts.len(), 2);
+    }
+
+    #[test]
+    fn test_multi_part_instruments() {
+        // Test various instrument names
+        let source = "@part:alto-sax C D E F\n@part:tenor-sax G A B C\n@part:clarinet E F G A";
+        let score = parse(source).unwrap();
+
+        assert_eq!(score.parts.len(), 3);
+        assert_eq!(score.parts[0].instrument, Instrument::AltoSax);
+        assert_eq!(score.parts[1].instrument, Instrument::TenorSax);
+        assert_eq!(score.parts[2].instrument, Instrument::Clarinet);
+    }
+
+    #[test]
+    fn test_single_part_unchanged() {
+        // Ensure single-part scores still work
+        let source = "C D E F\nG A B C";
+        let score = parse(source).unwrap();
+
+        assert!(!score.is_multi_part());
+        assert!(score.parts.is_empty());
+        assert_eq!(score.measures.len(), 2);
+    }
+
+    #[test]
+    fn test_multi_part_unknown_instrument() {
+        let source = "@part:kazoo C D E F";
+        let result = parse(source);
+        assert!(result.is_err());
+        if let Err(GenError::ParseError { message, .. }) = result {
+            assert!(message.contains("Unknown instrument"));
         }
     }
 }

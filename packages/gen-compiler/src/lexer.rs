@@ -97,6 +97,10 @@ pub enum Token {
 
     // Metadata content (raw string until next ---)
     MetadataContent(String),
+
+    // Multi-part support
+    PartDef(String),   // @part:instrument - defines a part with instrument name
+    PartContinue,      // \\ - continues to next measure for all parts
 }
 
 /// A token with its position in the source
@@ -439,8 +443,22 @@ impl<'a> Lexer<'a> {
                     // Chord annotation processed - continue (parser will extract it)
                     continue;
                 }
+                '\\' => {
+                    self.advance();
+                    // Check for \\ (part continuation marker)
+                    if let Some(&'\\') = self.peek() {
+                        self.advance();
+                        Token::PartContinue
+                    } else {
+                        return Err(GenError::ParseError {
+                            line,
+                            column,
+                            message: "Single backslash is not valid. Use '\\\\' for part continuation.".to_string(),
+                        });
+                    }
+                }
                 '@' => {
-                    // Annotation/mod point - validate format: @Eb:^, @Bb:_, @key:G, or @:^
+                    // Annotation/mod point - validate format: @part:instrument, @Eb:^, @Bb:_, @key:G, or @:^
                     self.advance();
 
                     // Collect the annotation content until whitespace, @ or newline
@@ -452,6 +470,25 @@ impl<'a> Lexer<'a> {
                         self.advance();
                     }
                     let annotation = &self.input[start_pos..self.position];
+
+                    // Check if this is a part definition (@part:instrument)
+                    if annotation.starts_with("part:") {
+                        let instrument_name = &annotation[5..];
+                        if instrument_name.is_empty() {
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: "Part definition '@part:' requires an instrument name".to_string(),
+                            });
+                        }
+                        // Emit PartDef token with instrument name
+                        tokens.push(LocatedToken {
+                            token: Token::PartDef(instrument_name.to_string()),
+                            line,
+                            column,
+                        });
+                        continue;
+                    }
 
                     // Check if this is a key change annotation (@key:XXX)
                     if annotation.starts_with("key:") {
@@ -504,14 +541,14 @@ impl<'a> Lexer<'a> {
                             return Err(GenError::ParseError {
                                 line,
                                 column,
-                                message: format!("Invalid annotation '@{}'. Expected: @key:KeySig, @Eb:^, @Bb:_, @:^, or @pickup", annotation.trim()),
+                                message: format!("Invalid annotation '@{}'. Expected: @part:instrument, @key:KeySig, @Eb:^, @Bb:_, @:^, or @pickup", annotation.trim()),
                             });
                         }
                     } else {
                         return Err(GenError::ParseError {
                             line,
                             column,
-                            message: "Empty annotation. Expected: @key:KeySig, @Eb:^, @Bb:_, @:^, or @pickup".to_string(),
+                            message: "Empty annotation. Expected: @part:instrument, @key:KeySig, @Eb:^, @Bb:_, @:^, or @pickup".to_string(),
                         });
                     }
 
@@ -752,5 +789,106 @@ mod tests {
         let mut lexer = Lexer::new("C D E @Eb^");
         let result = lexer.tokenize();
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_part_definition() {
+        let mut lexer = Lexer::new("@part:trumpet C D E");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::PartDef("trumpet".to_string()),
+                &Token::Whitespace,
+                &Token::NoteC,
+                &Token::Whitespace,
+                &Token::NoteD,
+                &Token::Whitespace,
+                &Token::NoteE,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_part_continue() {
+        let mut lexer = Lexer::new("\\\\ C D E");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::PartContinue,
+                &Token::Whitespace,
+                &Token::NoteC,
+                &Token::Whitespace,
+                &Token::NoteD,
+                &Token::Whitespace,
+                &Token::NoteE,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_multi_part_score() {
+        let mut lexer = Lexer::new("@part:trumpet C D\n@part:trombone E F\n\\\\ G A\n\\\\ B C");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::PartDef("trumpet".to_string()),
+                &Token::Whitespace,
+                &Token::NoteC,
+                &Token::Whitespace,
+                &Token::NoteD,
+                &Token::Newline,
+                &Token::PartDef("trombone".to_string()),
+                &Token::Whitespace,
+                &Token::NoteE,
+                &Token::Whitespace,
+                &Token::NoteF,
+                &Token::Newline,
+                &Token::PartContinue,
+                &Token::Whitespace,
+                &Token::NoteG,
+                &Token::Whitespace,
+                &Token::NoteA,
+                &Token::Newline,
+                &Token::PartContinue,
+                &Token::Whitespace,
+                &Token::NoteB,
+                &Token::Whitespace,
+                &Token::NoteC,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_invalid_single_backslash() {
+        let mut lexer = Lexer::new("\\ C D");
+        let result = lexer.tokenize();
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        match err {
+            GenError::ParseError { message, .. } => {
+                assert!(message.contains("Single backslash"));
+            }
+            _ => panic!("Expected ParseError"),
+        }
+    }
+
+    #[test]
+    fn test_invalid_empty_part() {
+        let mut lexer = Lexer::new("@part: C D");
+        let result = lexer.tokenize();
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        match err {
+            GenError::ParseError { message, .. } => {
+                assert!(message.contains("requires an instrument name"));
+            }
+            _ => panic!("Expected ParseError"),
+        }
     }
 }

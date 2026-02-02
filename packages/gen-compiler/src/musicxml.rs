@@ -159,6 +159,11 @@ fn to_musicxml_full(
     octave_shift: i8,
     instrument_group: Option<InstrumentGroup>,
 ) -> String {
+    // Check if this is a multi-part score
+    if score.is_multi_part() {
+        return to_musicxml_multi_part(score);
+    }
+
     let mut writer = Writer::new(Cursor::new(Vec::new()));
 
     // XML declaration
@@ -311,6 +316,154 @@ fn to_musicxml_full(
     writer
         .write_event(Event::End(BytesEnd::new("part")))
         .unwrap();
+    writer
+        .write_event(Event::End(BytesEnd::new("score-partwise")))
+        .unwrap();
+
+    let result = writer.into_inner().into_inner();
+    String::from_utf8(result).unwrap()
+}
+
+/// Convert a multi-part Score to MusicXML format
+fn to_musicxml_multi_part(score: &Score) -> String {
+    let mut writer = Writer::new(Cursor::new(Vec::new()));
+
+    // XML declaration
+    writer
+        .write_event(Event::Decl(BytesDecl::new("1.0", Some("UTF-8"), None)))
+        .unwrap();
+
+    // DOCTYPE
+    writer
+        .get_mut()
+        .get_mut()
+        .extend_from_slice(b"<!DOCTYPE score-partwise PUBLIC \"-//Recordare//DTD MusicXML 4.0 Partwise//EN\" \"http://www.musicxml.org/dtds/partwise.dtd\">");
+
+    // Root element
+    let mut root = BytesStart::new("score-partwise");
+    root.push_attribute(("version", "4.0"));
+    writer.write_event(Event::Start(root)).unwrap();
+
+    // Work info (title)
+    if let Some(title) = &score.metadata.title {
+        writer
+            .write_event(Event::Start(BytesStart::new("work")))
+            .unwrap();
+        write_text_element(&mut writer, "work-title", title);
+        writer
+            .write_event(Event::End(BytesEnd::new("work")))
+            .unwrap();
+    }
+
+    // Identification (composer)
+    if let Some(composer) = &score.metadata.composer {
+        writer
+            .write_event(Event::Start(BytesStart::new("identification")))
+            .unwrap();
+        let mut creator = BytesStart::new("creator");
+        creator.push_attribute(("type", "composer"));
+        writer.write_event(Event::Start(creator)).unwrap();
+        writer
+            .write_event(Event::Text(BytesText::new(composer)))
+            .unwrap();
+        writer
+            .write_event(Event::End(BytesEnd::new("creator")))
+            .unwrap();
+        writer
+            .write_event(Event::End(BytesEnd::new("identification")))
+            .unwrap();
+    }
+
+    // Part list - one entry per part
+    writer
+        .write_event(Event::Start(BytesStart::new("part-list")))
+        .unwrap();
+
+    for (part_idx, part) in score.parts.iter().enumerate() {
+        let part_id = format!("P{}", part_idx + 1);
+
+        let mut score_part = BytesStart::new("score-part");
+        score_part.push_attribute(("id", part_id.as_str()));
+        writer.write_event(Event::Start(score_part)).unwrap();
+
+        // Part name (instrument name)
+        write_text_element(&mut writer, "part-name", part.instrument.name());
+
+        writer
+            .write_event(Event::End(BytesEnd::new("score-part")))
+            .unwrap();
+    }
+
+    writer
+        .write_event(Event::End(BytesEnd::new("part-list")))
+        .unwrap();
+
+    // Write each part
+    for (part_idx, part) in score.parts.iter().enumerate() {
+        let part_id = format!("P{}", part_idx + 1);
+        let mut part_elem = BytesStart::new("part");
+        part_elem.push_attribute(("id", part_id.as_str()));
+        writer.write_event(Event::Start(part_elem)).unwrap();
+
+        // Get the instrument's clef
+        let part_clef = match part.instrument.clef() {
+            crate::ast::Clef::Treble => Clef::Treble,
+            crate::ast::Clef::Bass => Clef::Bass,
+            crate::ast::Clef::Alto => Clef::Treble, // TODO: Add Alto clef support to musicxml Clef enum
+        };
+
+        // Track current key signature as it changes through the score
+        let mut current_key_signature = score.metadata.key_signature.clone();
+
+        for (i, measure) in part.measures.iter().enumerate() {
+            // Update key signature if this measure has a key change
+            if let Some(ref new_key) = measure.key_change {
+                current_key_signature = new_key.clone();
+            }
+
+            // Determine if this is the first measure with the current ending
+            let is_ending_start = if measure.ending.is_some() {
+                if i > 0 {
+                    part.measures[i - 1].ending != measure.ending
+                } else {
+                    true
+                }
+            } else {
+                false
+            };
+
+            // Determine if this is the last measure with the current ending
+            let is_ending_stop = if let Some(current_ending) = measure.ending {
+                if i + 1 < part.measures.len() {
+                    part.measures[i + 1].ending != Some(current_ending)
+                } else {
+                    true
+                }
+            } else {
+                false
+            };
+
+            write_measure(
+                &mut writer,
+                measure,
+                i + 1,
+                &score.metadata.time_signature,
+                &current_key_signature,
+                i == 0,
+                None, // No transposition for now
+                part_clef,
+                0, // No octave shift for now
+                is_ending_start,
+                is_ending_stop,
+                if part_idx == 0 { score.metadata.tempo.as_ref() } else { None }, // Only show tempo on first part
+            );
+        }
+
+        writer
+            .write_event(Event::End(BytesEnd::new("part")))
+            .unwrap();
+    }
+
     writer
         .write_event(Event::End(BytesEnd::new("score-partwise")))
         .unwrap();

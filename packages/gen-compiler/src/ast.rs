@@ -581,11 +581,13 @@ pub struct Measure {
     pub is_pickup: bool, // @pickup annotation - skip duration validation for this measure
 }
 
-/// Instrument groups for mod points
+/// Instrument groups for mod points and transposition
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum InstrumentGroup {
-    Eb,  // Alto sax, Baritone sax
-    Bb,  // Trumpet, Tenor sax, Clarinet
+    Concert, // C instruments (flute, trombone, piano, etc.)
+    Bb,      // Trumpet, Tenor sax, Clarinet
+    Eb,      // Alto sax, Baritone sax
+    F,       // French horn
 }
 
 impl InstrumentGroup {
@@ -597,6 +599,200 @@ impl InstrumentGroup {
             _ => None,
         }
     }
+}
+
+/// Clef types for notation
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Clef {
+    #[default]
+    Treble,
+    Bass,
+    Alto,
+}
+
+impl Clef {
+    /// MusicXML sign name
+    pub fn sign(&self) -> &'static str {
+        match self {
+            Clef::Treble => "G",
+            Clef::Bass => "F",
+            Clef::Alto => "C",
+        }
+    }
+
+    /// MusicXML line number
+    pub fn line(&self) -> u8 {
+        match self {
+            Clef::Treble => 2,
+            Clef::Bass => 4,
+            Clef::Alto => 3,
+        }
+    }
+}
+
+/// Predefined instruments with their musical properties
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Instrument {
+    // Concert pitch instruments
+    Flute,
+    Oboe,
+    Bassoon,
+    Trombone,
+    Tuba,
+    Piano,
+    Violin,
+    Viola,
+    Cello,
+    Bass,
+    Guitar,
+    // Bb instruments
+    Trumpet,
+    Clarinet,
+    TenorSax,
+    SopranoSax,
+    // Eb instruments
+    AltoSax,
+    BariSax,
+    // F instruments
+    FrenchHorn,
+}
+
+impl Instrument {
+    /// Parse instrument from string ID (case-insensitive, supports hyphens)
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.to_lowercase().replace('-', "_").as_str() {
+            "flute" => Some(Instrument::Flute),
+            "oboe" => Some(Instrument::Oboe),
+            "bassoon" => Some(Instrument::Bassoon),
+            "trombone" => Some(Instrument::Trombone),
+            "tuba" => Some(Instrument::Tuba),
+            "piano" => Some(Instrument::Piano),
+            "violin" => Some(Instrument::Violin),
+            "viola" => Some(Instrument::Viola),
+            "cello" => Some(Instrument::Cello),
+            "bass" | "double_bass" | "upright_bass" => Some(Instrument::Bass),
+            "guitar" => Some(Instrument::Guitar),
+            "trumpet" => Some(Instrument::Trumpet),
+            "clarinet" => Some(Instrument::Clarinet),
+            "tenor_sax" | "tenorsax" => Some(Instrument::TenorSax),
+            "soprano_sax" | "sopranosax" => Some(Instrument::SopranoSax),
+            "alto_sax" | "altosax" => Some(Instrument::AltoSax),
+            "bari_sax" | "barisax" | "baritone_sax" => Some(Instrument::BariSax),
+            "french_horn" | "frenchhorn" | "horn" => Some(Instrument::FrenchHorn),
+            _ => None,
+        }
+    }
+
+    /// Display name for the instrument
+    pub fn name(&self) -> &'static str {
+        match self {
+            Instrument::Flute => "Flute",
+            Instrument::Oboe => "Oboe",
+            Instrument::Bassoon => "Bassoon",
+            Instrument::Trombone => "Trombone",
+            Instrument::Tuba => "Tuba",
+            Instrument::Piano => "Piano",
+            Instrument::Violin => "Violin",
+            Instrument::Viola => "Viola",
+            Instrument::Cello => "Cello",
+            Instrument::Bass => "Bass",
+            Instrument::Guitar => "Guitar",
+            Instrument::Trumpet => "Trumpet",
+            Instrument::Clarinet => "Clarinet",
+            Instrument::TenorSax => "Tenor Sax",
+            Instrument::SopranoSax => "Soprano Sax",
+            Instrument::AltoSax => "Alto Sax",
+            Instrument::BariSax => "Baritone Sax",
+            Instrument::FrenchHorn => "French Horn",
+        }
+    }
+
+    /// Instrument group (for transposition)
+    pub fn group(&self) -> InstrumentGroup {
+        match self {
+            Instrument::Flute
+            | Instrument::Oboe
+            | Instrument::Bassoon
+            | Instrument::Trombone
+            | Instrument::Tuba
+            | Instrument::Piano
+            | Instrument::Violin
+            | Instrument::Viola
+            | Instrument::Cello
+            | Instrument::Bass
+            | Instrument::Guitar => InstrumentGroup::Concert,
+            Instrument::Trumpet
+            | Instrument::Clarinet
+            | Instrument::TenorSax
+            | Instrument::SopranoSax => InstrumentGroup::Bb,
+            Instrument::AltoSax | Instrument::BariSax => InstrumentGroup::Eb,
+            Instrument::FrenchHorn => InstrumentGroup::F,
+        }
+    }
+
+    /// Default clef for the instrument
+    pub fn clef(&self) -> Clef {
+        match self {
+            Instrument::Bassoon
+            | Instrument::Trombone
+            | Instrument::Tuba
+            | Instrument::Cello
+            | Instrument::Bass => Clef::Bass,
+            Instrument::Viola => Clef::Alto,
+            _ => Clef::Treble,
+        }
+    }
+
+    /// Transposition interval in semitones from concert pitch
+    /// Positive = instrument sounds higher than written
+    /// Negative = instrument sounds lower than written
+    pub fn transposition(&self) -> i8 {
+        match self {
+            // Concert pitch
+            Instrument::Flute
+            | Instrument::Oboe
+            | Instrument::Bassoon
+            | Instrument::Trombone
+            | Instrument::Tuba
+            | Instrument::Piano
+            | Instrument::Violin
+            | Instrument::Viola
+            | Instrument::Cello => 0,
+            // Octave transposing
+            Instrument::Bass | Instrument::Guitar => -12, // Sound octave lower
+            // Bb instruments (sound M2 lower than written)
+            Instrument::Trumpet | Instrument::Clarinet | Instrument::SopranoSax => -2,
+            Instrument::TenorSax => -14, // Bb + octave down
+            // Eb instruments (sound M6 lower than written)
+            Instrument::AltoSax => -9,  // Eb (M6 down)
+            Instrument::BariSax => -21, // Eb + octave down
+            // F instruments (sound P5 lower than written)
+            Instrument::FrenchHorn => -7,
+        }
+    }
+
+    /// Maps to the UI preset ID for transposition dropdown
+    pub fn ui_preset_id(&self) -> &'static str {
+        match self.group() {
+            InstrumentGroup::Concert => {
+                if self.clef() == Clef::Bass {
+                    "bass"
+                } else {
+                    "concert"
+                }
+            }
+            InstrumentGroup::Bb => "bb",
+            InstrumentGroup::Eb => "eb",
+            InstrumentGroup::F => "f-horn",
+        }
+    }
+}
+
+/// A part in a multi-instrument score
+#[derive(Debug, Clone)]
+pub struct Part {
+    pub instrument: Instrument,
+    pub measures: Vec<Measure>,
 }
 
 /// Mod points - per-line octave shifts for instrument groups
@@ -636,8 +832,18 @@ impl ModPoints {
 #[derive(Debug, Clone)]
 pub struct Score {
     pub metadata: Metadata,
+    /// For single-part scores (backward compatible)
     pub measures: Vec<Measure>,
+    /// For multi-part scores (new)
+    pub parts: Vec<Part>,
     pub mod_points: ModPoints,
     /// Maps source line number (1-indexed) to measure index
     pub line_to_measure: HashMap<usize, usize>,
+}
+
+impl Score {
+    /// Returns true if this is a multi-part score
+    pub fn is_multi_part(&self) -> bool {
+        !self.parts.is_empty()
+    }
 }
