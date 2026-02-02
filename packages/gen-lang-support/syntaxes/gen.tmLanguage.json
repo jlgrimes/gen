@@ -4,11 +4,13 @@
   "scopeName": "source.gen",
   "patterns": [
     { "include": "#metadata" },
-    { "include": "#chords" },
+    { "include": "#parts" },
+    { "include": "#chordSymbols" },
     { "include": "#annotations" },
     { "include": "#repeats" },
     { "include": "#endings" },
     { "include": "#brackets" },
+    { "include": "#simultaneousNotes" },
     { "include": "#rests" },
     { "include": "#notes" }
   ],
@@ -35,7 +37,23 @@
         }
       ]
     },
-    "chords": {
+    "parts": {
+      "patterns": [
+        {
+          "name": "meta.part.definition.gen",
+          "match": "(@part:)(\\w+)",
+          "captures": {
+            "1": { "name": "keyword.control.part.gen" },
+            "2": { "name": "entity.name.type.instrument.gen" }
+          }
+        },
+        {
+          "name": "keyword.control.part-continue.gen",
+          "match": "\\\\\\\\"
+        }
+      ]
+    },
+    "chordSymbols": {
       "name": "meta.chord.gen",
       "match": "(\\{[^\\}]+\\})(/{1,3}|p|o)?(\\*)?(:)?",
       "captures": {
@@ -92,7 +110,7 @@
     "brackets": {
       "name": "meta.group.gen",
       "begin": "(\\^+|_+)?(\\[)",
-      "end": "(\\])([0-9]+)?(/{1,3}|p|o)?(\\*)?",
+      "end": "(\\])([0-9]+)?(/{1,3}|p|o)?(\\*)?(~)?",
       "beginCaptures": {
         "1": { "name": "keyword.control.octave.gen" },
         "2": { "name": "punctuation.section.brackets.begin.gen" }
@@ -101,10 +119,29 @@
         "1": { "name": "punctuation.section.brackets.end.gen" },
         "2": { "name": "constant.numeric.tuplet.gen" },
         "3": { "name": "constant.numeric.rhythm.gen" },
-        "4": { "name": "constant.numeric.rhythm.gen" }
+        "4": { "name": "constant.numeric.rhythm.gen" },
+        "5": { "name": "keyword.control.slur.gen" }
       },
       "patterns": [
+        { "include": "#simultaneousNotes" },
         { "include": "#rests" },
+        { "include": "#notes" }
+      ]
+    },
+    "simultaneousNotes": {
+      "name": "meta.simultaneous.gen",
+      "begin": "(\\^+|_+)?(\\()",
+      "end": "(\\))(/{1,3}|p|o)?(\\*)?",
+      "beginCaptures": {
+        "1": { "name": "keyword.control.octave.gen" },
+        "2": { "name": "punctuation.section.parens.begin.gen" }
+      },
+      "endCaptures": {
+        "1": { "name": "punctuation.section.parens.end.gen" },
+        "2": { "name": "constant.numeric.rhythm.gen" },
+        "3": { "name": "constant.numeric.rhythm.gen" }
+      },
+      "patterns": [
         { "include": "#notes" }
       ]
     },

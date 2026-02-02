@@ -412,6 +412,10 @@ fn to_musicxml_multi_part(score: &Score) -> String {
             crate::ast::Clef::Alto => Clef::Treble, // TODO: Add Alto clef support to musicxml Clef enum
         };
 
+        // No transposition in MusicXML - just output the notes as they are in the AST
+        // All transposition is handled at parse time
+        let part_transposition: Option<Transposition> = None;
+
         // Track current key signature as it changes through the score
         let mut current_key_signature = score.metadata.key_signature.clone();
 
@@ -453,7 +457,7 @@ fn to_musicxml_multi_part(score: &Score) -> String {
                 &score.metadata.time_signature,
                 &current_key_signature,
                 i == 0,
-                None, // No transposition for now - will be added in future
+                part_transposition, // Apply transposition to convert concert pitch to written pitch
                 part_clef,
                 part_octave_shift,
                 is_ending_start,

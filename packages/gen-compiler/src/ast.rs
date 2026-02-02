@@ -540,6 +540,84 @@ impl Note {
         // Clamp to valid MIDI range (0-127)
         total.clamp(0, 127) as u8
     }
+
+    /// Transpose this note by a number of semitones
+    /// Positive = up, Negative = down
+    /// Returns a new Note with adjusted name, accidental, and octave
+    pub fn transpose(&self, semitones: i8) -> Note {
+        // Get current MIDI note (without key signature influence)
+        let base_midi = match self.name {
+            NoteName::C => 60,
+            NoteName::D => 62,
+            NoteName::E => 64,
+            NoteName::F => 65,
+            NoteName::G => 67,
+            NoteName::A => 69,
+            NoteName::B => 71,
+        };
+
+        let accidental_offset = match self.accidental {
+            Accidental::Sharp => 1,
+            Accidental::Flat => -1,
+            Accidental::ForceNatural | Accidental::Natural => 0,
+        };
+
+        let octave_offset = match self.octave {
+            Octave::DoubleLow => -24,
+            Octave::Low => -12,
+            Octave::Middle => 0,
+            Octave::High => 12,
+            Octave::DoubleHigh => 24,
+        };
+
+        let current_midi = base_midi + accidental_offset + octave_offset;
+        let new_midi = current_midi + semitones as i32;
+
+        // Convert MIDI back to note name, accidental, and octave
+        // We'll prefer naturals, then sharps for chromatic notes
+        let octave_from_c4 = (new_midi - 60).div_euclid(12);
+        let pitch_class = (new_midi - 60).rem_euclid(12);
+
+        let (new_name, new_accidental) = match pitch_class {
+            0 => (NoteName::C, Accidental::Natural),
+            1 => (NoteName::C, Accidental::Sharp),
+            2 => (NoteName::D, Accidental::Natural),
+            3 => (NoteName::D, Accidental::Sharp),
+            4 => (NoteName::E, Accidental::Natural),
+            5 => (NoteName::F, Accidental::Natural),
+            6 => (NoteName::F, Accidental::Sharp),
+            7 => (NoteName::G, Accidental::Natural),
+            8 => (NoteName::G, Accidental::Sharp),
+            9 => (NoteName::A, Accidental::Natural),
+            10 => (NoteName::A, Accidental::Sharp),
+            11 => (NoteName::B, Accidental::Natural),
+            _ => unreachable!(),
+        };
+
+        let new_octave = match octave_from_c4 {
+            -2 => Octave::DoubleLow,
+            -1 => Octave::Low,
+            0 => Octave::Middle,
+            1 => Octave::High,
+            2 => Octave::DoubleHigh,
+            n if n < -2 => Octave::DoubleLow,  // Clamp
+            _ => Octave::DoubleHigh,            // Clamp
+        };
+
+        Note {
+            name: new_name,
+            accidental: new_accidental,
+            octave: new_octave,
+            duration: self.duration,
+            dotted: self.dotted,
+            tuplet: self.tuplet.clone(),
+            tie_start: self.tie_start,
+            tie_stop: self.tie_stop,
+            slur_start: self.slur_start,
+            slur_stop: self.slur_stop,
+            chord: self.chord.clone(),
+        }
+    }
 }
 
 /// An element in a measure: a note, rest, or chord (simultaneous notes)

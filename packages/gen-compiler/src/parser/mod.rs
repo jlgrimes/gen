@@ -372,6 +372,31 @@ impl Parser {
             }
         }
 
+        // If written-notation is transposed, convert all notes from written pitch to concert pitch
+        // This is done by applying the inverse of the instrument's transposition
+        if metadata.written_notation == WrittenNotation::Transposed {
+            for part in &mut parts {
+                let transposition = part.instrument.transposition();
+                if transposition != 0 {
+                    for measure in &mut part.measures {
+                        for element in &mut measure.elements {
+                            match element {
+                                Element::Note(note) => {
+                                    *note = note.transpose(transposition);
+                                }
+                                Element::Chord { notes, .. } => {
+                                    for note in notes {
+                                        *note = note.transpose(transposition);
+                                    }
+                                }
+                                Element::Rest { .. } => {}
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Ok(Score {
             metadata,
             measures: Vec::new(), // Empty for multi-part scores

@@ -1,7 +1,12 @@
-@part:trumpet ^C-^C/ $/ $p
 ---
 title: Star Wars
 time-signature: 4/4
 tempo: 108
 written-notation: transposed
 ---
+
+@part:trumpet ^C-^C/ $/ $p
+
+\\ $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
+
+\\ [^G ^F ^C]3/ [^C G ^F]3/ [^G ^C ^C]3/ [G G G]3/
