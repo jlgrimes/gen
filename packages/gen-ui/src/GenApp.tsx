@@ -86,6 +86,35 @@ const OCTAVE_OPTIONS = [
   { label: '+2', value: 2 },
 ] as const;
 
+// Additional transpose options (chromatic semitones, stacks on instrument transposition)
+const ADDITIONAL_TRANSPOSE_OPTIONS = [
+  { label: '-12', value: -12 },
+  { label: '-11', value: -11 },
+  { label: '-10', value: -10 },
+  { label: '-9', value: -9 },
+  { label: '-8', value: -8 },
+  { label: '-7', value: -7 },
+  { label: '-6', value: -6 },
+  { label: '-5', value: -5 },
+  { label: '-4', value: -4 },
+  { label: '-3', value: -3 },
+  { label: '-2', value: -2 },
+  { label: '-1', value: -1 },
+  { label: '0', value: 0 },
+  { label: '+1', value: 1 },
+  { label: '+2', value: 2 },
+  { label: '+3', value: 3 },
+  { label: '+4', value: 4 },
+  { label: '+5', value: 5 },
+  { label: '+6', value: 6 },
+  { label: '+7', value: 7 },
+  { label: '+8', value: 8 },
+  { label: '+9', value: 9 },
+  { label: '+10', value: 10 },
+  { label: '+11', value: 11 },
+  { label: '+12', value: 12 },
+] as const;
+
 // Instrument presets that set transpose, octave, and clef together
 interface InstrumentPreset {
   id: string; // URL-friendly identifier
@@ -277,6 +306,7 @@ export function GenApp({
     }
     return 'treble';
   });
+  const [additionalTranspose, setAdditionalTranspose] = useState(0); // Additional chromatic transposition in semitones
   const [zoom, setZoom] = useState(0.75); // Zoom level for sheet music
   const sheetMusicRef = useRef<HTMLDivElement>(null);
   const osmdRef = useRef<OpenSheetMusicDisplay | null>(null);
@@ -531,6 +561,7 @@ export function GenApp({
       selectedClef: Clef,
       instrumentGroup: InstrumentGroup | undefined,
       currentTransposeIndex: number,
+      extraTranspose: number,
     ) => {
       if (!source.trim()) return;
 
@@ -548,6 +579,7 @@ export function GenApp({
           octaveShift: octave,
           instrumentGroup,
           transposeKey,
+          additionalTranspose: extraTranspose !== 0 ? extraTranspose : undefined,
         });
 
         if (result.status === 'error' && result.error) {
@@ -602,6 +634,7 @@ export function GenApp({
         clef,
         currentInstrumentGroup,
         transposeIndex,
+        additionalTranspose,
       );
     }, 150);
 
@@ -616,6 +649,7 @@ export function GenApp({
     octaveShift,
     clef,
     currentInstrumentGroup,
+    additionalTranspose,
     compileAndRender,
   ]);
 

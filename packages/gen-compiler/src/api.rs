@@ -251,6 +251,7 @@ pub fn compile_to_ascii_tab(source: &str) -> Result<String, GenError> {
 /// - `octave_shift` - Base octave adjustment
 /// - `instrument_group` - "eb", "bb", or None
 /// - `transpose_key` - "C" (concert pitch), "Bb", "Eb", or "F"
+/// - `additional_transpose` - Additional chromatic transposition in semitones (-12 to +12)
 ///
 /// # Example
 /// ```rust
@@ -266,7 +267,8 @@ pub fn compile_to_ascii_tab(source: &str) -> Result<String, GenError> {
 ///     "treble",
 ///     0,
 ///     Some("eb"),
-///     Some("Eb")
+///     Some("Eb"),
+///     None
 /// )?;
 /// # Ok::<(), gen::GenError>(())
 /// ```
@@ -276,6 +278,7 @@ pub fn compile_with_mod_points(
     octave_shift: i8,
     instrument_group: Option<&str>,
     transpose_key: Option<&str>,
+    additional_transpose: Option<i8>,
 ) -> Result<String, GenError> {
     let score = parse(source)?;
     let clef = match clef {
@@ -291,5 +294,6 @@ pub fn compile_with_mod_points(
         clef,
         octave_shift,
         group,
+        additional_transpose,
     ))
 }

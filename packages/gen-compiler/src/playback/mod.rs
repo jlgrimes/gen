@@ -31,7 +31,7 @@
 //! C D E F
 //! "#;
 //!
-//! let data = generate_playback_data(source, "treble", 0, None, None).unwrap();
+//! let data = generate_playback_data(source, "treble", 0, None, None, None).unwrap();
 //!
 //! assert_eq!(data.tempo, 120);
 //! assert_eq!(data.notes.len(), 4);

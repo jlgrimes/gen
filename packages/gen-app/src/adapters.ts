@@ -19,6 +19,7 @@ export const tauriCompiler: CompilerAdapter = {
       octaveShift: options.octaveShift,
       instrumentGroup: options.instrumentGroup ?? null,
       transposeKey: options.transposeKey ?? null,
+      additionalTranspose: options.additionalTranspose ?? null,
     });
   },
 };
@@ -43,6 +44,7 @@ export const tauriPlayback: PlaybackAdapter = {
       octaveShift: options.octaveShift,
       instrumentGroup: options.instrumentGroup ?? null,
       transposeKey: options.transposeKey ?? null,
+      additionalTranspose: options.additionalTranspose ?? null,
     });
   },
 };

@@ -257,7 +257,7 @@ fn build_playback_sequence(measures: &[Measure]) -> Vec<(usize, usize)> {
 /// use gen::playback::generate_playback_data;
 ///
 /// let source = "C D E F";
-/// let data = generate_playback_data(source, "treble", 0, None, None).unwrap();
+/// let data = generate_playback_data(source, "treble", 0, None, None, None).unwrap();
 ///
 /// assert_eq!(data.notes.len(), 4);
 /// assert_eq!(data.tempo, 120); // Default tempo
@@ -269,6 +269,7 @@ pub fn generate_playback_data(
     octave_shift: i8,
     instrument_group: Option<&str>,
     transpose_key: Option<&str>,
+    additional_transpose: Option<i8>,
 ) -> Result<PlaybackData, GenError> {
     let score = parse(source)?;
 
@@ -294,6 +295,9 @@ pub fn generate_playback_data(
     } else {
         0
     };
+
+    // Add additional chromatic transposition (stacks on top of instrument transposition)
+    let total_chromatic_offset = transposition_chromatic + additional_transpose.unwrap_or(0);
 
     let total_offset = clef_offset + octave_shift;
     let _group = instrument_group.and_then(InstrumentGroup::from_str); // Reserved for future mod point support
@@ -457,7 +461,7 @@ pub fn generate_playback_data(
                         let note_idx = notes.len();
                         let beat_in_measure = current_time - measure_start_time;
                         let display_midi_base = note.to_midi_note(&current_key, total_offset, &accidental_state);
-                        let display_midi = (display_midi_base as i16 + transposition_chromatic as i16).clamp(0, 127) as u8;
+                        let display_midi = (display_midi_base as i16 + total_chromatic_offset as i16).clamp(0, 127) as u8;
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         notes.push(PlaybackNote {
                             midi_note, // Playback pitch (with octave shift, no clef offset)
@@ -490,7 +494,7 @@ pub fn generate_playback_data(
                         // Regular note (not tied)
                         let beat_in_measure = current_time - measure_start_time;
                         let display_midi_base = note.to_midi_note(&current_key, total_offset, &accidental_state);
-                        let display_midi = (display_midi_base as i16 + transposition_chromatic as i16).clamp(0, 127) as u8;
+                        let display_midi = (display_midi_base as i16 + total_chromatic_offset as i16).clamp(0, 127) as u8;
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         notes.push(PlaybackNote {
                             midi_note, // Playback pitch (with octave shift, no clef offset)
@@ -550,7 +554,7 @@ pub fn generate_playback_data(
 
                         let midi_note = note.to_midi_note(&current_key, octave_shift, &accidental_state);
                         let display_midi_base = note.to_midi_note(&current_key, total_offset, &accidental_state);
-                        let display_midi = (display_midi_base as i16 + transposition_chromatic as i16).clamp(0, 127) as u8;
+                        let display_midi = (display_midi_base as i16 + total_chromatic_offset as i16).clamp(0, 127) as u8;
 
                         if note.tie_start && !note.tie_stop {
                             // Start of a tied group - create note and track it

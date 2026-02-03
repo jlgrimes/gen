@@ -137,9 +137,39 @@ impl Transposition {
     }
 }
 
+/// Convert chromatic semitones to approximate diatonic steps
+/// This is used for additional chromatic transposition where we need
+/// to pick a reasonable diatonic interval to match the chromatic one.
+fn chromatic_to_diatonic(semitones: i8) -> i8 {
+    // Normalize to positive equivalent in one octave, then map back
+    let normalized = semitones.rem_euclid(12);
+    let octaves = semitones.div_euclid(12);
+
+    // Map semitones to the closest diatonic step
+    // 0=C, 1=C#/Db, 2=D, 3=D#/Eb, 4=E, 5=F, 6=F#/Gb, 7=G, 8=G#/Ab, 9=A, 10=A#/Bb, 11=B
+    // Diatonic: C=0, D=1, E=2, F=3, G=4, A=5, B=6
+    let diatonic_in_octave = match normalized {
+        0 => 0,   // C -> C (0)
+        1 => 1,   // C# -> D (1) - minor 2nd
+        2 => 1,   // D -> D (1)
+        3 => 2,   // Eb -> E (2) - minor 3rd
+        4 => 2,   // E -> E (2)
+        5 => 3,   // F -> F (3)
+        6 => 4,   // F# -> G (4) - aug 4th / dim 5th
+        7 => 4,   // G -> G (4)
+        8 => 5,   // Ab -> A (5) - minor 6th
+        9 => 5,   // A -> A (5)
+        10 => 6,  // Bb -> B (6) - minor 7th
+        11 => 6,  // B -> B (6)
+        _ => 0,   // Should never happen
+    };
+
+    diatonic_in_octave + (octaves * 7)
+}
+
 /// Convert a Score to MusicXML format
 pub fn to_musicxml(score: &Score) -> String {
-    to_musicxml_full(score, None, Clef::Treble, 0, None, DisplayPitch::Concert)
+    to_musicxml_full(score, None, Clef::Treble, 0, None, DisplayPitch::Concert, None)
 }
 
 /// Convert a Score to MusicXML format with display pitch mode
@@ -149,29 +179,31 @@ pub fn to_musicxml_with_display_pitch(score: &Score, display_pitch: DisplayPitch
     if score.is_multi_part() {
         return to_musicxml_multi_part(score, display_pitch);
     }
-    to_musicxml_full(score, None, Clef::Treble, 0, None, display_pitch)
+    to_musicxml_full(score, None, Clef::Treble, 0, None, display_pitch, None)
 }
 
 /// Convert a Score to MusicXML format with optional transposition
 pub fn to_musicxml_transposed(score: &Score, transposition: Option<Transposition>) -> String {
-    to_musicxml_full(score, transposition, Clef::Treble, 0, None, DisplayPitch::Concert)
+    to_musicxml_full(score, transposition, Clef::Treble, 0, None, DisplayPitch::Concert, None)
 }
 
 /// Convert a Score to MusicXML format with clef and octave shift options
 pub fn to_musicxml_with_options(score: &Score, transposition: Option<Transposition>, clef: Clef, octave_shift: i8) -> String {
-    to_musicxml_full(score, transposition, clef, octave_shift, None, DisplayPitch::Concert)
+    to_musicxml_full(score, transposition, clef, octave_shift, None, DisplayPitch::Concert, None)
 }
 
 /// Convert a Score to MusicXML format with mod points support
 /// When an instrument_group is specified, per-line octave shifts from mod_points are applied
+/// additional_transpose adds extra chromatic semitones on top of the instrument transposition
 pub fn to_musicxml_with_mod_points(
     score: &Score,
     transposition: Option<Transposition>,
     clef: Clef,
     octave_shift: i8,
     instrument_group: Option<InstrumentGroup>,
+    additional_transpose: Option<i8>,
 ) -> String {
-    to_musicxml_full(score, transposition, clef, octave_shift, instrument_group, DisplayPitch::Concert)
+    to_musicxml_full(score, transposition, clef, octave_shift, instrument_group, DisplayPitch::Concert, additional_transpose)
 }
 
 /// Convert a Score to MusicXML format with all options
@@ -182,11 +214,35 @@ fn to_musicxml_full(
     octave_shift: i8,
     instrument_group: Option<InstrumentGroup>,
     display_pitch: DisplayPitch,
+    additional_transpose: Option<i8>,
 ) -> String {
     // Check if this is a multi-part score
     if score.is_multi_part() {
         return to_musicxml_multi_part(score, display_pitch);
     }
+
+    // Apply additional chromatic transposition on top of instrument transposition
+    let effective_transposition = match (transposition, additional_transpose) {
+        (Some(mut trans), Some(extra)) => {
+            // Calculate diatonic steps from chromatic steps for the additional transpose
+            // For pure chromatic transposition, we need to figure out the closest diatonic equivalent
+            let extra_diatonic = chromatic_to_diatonic(extra);
+            trans.chromatic += extra;
+            trans.diatonic += extra_diatonic;
+            Some(trans)
+        }
+        (Some(trans), None) => Some(trans),
+        (None, Some(extra)) => {
+            // No instrument transposition, but we have additional chromatic offset
+            let extra_diatonic = chromatic_to_diatonic(extra);
+            Some(Transposition {
+                diatonic: extra_diatonic,
+                chromatic: extra,
+                fifths: 0, // Don't change key signature for additional transpose
+            })
+        }
+        (None, None) => None,
+    };
 
     let mut writer = Writer::new(Cursor::new(Vec::new()));
 
@@ -344,7 +400,7 @@ fn to_musicxml_full(
             &current_time_signature,
             &current_key_signature,
             i == 0,
-            transposition,
+            effective_transposition,
             clef,
             effective_octave_shift,
             is_ending_start,

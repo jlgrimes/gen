@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import { GenApp, fetchRemoteScores, type ScoreInfo } from 'gen-ui';
 import { tauriCompiler, tauriFiles, tauriPlayback, tauriUrl } from './adapters';
@@ -12,15 +12,16 @@ function App() {
   const [scores, setScores] = useState<ScoreInfo[]>(localScores);
   const [isLoading, setIsLoading] = useState(!!SCORES_API_URL);
   const [error, setError] = useState<string | null>(null);
+  const hasFetched = useRef(false);
 
   useEffect(() => {
-    if (!SCORES_API_URL) {
-      // Use local scores (already set as default)
+    if (!SCORES_API_URL || hasFetched.current) {
       return;
     }
 
+    hasFetched.current = true;
+
     // Fetch remote scores
-    setIsLoading(true);
     fetchRemoteScores(SCORES_API_URL)
       .then(remoteScores => {
         setScores(remoteScores);
@@ -29,7 +30,6 @@ function App() {
       .catch(err => {
         console.error('Failed to fetch remote scores, falling back to local:', err);
         setError(`Failed to load remote scores: ${err.message}. Using local scores.`);
-        // Keep using local scores as fallback
       })
       .finally(() => {
         setIsLoading(false);
