@@ -429,11 +429,7 @@ pub fn chromatic_to_fifths(semitones: i8) -> i8 {
 /// Returns (new_note_name, alteration in semitones, octave_adjustment)
 /// This is the core transposition logic used by both Note::transpose and MusicXML generation
 pub fn transpose_pitch(note_name: NoteName, accidental: Accidental, diatonic: i8, chromatic: i8) -> (NoteName, i8, i8) {
-    let alter_value: i8 = match accidental {
-        Accidental::Sharp => 1,
-        Accidental::Flat => -1,
-        Accidental::Natural | Accidental::ForceNatural => 0,
-    };
+    let alter_value = accidental.to_semitone_offset();
 
     let current_semitone = note_name.to_semitone() + alter_value;
 
@@ -462,6 +458,23 @@ pub enum Accidental {
     Sharp,        // #
     Flat,         // b
     ForceNatural, // % - explicitly show natural sign
+}
+
+impl Accidental {
+    /// Convert accidental to semitone offset for pitch calculation.
+    /// Sharp = +1, Flat = -1, Natural/ForceNatural = 0
+    pub fn to_semitone_offset(&self) -> i8 {
+        match self {
+            Accidental::Sharp => 1,
+            Accidental::Flat => -1,
+            Accidental::Natural | Accidental::ForceNatural => 0,
+        }
+    }
+
+    /// Convert to MusicXML alter value (same as semitone offset)
+    pub fn to_alter(&self) -> i8 {
+        self.to_semitone_offset()
+    }
 }
 
 /// Dynamic marking for note volume/intensity
@@ -537,6 +550,32 @@ pub enum Octave {
     Middle,     // (none)
     High,       // ^
     DoubleHigh, // ^^
+}
+
+impl Octave {
+    /// Convert to base MusicXML octave number.
+    /// Middle octave (C4-B4) = 4, with modifiers adjusting up/down.
+    pub fn to_base_int(&self) -> i8 {
+        match self {
+            Octave::DoubleLow => 2,
+            Octave::Low => 3,
+            Octave::Middle => 4,
+            Octave::High => 5,
+            Octave::DoubleHigh => 6,
+        }
+    }
+
+    /// Convert to octave offset from middle octave.
+    /// DoubleLow = -2, Low = -1, Middle = 0, High = 1, DoubleHigh = 2
+    pub fn to_offset(&self) -> i8 {
+        match self {
+            Octave::DoubleLow => -2,
+            Octave::Low => -1,
+            Octave::Middle => 0,
+            Octave::High => 1,
+            Octave::DoubleHigh => 2,
+        }
+    }
 }
 
 /// Note duration
@@ -732,20 +771,10 @@ impl Note {
             }
         };
 
-        let accidental_offset = match effective_accidental {
-            Accidental::Sharp => 1,
-            Accidental::Flat => -1,
-            Accidental::Natural | Accidental::ForceNatural => 0,
-        };
+        let accidental_offset = effective_accidental.to_semitone_offset();
 
         // Apply octave offset (^ = +12, _ = -12, etc.)
-        let octave_offset = match self.octave {
-            Octave::DoubleLow => -24,
-            Octave::Low => -12,
-            Octave::Middle => 0,
-            Octave::High => 12,
-            Octave::DoubleHigh => 24,
-        };
+        let octave_offset = self.octave.to_offset() * 12;
 
         // Apply clef offset (treble vs bass, etc.)
         let total = base_midi + accidental_offset + octave_offset + (clef_offset * 12);

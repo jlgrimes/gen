@@ -1284,12 +1284,7 @@ fn write_chord_group<W: std::io::Write>(
         let (final_note_name, final_alter, transpose_octave_adj) = if let Some(trans) = transposition {
             transpose_pitch(note.name, effective_accidental, trans.diatonic, trans.chromatic)
         } else {
-            let alter_value = match effective_accidental {
-                Accidental::Sharp => 1,
-                Accidental::Flat => -1,
-                Accidental::Natural | Accidental::ForceNatural => 0,
-            };
-            (note.name, alter_value, 0)
+            (note.name, effective_accidental.to_alter(), 0)
         };
 
         // Pitch
@@ -1298,13 +1293,7 @@ fn write_chord_group<W: std::io::Write>(
                 .write_event(Event::Start(BytesStart::new("unpitched")))
                 .unwrap();
             write_text_element(writer, "display-step", note_name_to_str(final_note_name));
-            let base_octave: i8 = match note.octave {
-                Octave::DoubleLow => 2,
-                Octave::Low => 3,
-                Octave::Middle => 4,
-                Octave::High => 5,
-                Octave::DoubleHigh => 6,
-            };
+            let base_octave = note.octave.to_base_int();
             let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
             write_text_element(writer, "display-octave", &octave.to_string());
             writer
@@ -1318,13 +1307,7 @@ fn write_chord_group<W: std::io::Write>(
             if final_alter != 0 {
                 write_text_element(writer, "alter", &final_alter.to_string());
             }
-            let base_octave: i8 = match note.octave {
-                Octave::DoubleLow => 2,
-                Octave::Low => 3,
-                Octave::Middle => 4,
-                Octave::High => 5,
-                Octave::DoubleHigh => 6,
-            };
+            let base_octave = note.octave.to_base_int();
             let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
             write_text_element(writer, "octave", &octave.to_string());
             writer
@@ -1537,12 +1520,7 @@ fn write_note<W: std::io::Write>(
     let (final_note_name, final_alter, transpose_octave_adj) = if let Some(trans) = transposition {
         transpose_pitch(note.name, effective_accidental, trans.diatonic, trans.chromatic)
     } else {
-        let alter_value = match effective_accidental {
-            Accidental::Sharp => 1,
-            Accidental::Flat => -1,
-            Accidental::Natural | Accidental::ForceNatural => 0,
-        };
-        (note.name, alter_value, 0)
+        (note.name, effective_accidental.to_alter(), 0)
     };
 
     // Calculate tab position for TAB clef (needed for both pitch display and notations)
@@ -1562,13 +1540,7 @@ fn write_note<W: std::io::Write>(
         // Display step/octave for visual positioning on staff
         // Use the note's actual pitch for display
         write_text_element(writer, "display-step", note_name_to_str(final_note_name));
-        let base_octave: i8 = match note.octave {
-            Octave::DoubleLow => 2,
-            Octave::Low => 3,
-            Octave::Middle => 4,
-            Octave::High => 5,
-            Octave::DoubleHigh => 6,
-        };
+        let base_octave = note.octave.to_base_int();
         let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
         write_text_element(writer, "display-octave", &octave.to_string());
         writer
@@ -1587,13 +1559,7 @@ fn write_note<W: std::io::Write>(
         }
 
         // Octave (middle C = octave 4, adjusted by octave_shift and transposition)
-        let base_octave: i8 = match note.octave {
-            Octave::DoubleLow => 2,
-            Octave::Low => 3,
-            Octave::Middle => 4,
-            Octave::High => 5,
-            Octave::DoubleHigh => 6,
-        };
+        let base_octave = note.octave.to_base_int();
         let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
         write_text_element(writer, "octave", &octave.to_string());
         writer
@@ -1996,12 +1962,7 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
         let (final_note_name, final_alter, transpose_octave_adj) = if let Some(trans) = transposition {
             transpose_pitch(note.name, effective_accidental, trans.diatonic, trans.chromatic)
         } else {
-            let alter_value = match effective_accidental {
-                Accidental::Sharp => 1,
-                Accidental::Flat => -1,
-                Accidental::Natural | Accidental::ForceNatural => 0,
-            };
-            (note.name, alter_value, 0)
+            (note.name, effective_accidental.to_alter(), 0)
         };
 
         // Pitch
@@ -2010,13 +1971,7 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
                 .write_event(Event::Start(BytesStart::new("unpitched")))
                 .unwrap();
             write_text_element(writer, "display-step", note_name_to_str(final_note_name));
-            let base_octave: i8 = match note.octave {
-                Octave::DoubleLow => 2,
-                Octave::Low => 3,
-                Octave::Middle => 4,
-                Octave::High => 5,
-                Octave::DoubleHigh => 6,
-            };
+            let base_octave = note.octave.to_base_int();
             let display_octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
             write_text_element(writer, "display-octave", &display_octave.to_string());
             writer
@@ -2030,13 +1985,7 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
             if final_alter != 0 {
                 write_text_element(writer, "alter", &final_alter.to_string());
             }
-            let base_octave: i8 = match note.octave {
-                Octave::DoubleLow => 2,
-                Octave::Low => 3,
-                Octave::Middle => 4,
-                Octave::High => 5,
-                Octave::DoubleHigh => 6,
-            };
+            let base_octave = note.octave.to_base_int();
             let xml_octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
             write_text_element(writer, "octave", &xml_octave.to_string());
             writer
