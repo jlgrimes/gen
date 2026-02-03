@@ -377,7 +377,8 @@ pub fn generate_playback_data(
         let mut accidental_state: std::collections::HashMap<(NoteName, Octave), Accidental> = std::collections::HashMap::new();
 
         for element in &measure.elements {
-            let duration = element.total_beats(&score.metadata.time_signature);
+            // Convert duration to quarter-note beats to match the quarter-note BPM we return
+            let duration = element.total_beats(&score.metadata.time_signature) * osmd_to_quarter_multiplier;
 
             // Calculate OSMD duration for this element (for tracking offset within measure)
             let osmd_duration = match element {
@@ -600,10 +601,10 @@ pub fn generate_playback_data(
         }
     }
 
-    // Times are already in quarter-note beats (from as_beats in 4/4 time)
-    // We return quarter-note equivalent BPM, so no conversion needed
-    // The frontend calculates: time_seconds = start_time / (tempo / 60)
-    // With tempo in quarter-note BPM and times in quarter-note beats, this is correct
+    // Times are in quarter-note beats (converted from time-signature beats via osmd_to_quarter_multiplier)
+    // We return quarter-note equivalent BPM, so the frontend can calculate:
+    // time_seconds = start_time / (tempo / 60)
+    // With both tempo and times in quarter-note units, this gives correct playback speed
 
     // Return quarter-note equivalent BPM for a unified playback API
     let quarter_note_bpm = if let Some(ref tempo) = score.metadata.tempo {
@@ -712,7 +713,8 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
             let mut accidental_state: std::collections::HashMap<(NoteName, Octave), Accidental> = std::collections::HashMap::new();
 
             for element in &measure.elements {
-                let duration = element.total_beats(&score.metadata.time_signature);
+                // Convert duration to quarter-note beats to match the quarter-note BPM we return
+                let duration = element.total_beats(&score.metadata.time_signature) * osmd_to_quarter_multiplier;
 
                 // Calculate OSMD duration for this element
                 let osmd_duration = match element {
