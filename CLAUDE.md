@@ -72,7 +72,23 @@ pnpm tauri dev
 ## Gen Language Syntax
 
 ### Document Structure
+YAML metadata can be at the **beginning OR end** of the file (between `---` delimiters):
+
 ```
+# Metadata at end (preferred for readability - music first)
+C D E F
+G A B ^C
+---
+title: Song Title
+composer: Composer Name
+time-signature: 4/4
+key-signature: G
+tempo: 120
+---
+```
+
+```
+# Metadata at beginning (also valid)
 ---
 title: Song Title
 composer: Composer Name

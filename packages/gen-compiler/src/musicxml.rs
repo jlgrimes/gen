@@ -131,7 +131,7 @@ impl Transposition {
             "C" => None, // Concert pitch, no transposition needed
             "Bb" => Some(Transposition { diatonic: 1, chromatic: 2, fifths: 2 }),   // Up a major 2nd
             "Eb" => Some(Transposition { diatonic: 5, chromatic: 9, fifths: 3 }),   // Up a major 6th
-            "F" => Some(Transposition { diatonic: 3, chromatic: 5, fifths: -1 }),    // Up a perfect 4th
+            "F" => Some(Transposition { diatonic: 4, chromatic: 7, fifths: 1 }),    // Up a perfect 5th
             _ => None,
         }
     }
@@ -2939,17 +2939,16 @@ C"#;
 
     #[test]
     fn test_note_transposition_f_instrument() {
-        // F instrument: transposes up a perfect 4th (C -> F, D -> G, E -> A)
+        // F instrument (French horn): transposes up a perfect 5th (C -> G, D -> A, E -> B)
         let score = parse("C D E F").unwrap();
-        let transposition = Transposition { diatonic: 3, chromatic: 5, fifths: -1 };
+        let transposition = Transposition { diatonic: 4, chromatic: 7, fifths: 1 };
         let xml = to_musicxml_with_options(&score, Some(transposition), Clef::Treble, 0);
 
-        // Concert C -> F, Concert D -> G, Concert E -> A, Concert F -> Bb
-        assert!(xml.contains("<step>F</step>"), "Concert C should transpose to F");
-        assert!(xml.contains("<step>G</step>"), "Concert D should transpose to G");
-        assert!(xml.contains("<step>A</step>"), "Concert E should transpose to A");
-        assert!(xml.contains("<step>B</step>"), "Concert F should transpose to B");
-        assert!(xml.contains("<alter>-1</alter>"), "Concert F should have flat (Bb)");
+        // Concert C -> G, Concert D -> A, Concert E -> B, Concert F -> C
+        assert!(xml.contains("<step>G</step>"), "Concert C should transpose to G");
+        assert!(xml.contains("<step>A</step>"), "Concert D should transpose to A");
+        assert!(xml.contains("<step>B</step>"), "Concert E should transpose to B");
+        assert!(xml.contains("<step>C</step>"), "Concert F should transpose to C");
     }
 
     #[test]
