@@ -332,7 +332,20 @@ impl Parser {
 
                 let mut part = Part {
                     instrument,
-                    measures: if let Some(measure) = measure_opt {
+                    measures: if let Some(mut measure) = measure_opt {
+                        // Apply key/tempo/time changes to measure 0 (the @part: line measures)
+                        if let Some(key_sig) = key_changes.get(&0) {
+                            measure.key_change = Some(key_sig.clone());
+                        }
+                        if let Some(tempo) = tempo_changes.get(&0) {
+                            measure.tempo_change = Some(tempo.clone());
+                        }
+                        if let Some(time_sig) = time_sig_changes.get(&0) {
+                            measure.time_sig_change = Some(time_sig.clone());
+                        }
+                        if pickup_measures.contains(&0) {
+                            measure.is_pickup = true;
+                        }
                         vec![measure]
                     } else {
                         vec![]

@@ -170,10 +170,20 @@ impl<'a> Lexer<'a> {
         remaining.starts_with("2.")
     }
 
+    fn line_contains_part_def(&self) -> bool {
+        // Check if the rest of the current line contains @part:
+        let remaining = &self.input[self.position..];
+        if let Some(newline_pos) = remaining.find('\n') {
+            remaining[..newline_pos].contains("@part:")
+        } else {
+            remaining.contains("@part:")
+        }
+    }
 
     pub fn tokenize(&mut self) -> Result<Vec<LocatedToken>, GenError> {
         let mut tokens = Vec::new();
         let mut metadata_started = false;
+        let mut seen_part_on_line = false; // Track if we've seen @part: on current line
 
         while let Some(&c) = self.peek() {
             let line = self.line;
@@ -451,6 +461,7 @@ impl<'a> Lexer<'a> {
                 }
                 '\n' => {
                     self.advance();
+                    seen_part_on_line = false; // Reset for new line
                     Token::Newline
                 }
                 ' ' | '\t' | '\r' => {
@@ -555,6 +566,7 @@ impl<'a> Lexer<'a> {
                                 message: "Part definition '@part:' requires an instrument name".to_string(),
                             });
                         }
+                        seen_part_on_line = true; // Mark that we've seen @part: on this line
                         // Emit PartDef token with instrument name
                         tokens.push(LocatedToken {
                             token: Token::PartDef(instrument_name.to_string()),
@@ -573,6 +585,14 @@ impl<'a> Lexer<'a> {
                                 message: "Key change annotation '@key:' requires a key signature".to_string(),
                             });
                         }
+                        // In multi-part scores, @key: must come after @part: on the same line
+                        if !seen_part_on_line && self.line_contains_part_def() {
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: "@key: must come after @part: on the same line (e.g., '@part:trumpet @key:Bb')".to_string(),
+                            });
+                        }
                         // Valid key change annotation - skip it (will be extracted by parser)
                         continue;
                     }
@@ -586,6 +606,14 @@ impl<'a> Lexer<'a> {
                                 message: "Tempo change annotation '@tempo:' requires a tempo value".to_string(),
                             });
                         }
+                        // In multi-part scores, @tempo: must come after @part: on the same line
+                        if !seen_part_on_line && self.line_contains_part_def() {
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: "@tempo: must come after @part: on the same line (e.g., '@part:trumpet @tempo:120')".to_string(),
+                            });
+                        }
                         // Valid tempo change annotation - skip it (will be extracted by parser)
                         continue;
                     }
@@ -597,6 +625,14 @@ impl<'a> Lexer<'a> {
                                 line,
                                 column,
                                 message: "Time signature change annotation '@time:' requires a time signature (e.g., @time:3/4)".to_string(),
+                            });
+                        }
+                        // In multi-part scores, @time: must come after @part: on the same line
+                        if !seen_part_on_line && self.line_contains_part_def() {
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: "@time: must come after @part: on the same line (e.g., '@part:trumpet @time:3/4')".to_string(),
                             });
                         }
                         // Valid time signature change annotation - skip it (will be extracted by parser)
