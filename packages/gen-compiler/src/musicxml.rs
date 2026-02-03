@@ -1776,6 +1776,140 @@ fn write_rest<W: std::io::Write>(
         .unwrap();
 }
 
+/// Parse a chord quality string and return the MusicXML kind and any alterations.
+/// Alterations are returned as (degree_value, alter_amount, type).
+/// For example: "7b5" returns ("dominant", [(5, -1, "alter")])
+/// "mM7" returns ("major-minor", [])
+/// "7#9" returns ("dominant", [(9, 1, "add")])
+fn parse_chord_quality(quality: &str) -> (&'static str, Vec<(u8, i8, &'static str)>) {
+    let mut alterations: Vec<(u8, i8, &'static str)> = Vec::new();
+
+    // Check for minor-major seventh first (mM7, mMaj7, minMaj7)
+    if quality.starts_with("mM7") || quality.starts_with("mMaj7") || quality.starts_with("minMaj7") {
+        // Parse any additional alterations after the base chord type
+        let rest = if quality.starts_with("minMaj7") {
+            &quality[7..]
+        } else if quality.starts_with("mMaj7") {
+            &quality[5..]
+        } else {
+            &quality[3..]
+        };
+        parse_alterations(rest, &mut alterations);
+        return ("major-minor", alterations);
+    }
+
+    // Check for half-diminished (m7b5) - the b5 is part of the chord type, not an alteration
+    if quality == "m7b5" || quality == "ø" || quality == "half-dim" || quality == "min7b5" || quality == "-7b5" {
+        return ("half-diminished", alterations);
+    }
+
+    // Check for augmented-seventh (7#5)
+    if quality == "7#5" || quality == "7+5" || quality == "aug7" {
+        return ("augmented-seventh", alterations);
+    }
+
+    // For other chords, separate base type from alterations
+    // Common patterns: 7b5, 7#9, 7b9, 7#11, maj7#11, etc.
+
+    // Try to match known base types and extract alterations
+    let base_types: &[(&str, &str)] = &[
+        ("maj13", "major-13th"),
+        ("maj11", "major-11th"),
+        ("maj9", "major-ninth"),
+        ("maj7", "major-seventh"),
+        ("M13", "major-13th"),
+        ("M11", "major-11th"),
+        ("M9", "major-ninth"),
+        ("M7", "major-seventh"),
+        ("Δ7", "major-seventh"),
+        ("m13", "minor-13th"),
+        ("m11", "minor-11th"),
+        ("m9", "minor-ninth"),
+        ("m7", "minor-seventh"),
+        ("m6", "minor-sixth"),
+        ("min7", "minor-seventh"),
+        ("-7", "minor-seventh"),
+        ("dim7", "diminished-seventh"),
+        ("o7", "diminished-seventh"),
+        ("°7", "diminished-seventh"),
+        ("dim", "diminished"),
+        ("o", "diminished"),
+        ("°", "diminished"),
+        ("aug", "augmented"),
+        ("+", "augmented"),
+        ("sus4", "suspended-fourth"),
+        ("sus2", "suspended-second"),
+        ("sus", "suspended-fourth"),
+        ("add9", "major-ninth"),
+        ("madd9", "minor-ninth"),
+        ("13", "dominant-13th"),
+        ("11", "dominant-11th"),
+        ("9", "dominant-ninth"),
+        ("7", "dominant"),
+        ("6", "major-sixth"),
+        ("m", "minor"),
+        ("min", "minor"),
+        ("-", "minor"),
+    ];
+
+    for (pattern, kind) in base_types {
+        if quality.starts_with(pattern) {
+            let rest = &quality[pattern.len()..];
+            parse_alterations(rest, &mut alterations);
+            return (kind, alterations);
+        }
+    }
+
+    // No base type matched - check if quality is just alterations on a major chord
+    if !quality.is_empty() {
+        parse_alterations(quality, &mut alterations);
+        if !alterations.is_empty() {
+            return ("major", alterations);
+        }
+    }
+
+    // Default to major for empty quality, or "other" for unrecognized
+    if quality.is_empty() {
+        ("major", alterations)
+    } else {
+        ("other", alterations)
+    }
+}
+
+/// Parse alteration patterns (b5, #5, b9, #9, #11, b13, etc.) from a string
+fn parse_alterations(s: &str, alterations: &mut Vec<(u8, i8, &'static str)>) {
+    let mut chars = s.chars().peekable();
+
+    while let Some(c) = chars.next() {
+        let alter = match c {
+            'b' => -1i8,
+            '#' => 1i8,
+            _ => continue, // Skip non-alteration characters
+        };
+
+        // Try to parse the degree number
+        let mut num_str = String::new();
+        while let Some(&digit) = chars.peek() {
+            if digit.is_ascii_digit() {
+                num_str.push(digit);
+                chars.next();
+            } else {
+                break;
+            }
+        }
+
+        if let Ok(degree) = num_str.parse::<u8>() {
+            // Determine degree type: alterations on chord tones are "alter", extensions are "add"
+            // 5 is a chord tone, 9/11/13 are extensions
+            let degree_type = match degree {
+                5 => "alter",  // Altering the 5th
+                _ => "add",    // Adding an altered extension
+            };
+            alterations.push((degree, alter, degree_type));
+        }
+    }
+}
+
 /// Transpose a chord root note by the given transposition interval
 /// Only transposes the root note letter, preserves quality (maj7, m7, etc.)
 /// Also transposes bass note in slash chords (e.g., C/E -> D/F#)
@@ -1974,36 +2108,8 @@ fn write_harmony<W: std::io::Write>(writer: &mut Writer<W>, chord_symbol: &str, 
         ""
     };
 
-    // Map quality string to MusicXML kind
-    let kind_value = match quality {
-        "" => "major",
-        "m" | "min" | "-" => "minor",
-        "maj7" | "M7" | "Δ7" => "major-seventh",
-        "m7" | "min7" | "-7" => "minor-seventh",
-        "7" => "dominant",
-        "dim" | "o" | "°" => "diminished",
-        "dim7" | "o7" | "°7" => "diminished-seventh",
-        "m7b5" | "ø" | "half-dim" => "half-diminished",
-        "aug" | "+" => "augmented",
-        "sus4" | "sus" => "suspended-fourth",
-        "sus2" => "suspended-second",
-        "6" => "major-sixth",
-        "m6" => "minor-sixth",
-        "9" => "dominant-ninth",
-        "maj9" | "M9" => "major-ninth",
-        "m9" => "minor-ninth",
-        "11" => "dominant-11th",
-        "maj11" => "major-11th",
-        "m11" => "minor-11th",
-        "13" => "dominant-13th",
-        "maj13" => "major-13th",
-        "m13" => "minor-13th",
-        "add9" => "major-ninth", // add9 is a triad + 9th (close to major-ninth without 7th)
-        "madd9" => "minor-ninth",
-        "7#5" | "7+5" | "aug7" => "augmented-seventh",
-        "7b5" => "dominant", // dominant with altered 5th
-        _ => "other", // For complex/altered chords
-    };
+    // Parse the chord quality to extract base kind and alterations
+    let (kind_value, alterations) = parse_chord_quality(quality);
 
     // Kind element with text attribute for display and proper kind for parsing
     let mut kind = BytesStart::new("kind");
@@ -2015,6 +2121,19 @@ fn write_harmony<W: std::io::Write>(writer: &mut Writer<W>, chord_symbol: &str, 
     writer
         .write_event(Event::End(BytesEnd::new("kind")))
         .unwrap();
+
+    // Write degree elements for alterations (b5, #5, b9, #9, #11, b13, etc.)
+    for (degree_value, degree_alter, degree_type) in alterations {
+        writer
+            .write_event(Event::Start(BytesStart::new("degree")))
+            .unwrap();
+        write_text_element(writer, "degree-value", &degree_value.to_string());
+        write_text_element(writer, "degree-alter", &degree_alter.to_string());
+        write_text_element(writer, "degree-type", degree_type);
+        writer
+            .write_event(Event::End(BytesEnd::new("degree")))
+            .unwrap();
+    }
 
     // Write bass element for slash chords (e.g., C/E, Am/G)
     if let Some(bass) = bass_note {
