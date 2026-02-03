@@ -168,6 +168,7 @@ pub struct Parser {
     measure_octave_modifiers: HashMap<usize, i8>,
     current_measure_index: usize,
     in_slur: bool,  // Track whether we're inside a slur [~ ... ~]
+    pending_dynamic: DynamicMarking,  // Track dynamic for prefix syntax (\mf C)
 }
 
 impl Parser {
@@ -179,6 +180,7 @@ impl Parser {
             measure_octave_modifiers: HashMap::new(),
             current_measure_index: 0,
             in_slur: false,
+            pending_dynamic: DynamicMarking::None,
         }
     }
 
@@ -465,10 +467,13 @@ impl Parser {
             // Only increment measure number if we parsed at least one continuation
             if part_idx > 0 {
                 current_measure_num += 1;
+            } else {
+                // No continuations found in this iteration - we're done with measures
+                break;
             }
 
             // If we didn't get all parts, that's an error (unless we're at end of file)
-            if part_idx > 0 && part_idx < num_parts && self.current().is_some() {
+            if part_idx < num_parts && self.current().is_some() {
                 return Err(GenError::ParseError {
                     line: self.current().map_or(0, |t| t.line),
                     column: 1,
@@ -736,10 +741,13 @@ impl Parser {
             }
 
             // Check for bracket groups (rhythm grouping or tuplet)
-            // New syntax options:
-            //   ^[C D E]3/    - octave up, triplet, eighth notes (octave before, tuplet+rhythm after)
+            // Syntax options:
             //   [C D E F]//   - all sixteenth notes (rhythm after bracket)
             //   ^^[A B]       - two octaves up, quarter notes (octave before, no suffix)
+            //   \mf [C D E]3/ - triplet with dynamic before
+
+            // Parse dynamic prefix (\mf, \ff, etc.) BEFORE octave/groups/notes
+            self.parse_dynamic_prefix();
 
             // Save position in case we need to backtrack
             let saved_position = self.position;
@@ -1377,8 +1385,8 @@ impl Parser {
 
         // Parse rhythm modifiers AFTER the parenthesis
         let (duration, dotted) = self.parse_rhythm()?;
-        // Parse dynamic marking
-        let dynamic = self.parse_dynamic();
+        // Use pending_dynamic (set by prefix before the chord)
+        let dynamic = self.pending_dynamic;
 
         Ok(Element::Chord {
             notes,
@@ -1393,15 +1401,19 @@ impl Parser {
     }
 
     /// Parse a single element (note or rest with rhythm)
-    /// New syntax order: [octave][note][accidental][rhythm]
-    /// Examples: ^C#/ (eighth C# up), _Bbd (half Bb down), C (quarter C)
+    /// Syntax order: [octave][note][accidental][rhythm][dynamic]
+    /// Examples: \ff ^C#/ (forte eighth C# up), \p _Bbp (piano half Bb down), C (quarter C)
+    /// Dynamics are prefix tokens (\mf) and persist until the next dynamic marking
     fn parse_element(&mut self, tuplet_info: Option<TupletInfo>) -> Result<Element, GenError> {
         let (line, column) = self
             .current()
             .map(|t| (t.line, t.column))
             .unwrap_or((0, 0));
 
-        // Parse octave modifiers FIRST (^ or _)
+        // Check for dynamic prefix (\mf, \ff, etc.) - updates pending_dynamic
+        self.parse_dynamic_prefix();
+
+        // Parse octave modifiers (^ or _)
         let octave = self.parse_octave_modifiers();
 
         // Parse note or rest
@@ -1411,12 +1423,15 @@ impl Parser {
             message: "Expected note or rest".to_string(),
         })?;
 
+        // Use the pending dynamic (set by prefix or previous dynamic)
+        let dynamic = self.pending_dynamic;
+
         match &current.token {
             Token::Rest => {
                 self.advance();
                 // Parse rhythm suffix
                 let (duration, dotted) = self.parse_rhythm()?;
-                Ok(Element::Rest { duration, dotted, tuplet: tuplet_info, chord: None, dynamic: DynamicMarking::None })
+                Ok(Element::Rest { duration, dotted, tuplet: tuplet_info, chord: None, dynamic })
             }
             Token::NoteA | Token::NoteB | Token::NoteC | Token::NoteD | Token::NoteE
             | Token::NoteF | Token::NoteG => {
@@ -1425,8 +1440,6 @@ impl Parser {
                 let accidental = self.parse_accidental();
                 // Parse rhythm suffix
                 let (duration, dotted) = self.parse_rhythm()?;
-                // Parse dynamic marking
-                let dynamic = self.parse_dynamic();
 
                 Ok(Element::Note(Note {
                     name,
@@ -1497,16 +1510,24 @@ impl Parser {
         Ok((duration, dotted))
     }
 
-    /// Parse dynamic marking after rhythm (e.g., .mf, .pp, .ff)
-    fn parse_dynamic(&mut self) -> DynamicMarking {
+    /// Parse dynamic prefix (e.g., \mf, \pp, \ff) BEFORE a note
+    /// Updates self.pending_dynamic if a dynamic token is found
+    /// The pending_dynamic persists until the next dynamic marking
+    fn parse_dynamic_prefix(&mut self) {
         if let Some(t) = self.current() {
             if let Token::Dynamic(dyn_str) = &t.token {
-                let dynamic = DynamicMarking::from_str(dyn_str).unwrap_or(DynamicMarking::None);
+                self.pending_dynamic = DynamicMarking::from_str(dyn_str).unwrap_or(DynamicMarking::None);
                 self.advance();
-                return dynamic;
+                // Skip whitespace after dynamic
+                while let Some(t) = self.current() {
+                    if t.token == Token::Whitespace {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
             }
         }
-        DynamicMarking::None
     }
 
     fn parse_note_name(&mut self) -> Result<NoteName, GenError> {

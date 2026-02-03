@@ -110,8 +110,9 @@ pub fn compile_with_mod_points(
     octave_shift: i8,
     instrument_group: Option<String>,
     transpose_key: Option<String>,
+    additional_transpose: Option<i8>,
 ) -> Result<String, JsValue> {
-    gen::compile_with_mod_points(source, clef, octave_shift, instrument_group.as_deref(), transpose_key.as_deref())
+    gen::compile_with_mod_points(source, clef, octave_shift, instrument_group.as_deref(), transpose_key.as_deref(), additional_transpose)
         .map_err(|e| JsValue::from_str(&serde_json::to_string(&error_to_compile_error(e)).unwrap()))
 }
 
@@ -125,8 +126,9 @@ pub fn generate_playback_data(
     octave_shift: i8,
     instrument_group: Option<String>,
     transpose_key: Option<String>,
+    additional_transpose: Option<i8>,
 ) -> Result<String, JsValue> {
-    gen::generate_playback_data(source, clef, octave_shift, instrument_group.as_deref(), transpose_key.as_deref())
+    gen::generate_playback_data(source, clef, octave_shift, instrument_group.as_deref(), transpose_key.as_deref(), additional_transpose)
         .map(|data| serde_json::to_string(&data).unwrap())
         .map_err(|e| JsValue::from_str(&serde_json::to_string(&error_to_compile_error(e)).unwrap()))
 }

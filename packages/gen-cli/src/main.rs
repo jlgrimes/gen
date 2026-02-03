@@ -23,8 +23,9 @@ mod musicxml_parser;
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use std::fs::File;
-use std::io::{self, BufReader, Read, Write};
+use std::io::{self, BufReader, Cursor, Read, Write};
 use std::path::PathBuf;
+use zip::ZipArchive;
 
 #[derive(Parser)]
 #[command(name = "gen-cli")]
@@ -37,8 +38,10 @@ struct Cli {
 #[derive(Subcommand)]
 enum Commands {
     /// Import a MusicXML file and convert it to Gen format
+    ///
+    /// Supports both uncompressed (.xml, .musicxml) and compressed (.mxl) formats
     Import {
-        /// Input MusicXML file (use - for stdin)
+        /// Input MusicXML file - supports .xml, .musicxml, or .mxl (use - for stdin)
         input: PathBuf,
 
         /// Output Gen file (defaults to stdout)
@@ -87,18 +90,32 @@ fn main() -> Result<()> {
 
 /// Import a MusicXML file and convert to Gen format
 fn import_musicxml(input: &PathBuf, output: Option<&std::path::Path>, instrument: Option<&str>) -> Result<()> {
-    // Read input
-    let reader: Box<dyn io::BufRead> = if input.to_string_lossy() == "-" {
-        Box::new(BufReader::new(io::stdin()))
-    } else {
-        let file = File::open(input)
-            .with_context(|| format!("Failed to open input file: {}", input.display()))?;
-        Box::new(BufReader::new(file))
-    };
+    // Check if this is a compressed MusicXML file (.mxl)
+    let is_compressed = input
+        .extension()
+        .map(|ext| ext.eq_ignore_ascii_case("mxl"))
+        .unwrap_or(false);
 
-    // Parse MusicXML
-    let mut score = musicxml_parser::parse_musicxml(reader)
-        .with_context(|| "Failed to parse MusicXML")?;
+    // Parse MusicXML (handling compressed vs uncompressed)
+    let mut score = if is_compressed && input.to_string_lossy() != "-" {
+        // Handle compressed MusicXML (.mxl)
+        let xml_content = extract_musicxml_from_mxl(input)
+            .with_context(|| format!("Failed to extract MusicXML from {}", input.display()))?;
+        let cursor = Cursor::new(xml_content);
+        musicxml_parser::parse_musicxml(cursor)
+            .with_context(|| "Failed to parse MusicXML from compressed archive")?
+    } else {
+        // Handle uncompressed MusicXML or stdin
+        let reader: Box<dyn io::BufRead> = if input.to_string_lossy() == "-" {
+            Box::new(BufReader::new(io::stdin()))
+        } else {
+            let file = File::open(input)
+                .with_context(|| format!("Failed to open input file: {}", input.display()))?;
+            Box::new(BufReader::new(file))
+        };
+        musicxml_parser::parse_musicxml(reader)
+            .with_context(|| "Failed to parse MusicXML")?
+    };
 
     // Transpose from written pitch to concert pitch if instrument specified
     if let Some(inst_name) = instrument {
@@ -125,6 +142,78 @@ fn import_musicxml(input: &PathBuf, output: Option<&std::path::Path>, instrument
     }
 
     Ok(())
+}
+
+/// Extract MusicXML content from a compressed .mxl file
+///
+/// .mxl files are ZIP archives containing:
+/// - META-INF/container.xml (points to the main MusicXML file)
+/// - One or more .xml files (the actual MusicXML content)
+///
+/// This function tries multiple strategies:
+/// 1. Look for META-INF/container.xml and follow the rootfile reference
+/// 2. Look for any .xml file that's not in META-INF
+fn extract_musicxml_from_mxl(path: &PathBuf) -> Result<Vec<u8>> {
+    let file = File::open(path)
+        .with_context(|| format!("Failed to open .mxl file: {}", path.display()))?;
+    let mut archive = ZipArchive::new(file)
+        .with_context(|| "Failed to read .mxl as ZIP archive")?;
+
+    // Strategy 1: Try to find and parse container.xml
+    if let Ok(rootfile_path) = find_rootfile_from_container(&mut archive) {
+        if let Ok(mut xml_file) = archive.by_name(&rootfile_path) {
+            let mut content = Vec::new();
+            xml_file.read_to_end(&mut content)?;
+            return Ok(content);
+        }
+    }
+
+    // Strategy 2: Find any .xml file not in META-INF
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i)?;
+        let name = file.name().to_string();
+
+        // Skip META-INF files and look for .xml files
+        if !name.starts_with("META-INF") && name.ends_with(".xml") {
+            let mut content = Vec::new();
+            file.read_to_end(&mut content)?;
+            return Ok(content);
+        }
+    }
+
+    anyhow::bail!("No MusicXML file found in .mxl archive")
+}
+
+/// Parse container.xml to find the rootfile path
+fn find_rootfile_from_container<R: Read + std::io::Seek>(archive: &mut ZipArchive<R>) -> Result<String> {
+    let mut container = archive.by_name("META-INF/container.xml")
+        .with_context(|| "No META-INF/container.xml found")?;
+
+    let mut content = String::new();
+    container.read_to_string(&mut content)?;
+
+    // Simple parsing: look for rootfile full-path attribute
+    // Format: <rootfile full-path="score.xml" .../>
+    for line in content.lines() {
+        if line.contains("rootfile") && line.contains("full-path") {
+            // Extract the full-path value
+            if let Some(start) = line.find("full-path=\"") {
+                let rest = &line[start + 11..];
+                if let Some(end) = rest.find('"') {
+                    return Ok(rest[..end].to_string());
+                }
+            }
+            // Also try single quotes
+            if let Some(start) = line.find("full-path='") {
+                let rest = &line[start + 11..];
+                if let Some(end) = rest.find('\'') {
+                    return Ok(rest[..end].to_string());
+                }
+            }
+        }
+    }
+
+    anyhow::bail!("Could not find rootfile path in container.xml")
 }
 
 /// Compile a Gen file to MusicXML

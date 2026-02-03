@@ -56,6 +56,7 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
     let mut tempo_change: Option<Tempo> = None;
     let mut time_sig_change: Option<TimeSignature> = None;
     let mut is_first_measure = true;
+    let mut measure_is_implicit = false; // Pickup/anacrusis measure
 
     // Note parsing state
     let mut in_note = false;
@@ -87,6 +88,9 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
     // Track active slur count (for nested slurs - Gen only supports one level)
     let mut active_slur_count: i32 = 0;
 
+    // Track pending dynamic marking (dynamics come before the note in MusicXML)
+    let mut pending_dynamic: DynamicMarking = DynamicMarking::None;
+
     loop {
         match xml_reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) => {
@@ -117,6 +121,15 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                         key_change = None;
                         tempo_change = None;
                         time_sig_change = None;
+                        measure_is_implicit = false;
+                        // Check for implicit="yes" attribute (pickup/anacrusis measure)
+                        for attr in e.attributes().flatten() {
+                            if attr.key.as_ref() == b"implicit" {
+                                if attr.value.as_ref() == b"yes" {
+                                    measure_is_implicit = true;
+                                }
+                            }
+                        }
                     }
                     "note" => {
                         in_note = true;
@@ -134,7 +147,8 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                         note_slur_stop = false;
                         note_tuplet = None;
                         note_voice = 1;
-                        note_dynamic = DynamicMarking::None;
+                        // Use pending_dynamic (from <dynamics> element) - dynamics persist until changed
+                        note_dynamic = pending_dynamic;
                     }
                     "tie" => {
                         if in_note {
@@ -207,6 +221,21 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                     }
                     "time-modification" => {
                         // Start of tuplet info
+                    }
+                    // Dynamics elements (inside <direction><direction-type><dynamics>)
+                    "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff" => {
+                        // Set pending dynamic for the next note
+                        pending_dynamic = match tag_name.as_str() {
+                            "ppp" => DynamicMarking::Pianississimo,
+                            "pp" => DynamicMarking::Pianissimo,
+                            "p" => DynamicMarking::Piano,
+                            "mp" => DynamicMarking::MezzoPiano,
+                            "mf" => DynamicMarking::MezzoForte,
+                            "f" => DynamicMarking::Forte,
+                            "ff" => DynamicMarking::Fortissimo,
+                            "fff" => DynamicMarking::Fortississimo,
+                            _ => DynamicMarking::None,
+                        };
                     }
                     _ => {}
                 }
@@ -561,7 +590,7 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                                 key_change: key_change.clone(),
                                 tempo_change: tempo_change.clone(),
                                 time_sig_change: time_sig_change.clone(),
-                                is_pickup: false,
+                                is_pickup: measure_is_implicit,
                             };
                             current_part_measures.push(measure);
                             in_measure = false;

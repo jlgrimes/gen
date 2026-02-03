@@ -193,6 +193,11 @@ fn generate_multi_part_music(parts: &[gen::Part], metadata: &gen::Metadata) -> S
 fn generate_measure(measure: &Measure, metadata: &gen::Metadata) -> String {
     let mut output = String::new();
 
+    // Pickup measure annotation
+    if measure.is_pickup {
+        output.push_str("@pickup ");
+    }
+
     // Repeat start
     if measure.repeat_start {
         output.push_str("||: ");
@@ -417,11 +422,13 @@ fn generate_element(element: &Element, key_sig: &KeySignature) -> String {
             dynamic,
             ..
         } => {
-            let mut s = String::from("$");
+            let mut s = String::new();
+            s.push('$');
             s.push_str(duration_suffix(*duration));
             if *dotted {
                 s.push('*');
             }
+            // Dynamic suffix (comes after the rest)
             s.push_str(dynamic_suffix(*dynamic));
             s
         }
@@ -432,7 +439,8 @@ fn generate_element(element: &Element, key_sig: &KeySignature) -> String {
             dynamic,
             ..
         } => {
-            let mut s = String::from("(");
+            let mut s = String::new();
+            s.push('(');
             for (i, note) in notes.iter().enumerate() {
                 if i > 0 {
                     s.push(' ');
@@ -445,6 +453,7 @@ fn generate_element(element: &Element, key_sig: &KeySignature) -> String {
             if *dotted {
                 s.push('*');
             }
+            // Dynamic suffix (comes after the chord)
             s.push_str(dynamic_suffix(*dynamic));
             s
         }
@@ -528,7 +537,7 @@ fn generate_note(note: &Note, key_sig: &KeySignature) -> String {
         s.push('*');
     }
 
-    // Dynamic
+    // Dynamic suffix (comes after the note, e.g., C.mf)
     s.push_str(dynamic_suffix(note.dynamic));
 
     // Tie start (Gen uses - between tied notes)
@@ -641,7 +650,7 @@ fn duration_suffix(duration: Duration) -> &'static str {
     }
 }
 
-/// Get dynamic suffix string
+/// Get dynamic suffix string (postfix syntax: .mf after the note)
 fn dynamic_suffix(dynamic: DynamicMarking) -> &'static str {
     match dynamic {
         DynamicMarking::None => "",
@@ -702,6 +711,7 @@ mod tests {
             slur_start: false,
             slur_stop: false,
             chord: None,
+            dynamic: DynamicMarking::None,
         };
 
         assert_eq!(generate_note(&note, &key), "C");
@@ -722,9 +732,31 @@ mod tests {
             slur_start: false,
             slur_stop: false,
             chord: None,
+            dynamic: DynamicMarking::None,
         };
 
         assert_eq!(generate_note(&note, &key), "^G/");
+    }
+
+    #[test]
+    fn test_note_with_dynamic() {
+        let key = KeySignature::default();
+        let note = Note {
+            name: NoteName::C,
+            accidental: Accidental::Natural,
+            octave: Octave::Middle,
+            duration: Duration::Quarter,
+            dotted: false,
+            tuplet: None,
+            tie_start: false,
+            tie_stop: false,
+            slur_start: false,
+            slur_stop: false,
+            chord: None,
+            dynamic: DynamicMarking::MezzoForte,
+        };
+
+        assert_eq!(generate_note(&note, &key), "C.mf");
     }
 
     #[test]

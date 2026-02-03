@@ -53,8 +53,8 @@ pub enum Token {
     SmallO,         // o (whole note)
     Asterisk,       // * (dotted)
 
-    // Dynamic markings
-    Dynamic(String), // .pp, .p, .mp, .mf, .f, .ff
+    // Dynamic markings (prefix, LilyPond-style)
+    Dynamic(String), // \pp, \p, \mp, \mf, \f, \ff
 
     // Note names
     NoteA,
@@ -307,42 +307,58 @@ impl<'a> Lexer<'a> {
                     self.advance();
                     Token::Asterisk
                 }
-                '.' => {
-                    // Dynamic marking: .pp, .p, .mp, .mf, .f, .ff
+                '\\' => {
                     self.advance();
-                    let start_pos = self.position;
 
-                    // Collect dynamic letters (p, m, f)
-                    while let Some(&ch) = self.peek() {
-                        if ch == 'p' || ch == 'm' || ch == 'f' {
-                            self.advance();
-                        } else {
-                            break;
+                    // Check for \\ (part continuation marker)
+                    if let Some(&'\\') = self.peek() {
+                        self.advance();
+                        Token::PartContinue
+                    } else {
+                        // Check for dynamic marking: \pp, \p, \mp, \mf, \f, \ff (prefix notation)
+                        let start_pos = self.position;
+
+                        // Collect dynamic letters (p, m, f)
+                        while let Some(&ch) = self.peek() {
+                            if ch == 'p' || ch == 'm' || ch == 'f' {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+
+                        let dynamic_str = &self.input[start_pos..self.position];
+
+                        // Validate dynamic marking
+                        match dynamic_str {
+                            "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff" => {
+                                Token::Dynamic(dynamic_str.to_string())
+                            }
+                            "" => {
+                                return Err(GenError::ParseError {
+                                    line,
+                                    column,
+                                    message: "Single backslash '\\' is not valid. Use '\\\\' for part continuation or '\\mf' for dynamics.".to_string(),
+                                });
+                            }
+                            _ => {
+                                return Err(GenError::ParseError {
+                                    line,
+                                    column,
+                                    message: format!("Invalid dynamic marking '\\{}'. Valid options: \\ppp, \\pp, \\p, \\mp, \\mf, \\f, \\ff, \\fff", dynamic_str),
+                                });
+                            }
                         }
                     }
-
-                    let dynamic_str = &self.input[start_pos..self.position];
-
-                    // Validate dynamic marking
-                    match dynamic_str {
-                        "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff" => {
-                            Token::Dynamic(dynamic_str.to_string())
-                        }
-                        "" => {
-                            return Err(GenError::ParseError {
-                                line,
-                                column,
-                                message: "Expected dynamic marking after '.'. Valid options: .ppp, .pp, .p, .mp, .mf, .f, .ff, .fff".to_string(),
-                            });
-                        }
-                        _ => {
-                            return Err(GenError::ParseError {
-                                line,
-                                column,
-                                message: format!("Invalid dynamic marking '.{}'. Valid options: .ppp, .pp, .p, .mp, .mf, .f, .ff, .fff", dynamic_str),
-                            });
-                        }
-                    }
+                }
+                // '.' is no longer used for dynamics - dynamics now use backslash prefix (\mf)
+                // If we encounter a bare '.', it's an error
+                '.' => {
+                    return Err(GenError::ParseError {
+                        line,
+                        column,
+                        message: "Unexpected '.'. Dynamics now use backslash prefix (e.g., \\mf C instead of C.mf)".to_string(),
+                    });
                 }
                 'A' => {
                     self.advance();
@@ -507,20 +523,6 @@ impl<'a> Lexer<'a> {
 
                     // Chord annotation processed - continue (parser will extract it)
                     continue;
-                }
-                '\\' => {
-                    self.advance();
-                    // Check for \\ (part continuation marker)
-                    if let Some(&'\\') = self.peek() {
-                        self.advance();
-                        Token::PartContinue
-                    } else {
-                        return Err(GenError::ParseError {
-                            line,
-                            column,
-                            message: "Single backslash is not valid. Use '\\\\' for part continuation.".to_string(),
-                        });
-                    }
                 }
                 '&' => {
                     self.advance();
@@ -971,6 +973,7 @@ mod tests {
 
     #[test]
     fn test_invalid_single_backslash() {
+        // Single backslash (not followed by another backslash for \\)
         let mut lexer = Lexer::new("\\ C D");
         let result = lexer.tokenize();
         assert!(result.is_err());
@@ -1131,46 +1134,53 @@ mod tests {
 
     #[test]
     fn test_dynamic_marking() {
-        let mut lexer = Lexer::new("C.mf D.pp E.ff");
+        // Dynamics come BEFORE the note with backslash prefix (prefix notation)
+        let mut lexer = Lexer::new("\\mf C \\pp D \\ff E");
         let tokens = lexer.tokenize().unwrap();
         let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
         assert_eq!(
             token_types,
             vec![
-                &Token::NoteC,
                 &Token::Dynamic("mf".to_string()),
                 &Token::Whitespace,
-                &Token::NoteD,
+                &Token::NoteC,
+                &Token::Whitespace,
                 &Token::Dynamic("pp".to_string()),
                 &Token::Whitespace,
-                &Token::NoteE,
+                &Token::NoteD,
+                &Token::Whitespace,
                 &Token::Dynamic("ff".to_string()),
+                &Token::Whitespace,
+                &Token::NoteE,
             ]
         );
     }
 
     #[test]
     fn test_dynamic_with_rhythm() {
-        let mut lexer = Lexer::new("Cp.mf G/.ff");
+        // Dynamics before notes with rhythm modifiers
+        let mut lexer = Lexer::new("\\mf Cp \\ff G/");
         let tokens = lexer.tokenize().unwrap();
         let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
         assert_eq!(
             token_types,
             vec![
+                &Token::Dynamic("mf".to_string()),
+                &Token::Whitespace,
                 &Token::NoteC,
                 &Token::SmallP,
-                &Token::Dynamic("mf".to_string()),
+                &Token::Whitespace,
+                &Token::Dynamic("ff".to_string()),
                 &Token::Whitespace,
                 &Token::NoteG,
                 &Token::Slash,
-                &Token::Dynamic("ff".to_string()),
             ]
         );
     }
 
     #[test]
     fn test_invalid_dynamic() {
-        let mut lexer = Lexer::new("C.ffff");
+        let mut lexer = Lexer::new("\\ffff C");
         let result = lexer.tokenize();
         assert!(result.is_err());
         let err = result.unwrap_err();
@@ -1184,13 +1194,14 @@ mod tests {
 
     #[test]
     fn test_invalid_empty_dynamic() {
-        let mut lexer = Lexer::new("C. D");
+        // Single backslash without dynamic letters
+        let mut lexer = Lexer::new("\\ C");
         let result = lexer.tokenize();
         assert!(result.is_err());
         let err = result.unwrap_err();
         match err {
             GenError::ParseError { message, .. } => {
-                assert!(message.contains("Expected dynamic marking"));
+                assert!(message.contains("Single backslash"));
             }
             _ => panic!("Expected ParseError"),
         }

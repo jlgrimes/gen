@@ -1498,6 +1498,11 @@ fn write_note<W: std::io::Write>(
         write_harmony(writer, &chord_ann.symbol, transposition);
     }
 
+    // Write dynamic as direction element BEFORE note (for proper OSMD rendering)
+    if let Some(dyn_tag) = note.dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, dyn_tag);
+    }
+
     writer
         .write_event(Event::Start(BytesStart::new("note")))
         .unwrap();
@@ -1645,7 +1650,8 @@ fn write_note<W: std::io::Write>(
         BeamState::None => {}
     }
 
-    // Notations (tuplet markers, ties, slurs, dynamics, technical for TAB)
+    // Notations (tuplet markers, ties, slurs, technical for TAB)
+    // Note: dynamics are now written as <direction> elements before the note
     let has_tuplet_notation = note
         .tuplet
         .map(|t| t.is_start || t.is_stop)
@@ -1653,9 +1659,8 @@ fn write_note<W: std::io::Write>(
     let has_tie_notation = note.tie_start || note.tie_stop;
     let has_slur_notation = note.slur_start || note.slur_stop;
     let has_tab_technical = clef == Clef::Tab && tab_position.is_some();
-    let has_dynamic = note.dynamic != DynamicMarking::None;
 
-    if has_tuplet_notation || has_tie_notation || has_slur_notation || has_tab_technical || has_dynamic {
+    if has_tuplet_notation || has_tie_notation || has_slur_notation || has_tab_technical {
         writer
             .write_event(Event::Start(BytesStart::new("notations")))
             .unwrap();
@@ -1717,19 +1722,6 @@ fn write_note<W: std::io::Write>(
             }
         }
 
-        // Dynamic markings
-        if let Some(dyn_tag) = note.dynamic.musicxml_tag() {
-            writer
-                .write_event(Event::Start(BytesStart::new("dynamics")))
-                .unwrap();
-            writer
-                .write_event(Event::Empty(BytesStart::new(dyn_tag)))
-                .unwrap();
-            writer
-                .write_event(Event::End(BytesEnd::new("dynamics")))
-                .unwrap();
-        }
-
         writer
             .write_event(Event::End(BytesEnd::new("notations")))
             .unwrap();
@@ -1762,6 +1754,33 @@ fn write_beam<W: std::io::Write>(writer: &mut Writer<W>, beam_type: &str) {
         .unwrap();
     writer
         .write_event(Event::End(BytesEnd::new("beam")))
+        .unwrap();
+}
+
+/// Write a dynamic marking as a direction element (for proper OSMD rendering)
+fn write_dynamic_direction<W: std::io::Write>(writer: &mut Writer<W>, dyn_tag: &str) {
+    let mut direction = BytesStart::new("direction");
+    direction.push_attribute(("placement", "below"));
+    writer.write_event(Event::Start(direction)).unwrap();
+
+    writer
+        .write_event(Event::Start(BytesStart::new("direction-type")))
+        .unwrap();
+    writer
+        .write_event(Event::Start(BytesStart::new("dynamics")))
+        .unwrap();
+    writer
+        .write_event(Event::Empty(BytesStart::new(dyn_tag)))
+        .unwrap();
+    writer
+        .write_event(Event::End(BytesEnd::new("dynamics")))
+        .unwrap();
+    writer
+        .write_event(Event::End(BytesEnd::new("direction-type")))
+        .unwrap();
+
+    writer
+        .write_event(Event::End(BytesEnd::new("direction")))
         .unwrap();
 }
 
@@ -1844,6 +1863,11 @@ fn write_rest_with_dynamic<W: std::io::Write>(
     voice: u8,
     dynamic: DynamicMarking,
 ) {
+    // Write dynamic as direction element BEFORE note (for proper OSMD rendering)
+    if let Some(dyn_tag) = dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, dyn_tag);
+    }
+
     writer
         .write_event(Event::Start(BytesStart::new("note")))
         .unwrap();
@@ -1878,11 +1902,10 @@ fn write_rest_with_dynamic<W: std::io::Write>(
             .unwrap();
     }
 
-    // Notations (tuplet markers and dynamics)
+    // Notations (tuplet markers only - dynamics now in direction element)
     let has_tuplet_notation = tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
-    let has_dynamic = dynamic != DynamicMarking::None;
 
-    if has_tuplet_notation || has_dynamic {
+    if has_tuplet_notation {
         writer
             .write_event(Event::Start(BytesStart::new("notations")))
             .unwrap();
@@ -1898,19 +1921,6 @@ fn write_rest_with_dynamic<W: std::io::Write>(
                 tuplet_elem.push_attribute(("type", "stop"));
                 writer.write_event(Event::Empty(tuplet_elem)).unwrap();
             }
-        }
-
-        // Write dynamic marking
-        if let Some(tag) = dynamic.musicxml_tag() {
-            writer
-                .write_event(Event::Start(BytesStart::new("dynamics")))
-                .unwrap();
-            writer
-                .write_event(Event::Empty(BytesStart::new(tag)))
-                .unwrap();
-            writer
-                .write_event(Event::End(BytesEnd::new("dynamics")))
-                .unwrap();
         }
 
         writer
@@ -1941,6 +1951,11 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
     voice: u8,
     dynamic: DynamicMarking,
 ) {
+    // Write dynamic as direction element BEFORE first note (for proper OSMD rendering)
+    if let Some(dyn_tag) = dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, dyn_tag);
+    }
+
     for (i, note) in notes.iter().enumerate() {
         let is_chord_member = i > 0; // First note is not a chord member
         let is_first_note = i == 0;
@@ -2084,12 +2099,11 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
             }
         }
 
-        // Notations
+        // Notations (dynamics now in direction element before first note)
         let has_slur = (is_first_note && slur_start) || (is_last_note && slur_stop);
         let has_tuplet = tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false) && is_first_note;
-        let has_dynamic = dynamic != DynamicMarking::None && is_first_note;
 
-        if has_slur || has_tuplet || has_dynamic {
+        if has_slur || has_tuplet {
             writer
                 .write_event(Event::Start(BytesStart::new("notations")))
                 .unwrap();
@@ -2122,21 +2136,6 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
                         tuplet_elem.push_attribute(("type", "stop"));
                         writer.write_event(Event::Empty(tuplet_elem)).unwrap();
                     }
-                }
-            }
-
-            // Dynamic marking (only on first note)
-            if is_first_note {
-                if let Some(tag) = dynamic.musicxml_tag() {
-                    writer
-                        .write_event(Event::Start(BytesStart::new("dynamics")))
-                        .unwrap();
-                    writer
-                        .write_event(Event::Empty(BytesStart::new(tag)))
-                        .unwrap();
-                    writer
-                        .write_event(Event::End(BytesEnd::new("dynamics")))
-                        .unwrap();
                 }
             }
 

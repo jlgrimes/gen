@@ -121,7 +121,7 @@ The `written-notation` field controls how notes are interpreted for transposing 
 - Sharp/flat count: `#`, `##`, `###` (sharps) or `bb`, `bbb`, `bbbb` (flats)
 
 ### Note Format
-`[octave][note][accidental][rhythm]`
+`[dynamic][octave][note][accidental][rhythm]`
 
 **Octave modifiers (at BEGINNING):**
 - `^` = octave up, `^^` = two octaves up
@@ -149,6 +149,32 @@ The `written-notation` field controls how notes are interpreted for transposing 
 - `o` = whole note
 - `*` = dotted (always at end, after rhythm)
 
+### Dynamics
+Dynamics use backslash prefix syntax (LilyPond-inspired) and come BEFORE the note:
+
+```
+\mf C D E F     # mezzo-forte applies to C and persists through F
+\p G A B        # piano starts at G
+\ff ^Cp         # fortissimo on high C half note
+```
+
+**Full format with dynamics:** `[dynamic][octave][note][accidental][rhythm]`
+
+**Syntax:** `\` followed by dynamic marking
+- `\ppp` - pianississimo
+- `\pp` - pianissimo
+- `\p` - piano
+- `\mp` - mezzo-piano
+- `\mf` - mezzo-forte
+- `\f` - forte
+- `\ff` - fortissimo
+- `\fff` - fortississimo
+
+**Behavior:**
+- Dynamics persist until the next dynamic marking (just like real music)
+- A dynamic applies to the note immediately following it
+- Can be combined with all other modifiers: `\f ^C#/` = forte, octave up, C#, eighth note
+
 **CRITICAL - Octave System (ALWAYS ABSOLUTE):**
 - **The octave range is ALWAYS C through B, regardless of key signature**
 - **Base octave (no modifier): C D E F G A B** - this is the "middle" octave
@@ -170,6 +196,8 @@ _Ab/        # Ab eighth note, one octave down
 $           # quarter rest
 $/          # eighth rest
 Gp*         # G dotted half note
+\mf C       # C quarter note, mezzo-forte
+\ff ^Cp     # high C half note, fortissimo
 ```
 
 ### Key Changes

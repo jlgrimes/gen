@@ -282,9 +282,22 @@ function chromaticToFifths(semitones: number): number {
 // Parse key signature from Gen source (from YAML metadata)
 function parseKeySignatureFromSource(source: string): string {
   // Look for key-signature in YAML metadata block
-  const keyMatch = source.match(/key-signature:\s*([A-Ga-g][#b]?m?)/);
+  // Supports: letter keys (C, G, Bb, F#m) or sharp/flat count (##, bbb, quoted "##")
+  const keyMatch = source.match(/key-signature:\s*"?(#+|b+|[A-Ga-g][#b]?m?)"?/);
   if (keyMatch) {
-    return keyMatch[1];
+    const value = keyMatch[1];
+    // Convert sharp/flat count to key name
+    if (/^#+$/.test(value)) {
+      const sharpCount = value.length;
+      const sharpKeys = ['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'C#'];
+      return sharpKeys[Math.min(sharpCount, 7)] || 'C';
+    }
+    if (/^b+$/.test(value)) {
+      const flatCount = value.length;
+      const flatKeys = ['C', 'F', 'Bb', 'Eb', 'Ab', 'Db', 'Gb', 'Cb'];
+      return flatKeys[Math.min(flatCount, 7)] || 'C';
+    }
+    return value;
   }
   return 'C'; // Default to C major
 }
