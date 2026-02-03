@@ -53,6 +53,9 @@ pub enum Token {
     SmallO,         // o (whole note)
     Asterisk,       // * (dotted)
 
+    // Dynamic markings
+    Dynamic(String), // .pp, .p, .mp, .mf, .f, .ff
+
     // Note names
     NoteA,
     NoteB,
@@ -303,6 +306,43 @@ impl<'a> Lexer<'a> {
                 '*' => {
                     self.advance();
                     Token::Asterisk
+                }
+                '.' => {
+                    // Dynamic marking: .pp, .p, .mp, .mf, .f, .ff
+                    self.advance();
+                    let start_pos = self.position;
+
+                    // Collect dynamic letters (p, m, f)
+                    while let Some(&ch) = self.peek() {
+                        if ch == 'p' || ch == 'm' || ch == 'f' {
+                            self.advance();
+                        } else {
+                            break;
+                        }
+                    }
+
+                    let dynamic_str = &self.input[start_pos..self.position];
+
+                    // Validate dynamic marking
+                    match dynamic_str {
+                        "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff" => {
+                            Token::Dynamic(dynamic_str.to_string())
+                        }
+                        "" => {
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: "Expected dynamic marking after '.'. Valid options: .ppp, .pp, .p, .mp, .mf, .f, .ff, .fff".to_string(),
+                            });
+                        }
+                        _ => {
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: format!("Invalid dynamic marking '.{}'. Valid options: .ppp, .pp, .p, .mp, .mf, .f, .ff, .fff", dynamic_str),
+                            });
+                        }
+                    }
                 }
                 'A' => {
                     self.advance();
@@ -1084,6 +1124,73 @@ mod tests {
         match err {
             GenError::ParseError { message, .. } => {
                 assert!(message.contains("requires a time signature"));
+            }
+            _ => panic!("Expected ParseError"),
+        }
+    }
+
+    #[test]
+    fn test_dynamic_marking() {
+        let mut lexer = Lexer::new("C.mf D.pp E.ff");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::NoteC,
+                &Token::Dynamic("mf".to_string()),
+                &Token::Whitespace,
+                &Token::NoteD,
+                &Token::Dynamic("pp".to_string()),
+                &Token::Whitespace,
+                &Token::NoteE,
+                &Token::Dynamic("ff".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_dynamic_with_rhythm() {
+        let mut lexer = Lexer::new("Cp.mf G/.ff");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::NoteC,
+                &Token::SmallP,
+                &Token::Dynamic("mf".to_string()),
+                &Token::Whitespace,
+                &Token::NoteG,
+                &Token::Slash,
+                &Token::Dynamic("ff".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn test_invalid_dynamic() {
+        let mut lexer = Lexer::new("C.ffff");
+        let result = lexer.tokenize();
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        match err {
+            GenError::ParseError { message, .. } => {
+                assert!(message.contains("Invalid dynamic marking"));
+            }
+            _ => panic!("Expected ParseError"),
+        }
+    }
+
+    #[test]
+    fn test_invalid_empty_dynamic() {
+        let mut lexer = Lexer::new("C. D");
+        let result = lexer.tokenize();
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        match err {
+            GenError::ParseError { message, .. } => {
+                assert!(message.contains("Expected dynamic marking"));
             }
             _ => panic!("Expected ParseError"),
         }

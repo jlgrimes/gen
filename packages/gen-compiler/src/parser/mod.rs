@@ -1153,7 +1153,7 @@ impl Parser {
 
                         Element::Note(note)
                     }
-                    Element::Rest { duration, dotted, .. } => {
+                    Element::Rest { duration, dotted, dynamic, .. } => {
                         // If rest doesn't have explicit duration, use tuplet's default
                         let final_duration = if duration == Duration::Quarter {
                             tuplet_context.default_duration
@@ -1165,9 +1165,10 @@ impl Parser {
                             dotted,
                             tuplet: Some(tuplet_info),
                             chord: None,
+                            dynamic,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, chord_annotation, slur_start, slur_stop, .. } => {
+                    Element::Chord { mut notes, duration, dotted, chord_annotation, slur_start, slur_stop, dynamic, .. } => {
                         // If chord doesn't have explicit duration, use tuplet's default
                         let final_duration = if duration == Duration::Quarter {
                             tuplet_context.default_duration
@@ -1188,6 +1189,7 @@ impl Parser {
                             chord_annotation,
                             slur_start,
                             slur_stop,
+                            dynamic,
                         }
                     }
                 };
@@ -1216,7 +1218,7 @@ impl Parser {
 
                         Element::Note(note)
                     }
-                    Element::Rest { duration, dotted, tuplet, .. } => {
+                    Element::Rest { duration, dotted, tuplet, dynamic, .. } => {
                         // If rest doesn't have explicit duration, use group's rhythm
                         let final_duration = if duration == Duration::Quarter && group_duration != Duration::Quarter {
                             group_duration
@@ -1233,9 +1235,10 @@ impl Parser {
                             dotted: final_dotted,
                             tuplet,
                             chord: None,
+                            dynamic,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation, slur_start, slur_stop } => {
+                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation, slur_start, slur_stop, dynamic } => {
                         // If chord doesn't have explicit duration, use group's rhythm
                         let final_duration = if duration == Duration::Quarter && group_duration != Duration::Quarter {
                             group_duration
@@ -1261,6 +1264,7 @@ impl Parser {
                             chord_annotation,
                             slur_start,
                             slur_stop,
+                            dynamic,
                         }
                     }
                 };
@@ -1330,6 +1334,7 @@ impl Parser {
                         slur_start: false,
                         slur_stop: false,
                         chord: None,
+                        dynamic: DynamicMarking::None,
                     };
 
                     // Apply group octave offset
@@ -1372,6 +1377,8 @@ impl Parser {
 
         // Parse rhythm modifiers AFTER the parenthesis
         let (duration, dotted) = self.parse_rhythm()?;
+        // Parse dynamic marking
+        let dynamic = self.parse_dynamic();
 
         Ok(Element::Chord {
             notes,
@@ -1381,6 +1388,7 @@ impl Parser {
             chord_annotation: None,
             slur_start: false,
             slur_stop: false,
+            dynamic,
         })
     }
 
@@ -1408,7 +1416,7 @@ impl Parser {
                 self.advance();
                 // Parse rhythm suffix
                 let (duration, dotted) = self.parse_rhythm()?;
-                Ok(Element::Rest { duration, dotted, tuplet: tuplet_info, chord: None })
+                Ok(Element::Rest { duration, dotted, tuplet: tuplet_info, chord: None, dynamic: DynamicMarking::None })
             }
             Token::NoteA | Token::NoteB | Token::NoteC | Token::NoteD | Token::NoteE
             | Token::NoteF | Token::NoteG => {
@@ -1417,6 +1425,8 @@ impl Parser {
                 let accidental = self.parse_accidental();
                 // Parse rhythm suffix
                 let (duration, dotted) = self.parse_rhythm()?;
+                // Parse dynamic marking
+                let dynamic = self.parse_dynamic();
 
                 Ok(Element::Note(Note {
                     name,
@@ -1430,6 +1440,7 @@ impl Parser {
                     slur_start: false,
                     slur_stop: false,
                     chord: None,
+                    dynamic,
                 }))
             }
             _ => Err(GenError::ParseError {
@@ -1484,6 +1495,18 @@ impl Parser {
         };
 
         Ok((duration, dotted))
+    }
+
+    /// Parse dynamic marking after rhythm (e.g., .mf, .pp, .ff)
+    fn parse_dynamic(&mut self) -> DynamicMarking {
+        if let Some(t) = self.current() {
+            if let Token::Dynamic(dyn_str) = &t.token {
+                let dynamic = DynamicMarking::from_str(dyn_str).unwrap_or(DynamicMarking::None);
+                self.advance();
+                return dynamic;
+            }
+        }
+        DynamicMarking::None
     }
 
     fn parse_note_name(&mut self) -> Result<NoteName, GenError> {

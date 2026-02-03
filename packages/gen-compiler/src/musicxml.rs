@@ -1240,12 +1240,13 @@ fn write_element<W: std::io::Write>(
             dotted,
             tuplet,
             chord,
+            dynamic,
         } => {
             // Write harmony before rest if chord symbol exists
             if let Some(ref chord_ann) = chord {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
-            write_rest(writer, *duration, *dotted, *tuplet, voice);
+            write_rest_with_dynamic(writer, *duration, *dotted, *tuplet, voice, *dynamic);
             prev_tab_position // Rests don't change tab position
         }
         Element::Chord {
@@ -1256,12 +1257,13 @@ fn write_element<W: std::io::Write>(
             chord_annotation,
             slur_start,
             slur_stop,
+            dynamic,
         } => {
             // Write harmony before chord if chord symbol exists
             if let Some(ref chord_ann) = chord_annotation {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
-            write_chord_group(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice);
+            write_chord_group_with_dynamic(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic);
             prev_tab_position // Chords don't track tab position for now
         }
     }
@@ -1748,7 +1750,7 @@ fn write_note<W: std::io::Write>(
         BeamState::None => {}
     }
 
-    // Notations (tuplet markers, ties, slurs, technical for TAB)
+    // Notations (tuplet markers, ties, slurs, dynamics, technical for TAB)
     let has_tuplet_notation = note
         .tuplet
         .map(|t| t.is_start || t.is_stop)
@@ -1756,8 +1758,9 @@ fn write_note<W: std::io::Write>(
     let has_tie_notation = note.tie_start || note.tie_stop;
     let has_slur_notation = note.slur_start || note.slur_stop;
     let has_tab_technical = clef == Clef::Tab && tab_position.is_some();
+    let has_dynamic = note.dynamic != DynamicMarking::None;
 
-    if has_tuplet_notation || has_tie_notation || has_slur_notation || has_tab_technical {
+    if has_tuplet_notation || has_tie_notation || has_slur_notation || has_tab_technical || has_dynamic {
         writer
             .write_event(Event::Start(BytesStart::new("notations")))
             .unwrap();
@@ -1817,6 +1820,19 @@ fn write_note<W: std::io::Write>(
                 tuplet.push_attribute(("type", "stop"));
                 writer.write_event(Event::Empty(tuplet)).unwrap();
             }
+        }
+
+        // Dynamic markings
+        if let Some(dyn_tag) = note.dynamic.musicxml_tag() {
+            writer
+                .write_event(Event::Start(BytesStart::new("dynamics")))
+                .unwrap();
+            writer
+                .write_event(Event::Empty(BytesStart::new(dyn_tag)))
+                .unwrap();
+            writer
+                .write_event(Event::End(BytesEnd::new("dynamics")))
+                .unwrap();
         }
 
         writer
@@ -1922,6 +1938,322 @@ fn write_rest<W: std::io::Write>(
     writer
         .write_event(Event::End(BytesEnd::new("note")))
         .unwrap();
+}
+
+/// Write a rest with dynamic marking to MusicXML
+fn write_rest_with_dynamic<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    duration: Duration,
+    dotted: bool,
+    tuplet: Option<TupletInfo>,
+    voice: u8,
+    dynamic: DynamicMarking,
+) {
+    writer
+        .write_event(Event::Start(BytesStart::new("note")))
+        .unwrap();
+
+    writer
+        .write_event(Event::Empty(BytesStart::new("rest")))
+        .unwrap();
+
+    let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
+    write_text_element(writer, "duration", &divisions.to_string());
+
+    // Voice number (1-based)
+    write_text_element(writer, "voice", &voice.to_string());
+
+    write_text_element(writer, "type", duration.musicxml_type());
+
+    if dotted {
+        writer
+            .write_event(Event::Empty(BytesStart::new("dot")))
+            .unwrap();
+    }
+
+    // Time modification for tuplets
+    if let Some(tuplet_info) = tuplet {
+        writer
+            .write_event(Event::Start(BytesStart::new("time-modification")))
+            .unwrap();
+        write_text_element(writer, "actual-notes", &tuplet_info.actual_notes.to_string());
+        write_text_element(writer, "normal-notes", &tuplet_info.normal_notes.to_string());
+        writer
+            .write_event(Event::End(BytesEnd::new("time-modification")))
+            .unwrap();
+    }
+
+    // Notations (tuplet markers and dynamics)
+    let has_tuplet_notation = tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
+    let has_dynamic = dynamic != DynamicMarking::None;
+
+    if has_tuplet_notation || has_dynamic {
+        writer
+            .write_event(Event::Start(BytesStart::new("notations")))
+            .unwrap();
+        if let Some(tuplet_info) = tuplet {
+            if tuplet_info.is_start {
+                let mut tuplet_elem = BytesStart::new("tuplet");
+                tuplet_elem.push_attribute(("type", "start"));
+                tuplet_elem.push_attribute(("bracket", "yes"));
+                writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+            }
+            if tuplet_info.is_stop {
+                let mut tuplet_elem = BytesStart::new("tuplet");
+                tuplet_elem.push_attribute(("type", "stop"));
+                writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+            }
+        }
+
+        // Write dynamic marking
+        if let Some(tag) = dynamic.musicxml_tag() {
+            writer
+                .write_event(Event::Start(BytesStart::new("dynamics")))
+                .unwrap();
+            writer
+                .write_event(Event::Empty(BytesStart::new(tag)))
+                .unwrap();
+            writer
+                .write_event(Event::End(BytesEnd::new("dynamics")))
+                .unwrap();
+        }
+
+        writer
+            .write_event(Event::End(BytesEnd::new("notations")))
+            .unwrap();
+    }
+
+    writer
+        .write_event(Event::End(BytesEnd::new("note")))
+        .unwrap();
+}
+
+/// Write a chord group with dynamic marking to MusicXML
+fn write_chord_group_with_dynamic<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    notes: &[Note],
+    duration: Duration,
+    dotted: bool,
+    tuplet: Option<TupletInfo>,
+    slur_start: bool,
+    slur_stop: bool,
+    beam_state: BeamState,
+    octave_shift: i8,
+    key_signature: &KeySignature,
+    transposition: Option<&Transposition>,
+    clef: Clef,
+    accidental_state: &mut MeasureAccidentalState,
+    voice: u8,
+    dynamic: DynamicMarking,
+) {
+    for (i, note) in notes.iter().enumerate() {
+        let is_chord_member = i > 0; // First note is not a chord member
+        let is_first_note = i == 0;
+        let is_last_note = i == notes.len() - 1;
+
+        writer
+            .write_event(Event::Start(BytesStart::new("note")))
+            .unwrap();
+
+        // Add <chord/> for all notes except the first
+        if is_chord_member {
+            writer
+                .write_event(Event::Empty(BytesStart::new("chord")))
+                .unwrap();
+        }
+
+        // Determine the effective accidental using sticky accidental logic
+        let pitch_key = (note.name, note.octave);
+        let (effective_accidental, should_display_accidental) = match note.accidental {
+            Accidental::Sharp | Accidental::Flat => {
+                accidental_state.insert(pitch_key, note.accidental);
+                (note.accidental, true)
+            }
+            Accidental::ForceNatural => {
+                accidental_state.insert(pitch_key, Accidental::Natural);
+                (Accidental::Natural, true)
+            }
+            Accidental::Natural => {
+                if let Some(&sticky) = accidental_state.get(&pitch_key) {
+                    (sticky, false)
+                } else {
+                    (key_signature.accidental_for_note(note.name), false)
+                }
+            }
+        };
+
+        // Apply transposition if specified
+        let (final_note_name, final_alter, transpose_octave_adj) = if let Some(trans) = transposition {
+            transpose_pitch(note.name, effective_accidental, trans.diatonic, trans.chromatic)
+        } else {
+            let alter_value = match effective_accidental {
+                Accidental::Sharp => 1,
+                Accidental::Flat => -1,
+                Accidental::Natural | Accidental::ForceNatural => 0,
+            };
+            (note.name, alter_value, 0)
+        };
+
+        // Pitch
+        if clef == Clef::Tab {
+            writer
+                .write_event(Event::Start(BytesStart::new("unpitched")))
+                .unwrap();
+            write_text_element(writer, "display-step", note_name_to_str(final_note_name));
+            let base_octave: i8 = match note.octave {
+                Octave::DoubleLow => 2,
+                Octave::Low => 3,
+                Octave::Middle => 4,
+                Octave::High => 5,
+                Octave::DoubleHigh => 6,
+            };
+            let display_octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
+            write_text_element(writer, "display-octave", &display_octave.to_string());
+            writer
+                .write_event(Event::End(BytesEnd::new("unpitched")))
+                .unwrap();
+        } else {
+            writer
+                .write_event(Event::Start(BytesStart::new("pitch")))
+                .unwrap();
+            write_text_element(writer, "step", note_name_to_str(final_note_name));
+            if final_alter != 0 {
+                write_text_element(writer, "alter", &final_alter.to_string());
+            }
+            let base_octave: i8 = match note.octave {
+                Octave::DoubleLow => 2,
+                Octave::Low => 3,
+                Octave::Middle => 4,
+                Octave::High => 5,
+                Octave::DoubleHigh => 6,
+            };
+            let xml_octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
+            write_text_element(writer, "octave", &xml_octave.to_string());
+            writer
+                .write_event(Event::End(BytesEnd::new("pitch")))
+                .unwrap();
+        }
+
+        // Duration
+        let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
+        write_text_element(writer, "duration", &divisions.to_string());
+
+        // Voice
+        write_text_element(writer, "voice", &voice.to_string());
+
+        // Type
+        write_text_element(writer, "type", duration.musicxml_type());
+
+        // Dot
+        if dotted {
+            writer
+                .write_event(Event::Empty(BytesStart::new("dot")))
+                .unwrap();
+        }
+
+        // Accidental
+        if should_display_accidental {
+            let acc_str = match note.accidental {
+                Accidental::Sharp => "sharp",
+                Accidental::Flat => "flat",
+                Accidental::Natural | Accidental::ForceNatural => "natural",
+            };
+            write_text_element(writer, "accidental", acc_str);
+        }
+
+        // Time modification for tuplets
+        if let Some(tuplet_info) = tuplet {
+            writer
+                .write_event(Event::Start(BytesStart::new("time-modification")))
+                .unwrap();
+            write_text_element(writer, "actual-notes", &tuplet_info.actual_notes.to_string());
+            write_text_element(writer, "normal-notes", &tuplet_info.normal_notes.to_string());
+            writer
+                .write_event(Event::End(BytesEnd::new("time-modification")))
+                .unwrap();
+        }
+
+        // Beam (only for eighth notes or shorter, only on first note of chord)
+        if is_first_note && (duration == Duration::Eighth || duration == Duration::Sixteenth || duration == Duration::ThirtySecond) {
+            match beam_state {
+                BeamState::Begin => {
+                    write_beam(writer, "begin");
+                }
+                BeamState::Continue => {
+                    write_beam(writer, "continue");
+                }
+                BeamState::End => {
+                    write_beam(writer, "end");
+                }
+                BeamState::None => {}
+            }
+        }
+
+        // Notations
+        let has_slur = (is_first_note && slur_start) || (is_last_note && slur_stop);
+        let has_tuplet = tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false) && is_first_note;
+        let has_dynamic = dynamic != DynamicMarking::None && is_first_note;
+
+        if has_slur || has_tuplet || has_dynamic {
+            writer
+                .write_event(Event::Start(BytesStart::new("notations")))
+                .unwrap();
+
+            // Slurs
+            if is_first_note && slur_start {
+                let mut slur_elem = BytesStart::new("slur");
+                slur_elem.push_attribute(("type", "start"));
+                slur_elem.push_attribute(("number", "1"));
+                writer.write_event(Event::Empty(slur_elem)).unwrap();
+            }
+            if is_last_note && slur_stop {
+                let mut slur_elem = BytesStart::new("slur");
+                slur_elem.push_attribute(("type", "stop"));
+                slur_elem.push_attribute(("number", "1"));
+                writer.write_event(Event::Empty(slur_elem)).unwrap();
+            }
+
+            // Tuplet markers
+            if is_first_note {
+                if let Some(tuplet_info) = tuplet {
+                    if tuplet_info.is_start {
+                        let mut tuplet_elem = BytesStart::new("tuplet");
+                        tuplet_elem.push_attribute(("type", "start"));
+                        tuplet_elem.push_attribute(("bracket", "yes"));
+                        writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+                    }
+                    if tuplet_info.is_stop {
+                        let mut tuplet_elem = BytesStart::new("tuplet");
+                        tuplet_elem.push_attribute(("type", "stop"));
+                        writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+                    }
+                }
+            }
+
+            // Dynamic marking (only on first note)
+            if is_first_note {
+                if let Some(tag) = dynamic.musicxml_tag() {
+                    writer
+                        .write_event(Event::Start(BytesStart::new("dynamics")))
+                        .unwrap();
+                    writer
+                        .write_event(Event::Empty(BytesStart::new(tag)))
+                        .unwrap();
+                    writer
+                        .write_event(Event::End(BytesEnd::new("dynamics")))
+                        .unwrap();
+                }
+            }
+
+            writer
+                .write_event(Event::End(BytesEnd::new("notations")))
+                .unwrap();
+        }
+
+        writer
+            .write_event(Event::End(BytesEnd::new("note")))
+            .unwrap();
+    }
 }
 
 /// Parse a chord quality string and return the MusicXML kind and any alterations.

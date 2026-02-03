@@ -244,6 +244,74 @@ function updateSourceWithModPoint(
 // Index for "Custom" option (after all presets)
 const CUSTOM_PRESET_INDEX = INSTRUMENT_PRESETS.length;
 
+// Key signature utilities for transpose labels
+// Maps key names to their position on the circle of fifths
+const KEY_TO_FIFTHS: Record<string, number> = {
+  'C': 0, 'G': 1, 'D': 2, 'A': 3, 'E': 4, 'B': 5, 'F#': 6, 'Gb': -6,
+  'Db': -5, 'Ab': -4, 'Eb': -3, 'Bb': -2, 'F': -1,
+  'Am': 0, 'Em': 1, 'Bm': 2, 'F#m': 3, 'C#m': 4, 'G#m': 5,
+  'Dm': -1, 'Gm': -2, 'Cm': -3, 'Fm': -4, 'Bbm': -5, 'Ebm': -6,
+};
+
+// Maps fifths position to key name (major keys, preferring simpler spellings)
+const FIFTHS_TO_KEY: Record<string, string> = {
+  '-7': 'Cb', '-6': 'Gb', '-5': 'Db', '-4': 'Ab', '-3': 'Eb', '-2': 'Bb', '-1': 'F',
+  '0': 'C', '1': 'G', '2': 'D', '3': 'A', '4': 'E', '5': 'B', '6': 'F#', '7': 'C#',
+};
+
+// Convert chromatic semitones to fifths position change
+function chromaticToFifths(semitones: number): number {
+  const normalized = ((semitones % 12) + 12) % 12;
+  const mapping: Record<number, number> = {
+    0: 0,    // C -> 0 fifths
+    1: -5,   // C#/Db -> Db (-5 fifths)
+    2: 2,    // D -> 2 fifths
+    3: -3,   // Eb -> -3 fifths
+    4: 4,    // E -> 4 fifths
+    5: -1,   // F -> -1 fifth
+    6: 6,    // F#/Gb -> F# (6 fifths)
+    7: 1,    // G -> 1 fifth
+    8: -4,   // Ab -> -4 fifths
+    9: 3,    // A -> 3 fifths
+    10: -2,  // Bb -> -2 fifths
+    11: 5,   // B -> 5 fifths
+  };
+  return mapping[normalized] ?? 0;
+}
+
+// Parse key signature from Gen source (from YAML metadata)
+function parseKeySignatureFromSource(source: string): string {
+  // Look for key-signature in YAML metadata block
+  const keyMatch = source.match(/key-signature:\s*([A-Ga-g][#b]?m?)/);
+  if (keyMatch) {
+    return keyMatch[1];
+  }
+  return 'C'; // Default to C major
+}
+
+// Get the transposed key name and accidentals display
+function getTransposedKeyInfo(baseKey: string, semitones: number): { key: string; display: string } {
+  const baseFifths = KEY_TO_FIFTHS[baseKey] ?? 0;
+  const transposeFifths = chromaticToFifths(semitones);
+  let newFifths = baseFifths + transposeFifths;
+
+  // Wrap around circle of fifths (-7 to +7)
+  if (newFifths > 7) newFifths -= 12;
+  if (newFifths < -7) newFifths += 12;
+
+  const newKey = FIFTHS_TO_KEY[newFifths.toString()] ?? 'C';
+
+  // Create display string with sharps/flats
+  let accidentals = '';
+  if (newFifths > 0) {
+    accidentals = '#'.repeat(newFifths);
+  } else if (newFifths < 0) {
+    accidentals = 'b'.repeat(-newFifths);
+  }
+
+  return { key: newKey, display: accidentals || '(no accidentals)' };
+}
+
 // Letter size in millimeters
 const LETTER_WIDTH_MM = 215.9; // 8.5 inches
 const LETTER_HEIGHT_MM = 279.4; // 11 inches
@@ -347,6 +415,24 @@ export function GenApp({
     const points = modPoints[currentInstrumentGroup];
     return new Map(points.map(p => [p.line, p.octaveShift]));
   }, [modPoints, currentInstrumentGroup]);
+
+  // Parse current key signature from source for transpose labels
+  const currentKeySignature = useMemo(
+    () => parseKeySignatureFromSource(genSource),
+    [genSource],
+  );
+
+  // Generate transpose options with resulting key names
+  const transposeOptionsWithKeys = useMemo(() => {
+    return ADDITIONAL_TRANSPOSE_OPTIONS.map(option => {
+      const { key, display } = getTransposedKeyInfo(currentKeySignature, option.value);
+      const sign = option.value > 0 ? '+' : '';
+      return {
+        value: option.value,
+        label: `${sign}${option.value} (${key} ${display})`,
+      };
+    });
+  }, [currentKeySignature]);
 
   // Handle mod point toggle from editor gutter
   const handleModPointToggle = useCallback(
@@ -913,7 +999,7 @@ export function GenApp({
           onChange={e => setAdditionalTranspose(Number(e.target.value))}
           className='px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
         >
-          {ADDITIONAL_TRANSPOSE_OPTIONS.map(option => (
+          {transposeOptionsWithKeys.map(option => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>

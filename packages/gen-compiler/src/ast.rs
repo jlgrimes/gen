@@ -344,6 +344,54 @@ pub enum Accidental {
     ForceNatural, // % - explicitly show natural sign
 }
 
+/// Dynamic marking for note volume/intensity
+/// Notation: `.ppp`, `.pp`, `.p`, `.mp`, `.mf`, `.f`, `.ff`, `.fff` after rhythm modifier
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum DynamicMarking {
+    #[default]
+    None,            // No dynamic marking
+    Pianississimo,   // ppp - very very soft
+    Pianissimo,      // pp - very soft
+    Piano,           // p - soft
+    MezzoPiano,      // mp - moderately soft
+    MezzoForte,      // mf - moderately loud
+    Forte,           // f - loud
+    Fortissimo,      // ff - very loud
+    Fortississimo,   // fff - very very loud
+}
+
+impl DynamicMarking {
+    /// MusicXML tag name for the dynamic
+    pub fn musicxml_tag(&self) -> Option<&'static str> {
+        match self {
+            DynamicMarking::None => None,
+            DynamicMarking::Pianississimo => Some("ppp"),
+            DynamicMarking::Pianissimo => Some("pp"),
+            DynamicMarking::Piano => Some("p"),
+            DynamicMarking::MezzoPiano => Some("mp"),
+            DynamicMarking::MezzoForte => Some("mf"),
+            DynamicMarking::Forte => Some("f"),
+            DynamicMarking::Fortissimo => Some("ff"),
+            DynamicMarking::Fortississimo => Some("fff"),
+        }
+    }
+
+    /// Parse dynamic marking from string (without the leading dot)
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s {
+            "ppp" => Some(DynamicMarking::Pianississimo),
+            "pp" => Some(DynamicMarking::Pianissimo),
+            "p" => Some(DynamicMarking::Piano),
+            "mp" => Some(DynamicMarking::MezzoPiano),
+            "mf" => Some(DynamicMarking::MezzoForte),
+            "f" => Some(DynamicMarking::Forte),
+            "ff" => Some(DynamicMarking::Fortissimo),
+            "fff" => Some(DynamicMarking::Fortississimo),
+            _ => None,
+        }
+    }
+}
+
 /// Octave relative to middle octave
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Octave {
@@ -491,6 +539,7 @@ pub struct Note {
     pub slur_start: bool,  // This note starts a slur
     pub slur_stop: bool,   // This note ends a slur
     pub chord: Option<ChordAnnotation>,  // Optional chord symbol with independent duration
+    pub dynamic: DynamicMarking,  // Dynamic marking (pp, p, mp, mf, f, ff)
 }
 
 impl Note {
@@ -652,6 +701,7 @@ impl Note {
             slur_start: self.slur_start,
             slur_stop: self.slur_stop,
             chord: self.chord.clone(),
+            dynamic: self.dynamic,
         }
     }
 }
@@ -660,7 +710,7 @@ impl Note {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Element {
     Note(Note),
-    Rest { duration: Duration, dotted: bool, tuplet: Option<TupletInfo>, chord: Option<ChordAnnotation> },
+    Rest { duration: Duration, dotted: bool, tuplet: Option<TupletInfo>, chord: Option<ChordAnnotation>, dynamic: DynamicMarking },
     /// Simultaneous notes (chord voicing) - all notes play at the same time
     Chord {
         notes: Vec<Note>,
@@ -670,6 +720,7 @@ pub enum Element {
         chord_annotation: Option<ChordAnnotation>,
         slur_start: bool,
         slur_stop: bool,
+        dynamic: DynamicMarking,
     },
 }
 
