@@ -167,6 +167,7 @@ pub struct Parser {
     chord_annotations: ChordAnnotations,
     measure_octave_modifiers: HashMap<usize, i8>,
     current_measure_index: usize,
+    in_slur: bool,  // Track whether we're inside a slur [~ ... ~]
 }
 
 impl Parser {
@@ -177,6 +178,7 @@ impl Parser {
             chord_annotations: ChordAnnotations::default(),
             measure_octave_modifiers: HashMap::new(),
             current_measure_index: 0,
+            in_slur: false,
         }
     }
 
@@ -662,6 +664,8 @@ impl Parser {
         let mut repeat_end = false;
         // Endings don't persist across measures - each measure starts fresh
         let mut ending: Option<Ending> = None;
+        // Track if the next element needs slur_start (set to true when we see [~)
+        let mut next_element_needs_slur_start = false;
 
         // Check for first/second ending at beginning of measure
         if let Some(t) = self.current() {
@@ -792,15 +796,46 @@ impl Parser {
                         }
                     }
 
+                    // Apply slur_start if we just saw [~
+                    if next_element_needs_slur_start {
+                        if let Element::Chord { slur_start, .. } = &mut chord_element {
+                            *slur_start = true;
+                        }
+                        next_element_needs_slur_start = false;
+                    }
+
                     // Count the chord as one element for note indexing
                     note_index_in_measure += 1;
                     elements.push(chord_element);
                     continue;
                 }
 
+                if current_t.token == Token::SlurStart {
+                    // [~ marks the start of a slur - the next note gets slur_start
+                    self.advance(); // consume [~
+                    self.in_slur = true;
+                    next_element_needs_slur_start = true;
+                    continue;
+                }
+
+                if current_t.token == Token::SlurEnd {
+                    // ~] marks the end of a slur - the previous note gets slur_stop
+                    self.advance(); // consume ~]
+                    self.in_slur = false;
+                    // Apply slur_stop to the last element we added
+                    if let Some(last_element) = elements.last_mut() {
+                        match last_element {
+                            Element::Note(note) => note.slur_stop = true,
+                            Element::Chord { slur_stop, .. } => *slur_stop = true,
+                            _ => {}
+                        }
+                    }
+                    continue;
+                }
+
                 if current_t.token == Token::LeftBracket {
                     // This is a bracket group - parse it, then get tuplet/rhythm AFTER
-                    let (mut grouped_elements, has_pending_tie, is_slur) = self.parse_bracket_group(group_octave_offset)?;
+                    let (mut grouped_elements, has_pending_tie, _) = self.parse_bracket_group(group_octave_offset)?;
 
                     // Apply chord annotations and measure octave modifier to notes/rests in the bracket group
                     for element in &mut grouped_elements {
@@ -861,20 +896,6 @@ impl Parser {
                         next_note_has_tie_stop = false;
                     }
 
-                    // Apply slur markers if this is a slur group [...]~
-                    if is_slur {
-                        match grouped_elements.first_mut() {
-                            Some(Element::Note(note)) => note.slur_start = true,
-                            Some(Element::Chord { slur_start, .. }) => *slur_start = true,
-                            _ => {}
-                        }
-                        match grouped_elements.last_mut() {
-                            Some(Element::Note(note)) => note.slur_stop = true,
-                            Some(Element::Chord { slur_stop, .. }) => *slur_stop = true,
-                            _ => {}
-                        }
-                    }
-
                     // Check if there's a hyphen after the group (tie from last note)
                     if let Some(t) = self.current() {
                         if t.token == Token::Hyphen {
@@ -889,6 +910,18 @@ impl Parser {
                     // If the bracket group ended with a tie, propagate it
                     if has_pending_tie {
                         next_note_has_tie_stop = true;
+                    }
+
+                    // Apply slur_start to first element if we just saw [~
+                    if next_element_needs_slur_start {
+                        if let Some(first_element) = grouped_elements.first_mut() {
+                            match first_element {
+                                Element::Note(note) => note.slur_start = true,
+                                Element::Chord { slur_start, .. } => *slur_start = true,
+                                _ => {}
+                            }
+                        }
+                        next_element_needs_slur_start = false;
                     }
 
                     elements.extend(grouped_elements);
@@ -965,6 +998,16 @@ impl Parser {
                     }
                 }
 
+                // Apply slur_start if we just saw [~
+                if next_element_needs_slur_start {
+                    match &mut element {
+                        Element::Note(note) => note.slur_start = true,
+                        Element::Chord { slur_start, .. } => *slur_start = true,
+                        _ => {}
+                    }
+                    next_element_needs_slur_start = false;
+                }
+
                 // Increment note index for both notes and rests
                 if matches!(element, Element::Note(_) | Element::Rest { .. }) {
                     note_index_in_measure += 1;
@@ -982,9 +1025,8 @@ impl Parser {
     }
 
     /// Parse a bracket group with new syntax: ^[C D E]3/ (octave before, tuplet+rhythm after)
-    /// Slur syntax: [C D E]~ marks the group as a slur
     /// group_octave_offset: octave modifier parsed before the bracket
-    /// Returns: (elements, has_pending_tie_stop, is_slur)
+    /// Returns: (elements, has_pending_tie_stop, _unused)
     fn parse_bracket_group(&mut self, group_octave_offset: i8) -> Result<(Vec<Element>, bool, bool), GenError> {
         let (line, column) = self
             .current()
@@ -1082,18 +1124,6 @@ impl Parser {
         // Parse rhythm modifiers AFTER the bracket (and after tuplet number if present)
         let (group_duration, group_dotted) = self.parse_rhythm()?;
 
-        // Check for slur modifier (~) after rhythm
-        let is_slur = if let Some(t) = self.current() {
-            if t.token == Token::Tilde {
-                self.advance();
-                true
-            } else {
-                false
-            }
-        } else {
-            false
-        };
-
         // If this is a tuplet (has a number), apply tuplet info to all elements
         if let Some(actual_notes) = tuplet_number {
             let tuplet_context = TupletContext {
@@ -1164,7 +1194,7 @@ impl Parser {
                 elements.push(element_with_tuplet);
             }
 
-            Ok((elements, pending_tie_stop, is_slur))
+            Ok((elements, pending_tie_stop, false))
         } else {
             // This is a rhythm grouping (no tuplet number)
             // Apply the group's rhythm to all elements that don't have an explicit rhythm
@@ -1237,7 +1267,7 @@ impl Parser {
                 elements.push(element_with_rhythm);
             }
 
-            Ok((elements, pending_tie_stop, is_slur))
+            Ok((elements, pending_tie_stop, false))
         }
     }
 
@@ -2698,8 +2728,8 @@ time-signature: 6/8
 
     #[test]
     fn test_simple_slur() {
-        // [C D E]~ - three slurred notes (new syntax)
-        let score = parse("[C D E]~").unwrap();
+        // [~ C D E ~] - three slurred notes
+        let score = parse("[~ C D E~]").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3);
@@ -2731,9 +2761,8 @@ time-signature: 6/8
 
     #[test]
     fn test_slur_with_accidentals_and_octaves() {
-        // [_Bb D F]~ - slur with flat and octave modifier
-        // New syntax: octave before note, accidental after note
-        let score = parse("[_Bb D F]~").unwrap();
+        // [~ _Bb D F ~] - slur with flat and octave modifier
+        let score = parse("[~ _Bb D F~]").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3);
@@ -2753,8 +2782,8 @@ time-signature: 6/8
 
     #[test]
     fn test_slur_followed_by_regular_note() {
-        // [C D E]~ F - slur followed by regular note
-        let score = parse("[C D E]~ F").unwrap();
+        // [~ C D E ~] F - slur followed by regular note
+        let score = parse("[~ C D E~] F").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 4);
@@ -2776,8 +2805,8 @@ time-signature: 6/8
 
     #[test]
     fn test_slur_two_notes() {
-        // [C D]~ - two note slur
-        let score = parse("[C D]~").unwrap();
+        // [~ C D ~] - two note slur
+        let score = parse("[~ C D~]").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 2);
@@ -2795,8 +2824,8 @@ time-signature: 6/8
 
     #[test]
     fn test_slur_with_rhythm_modifiers() {
-        // [C D E]/~ - eighth note slur (rhythm before ~)
-        let score = parse("[C D E]/~").unwrap();
+        // [~ [C D E]/ ~] - eighth note slur with inner bracket group
+        let score = parse("[~ [C D E]/~]").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3);
@@ -2817,8 +2846,8 @@ time-signature: 6/8
 
     #[test]
     fn test_slur_single_measure() {
-        // Slur within a single measure (slurs no longer span measures in new syntax)
-        let score = parse("[C D E F]~").unwrap();
+        // Slur within a single measure
+        let score = parse("[~ C D E F~]").unwrap();
 
         assert_eq!(score.measures.len(), 1);
         assert_eq!(score.measures[0].elements.len(), 4);
@@ -2833,6 +2862,49 @@ time-signature: 6/8
         if let Element::Note(n) = &score.measures[0].elements[3] {
             assert!(!n.slur_start);
             assert!(n.slur_stop, "Last note should have slur_stop");
+        }
+    }
+
+    #[test]
+    fn test_slur_across_measures() {
+        // Slur spanning two measures: [~ C D
+        //                              E F ~]
+        let score = parse("[~ C D\nE F~]").unwrap();
+
+        assert_eq!(score.measures.len(), 2);
+        assert_eq!(score.measures[0].elements.len(), 2);
+        assert_eq!(score.measures[1].elements.len(), 2);
+
+        // First note of first measure should have slur_start
+        if let Element::Note(n) = &score.measures[0].elements[0] {
+            assert!(n.slur_start, "First note should have slur_start");
+            assert!(!n.slur_stop);
+        } else {
+            panic!("Expected note");
+        }
+
+        // Second note of first measure should have neither
+        if let Element::Note(n) = &score.measures[0].elements[1] {
+            assert!(!n.slur_start);
+            assert!(!n.slur_stop);
+        } else {
+            panic!("Expected note");
+        }
+
+        // First note of second measure should have neither
+        if let Element::Note(n) = &score.measures[1].elements[0] {
+            assert!(!n.slur_start);
+            assert!(!n.slur_stop);
+        } else {
+            panic!("Expected note");
+        }
+
+        // Last note of second measure should have slur_stop
+        if let Element::Note(n) = &score.measures[1].elements[1] {
+            assert!(!n.slur_start);
+            assert!(n.slur_stop, "Last note should have slur_stop");
+        } else {
+            panic!("Expected note");
         }
     }
 
@@ -3000,8 +3072,8 @@ time-signature: 6/8
 
     #[test]
     fn test_slur_in_rhythm_grouping() {
-        // Slurred rhythm grouping: [_G _F# _G G]//~ (slur modifier after rhythm)
-        let score = parse("[_G _F# _G G]//~").unwrap();
+        // Slurred rhythm grouping: [~ [_G _F# _G G]// ~]
+        let score = parse("[~ [_G _F# _G G]//~]").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 4);
@@ -3049,8 +3121,8 @@ time-signature: 6/8
 
     #[test]
     fn test_slur_in_tuplet() {
-        // Slur on tuplet: [C D E]3/~ (tuplet, rhythm, then slur)
-        let score = parse("[C D E]3/~").unwrap();
+        // Slur on tuplet: [~ [C D E]3/ ~]
+        let score = parse("[~ [C D E]3/~]").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3);
@@ -4075,8 +4147,8 @@ time-signature: 4/4
 
     #[test]
     fn test_slur_on_chords() {
-        // Slur on chords inside bracket group: [(C E) (D F) (E G)]~
-        let score = parse("[(C E) (D F) (E G)]~").unwrap();
+        // Slur on chords: [~ (C E) (D F) (E G) ~]
+        let score = parse("[~ (C E) (D F) (E G)~]").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3); // Three chord elements
@@ -4114,8 +4186,8 @@ time-signature: 4/4
 
     #[test]
     fn test_slur_on_chords_with_rhythm() {
-        // Slur on chords with rhythm modifier: [(C E) (D F)]///~
-        let score = parse("[(C E) (D F)]///~").unwrap();
+        // Slur on chords with rhythm: [~ (C E)/// (D F)/// ~]
+        let score = parse("[~ (C E)/// (D F)///~]").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 2);
@@ -4141,8 +4213,8 @@ time-signature: 4/4
 
     #[test]
     fn test_slur_mixed_notes_and_chords() {
-        // Slur starting on note, ending on chord: [C (D F)]~
-        let score = parse("[C (D F)]~").unwrap();
+        // Slur starting on note, ending on chord: [~ C (D F) ~]
+        let score = parse("[~ C (D F)~]").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 2);

@@ -219,10 +219,29 @@ Groups apply modifiers to multiple notes at once. Octave goes BEFORE the bracket
 Group octave modifiers are applied **after** individual note modifiers:
 - `^[^A B _C]` results in ^^A, ^B, C (middle)
 
-**Slurs on bracket groups:**
-- `[C D E]~` = slurred notes (legato) - first note gets slur_start, last gets slur_stop
-- `[C D E]/~` = eighth notes, slurred
-- `[C D E]3/~` = eighth note triplet, slurred
+### Slurs
+Slurs (legato) use `[~` to start and `~]` to end:
+
+**Syntax:**
+```
+[~ C D E~]           # Slurred quarter notes
+[~ C/ D/ E/~]        # Slurred eighth notes
+[~ [C D E]3/~]       # Slurred eighth note triplet (nested bracket group)
+[~ [C D E]// F G~]   # Slur containing a rhythm group and individual notes
+```
+
+**Cross-measure slurs:**
+```
+[~ C D E F           # Slur starts in measure 1
+G A B C~]            # Slur ends in measure 2
+```
+
+**Key points:**
+- First element after `[~` gets `slur_start`, element before `~]` gets `slur_stop`
+- Can span multiple measures (newlines allowed between `[~` and `~]`)
+- Can contain individual notes, chords `()`, and bracket groups `[]`
+- Ties work inside slurs: `[~ C-D E~]` = slur with tie from C to D
+- No space between `~` and `]` in `~]`
 
 ### Simultaneous Notes (Chords)
 Play multiple notes at the same time using parentheses:

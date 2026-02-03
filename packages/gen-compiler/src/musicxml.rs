@@ -2415,8 +2415,8 @@ C"#;
 
     #[test]
     fn test_musicxml_slur_output() {
-        // New syntax: [C D E]~ for slurred notes
-        let score = parse("[C D E]~").unwrap();
+        // New syntax: [~ C D E ~] for slurred notes
+        let score = parse("[~ C D E~]").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain slur start and stop elements
@@ -2426,8 +2426,8 @@ C"#;
 
     #[test]
     fn test_musicxml_slur_two_notes() {
-        // New syntax: [C D]~ for two slurred notes
-        let score = parse("[C D]~").unwrap();
+        // New syntax: [~ C D ~] for two slurred notes
+        let score = parse("[~ C D~]").unwrap();
         let xml = to_musicxml(&score);
 
         // Count slur start/stop occurrences
@@ -2440,8 +2440,8 @@ C"#;
 
     #[test]
     fn test_musicxml_slur_with_ties() {
-        // Slur containing a tie: [C-D E]~
-        let score = parse("[C-D E]~").unwrap();
+        // Slur containing a tie: [~ C-D E ~]
+        let score = parse("[~ C-D E~]").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain both slur and tie elements

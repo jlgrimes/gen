@@ -82,8 +82,9 @@ pub enum Token {
     LeftParen,      // (
     RightParen,     // )
 
-    // Slurs (bracket modifier)
-    Tilde,          // ~
+    // Slurs
+    SlurStart,      // [~
+    SlurEnd,        // ~]
 
     // Repeats
     RepeatStart,    // ||:
@@ -357,11 +358,31 @@ impl<'a> Lexer<'a> {
                 }
                 '[' => {
                     self.advance();
-                    Token::LeftBracket
+                    // Check for [~ (slur start)
+                    if let Some(&'~') = self.peek() {
+                        self.advance();
+                        Token::SlurStart
+                    } else {
+                        Token::LeftBracket
+                    }
                 }
                 ']' => {
                     self.advance();
                     Token::RightBracket
+                }
+                '~' => {
+                    self.advance();
+                    // Check for ~] (slur end)
+                    if let Some(&']') = self.peek() {
+                        self.advance();
+                        Token::SlurEnd
+                    } else {
+                        return Err(GenError::ParseError {
+                            line,
+                            column,
+                            message: "Unexpected '~'. Did you mean '~]' for slur end or '[~' for slur start?".to_string(),
+                        });
+                    }
                 }
                 '0'..='9' => {
                     self.advance();
@@ -378,10 +399,6 @@ impl<'a> Lexer<'a> {
                 ')' => {
                     self.advance();
                     Token::RightParen
-                }
-                '~' => {
-                    self.advance();
-                    Token::Tilde
                 }
                 '\n' => {
                     self.advance();
