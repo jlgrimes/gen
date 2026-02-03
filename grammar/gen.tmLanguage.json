@@ -7,6 +7,7 @@
     { "include": "#parts" },
     { "include": "#chordSymbols" },
     { "include": "#annotations" },
+    { "include": "#dynamics" },
     { "include": "#repeats" },
     { "include": "#endings" },
     { "include": "#brackets" },
@@ -63,6 +64,10 @@
         "4": { "name": "string.quoted.other.chord.gen" }
       }
     },
+    "dynamics": {
+      "name": "keyword.other.dynamic.gen",
+      "match": "\\\\(ppp|pp|p|mp|mf|f|ff|fff)"
+    },
     "annotations": {
       "patterns": [
         {
@@ -75,6 +80,22 @@
           "captures": {
             "1": { "name": "entity.name.function.annotation.gen" },
             "2": { "name": "string.other.key.gen" }
+          }
+        },
+        {
+          "name": "meta.annotation.tempo.gen",
+          "match": "(@tempo:)(\\d+[po]?\\*?|\"[^\"]+\")",
+          "captures": {
+            "1": { "name": "entity.name.function.annotation.gen" },
+            "2": { "name": "constant.numeric.tempo.gen" }
+          }
+        },
+        {
+          "name": "meta.annotation.time.gen",
+          "match": "(@time:)(\\d+/\\d+)",
+          "captures": {
+            "1": { "name": "entity.name.function.annotation.gen" },
+            "2": { "name": "constant.numeric.time-signature.gen" }
           }
         },
         {
