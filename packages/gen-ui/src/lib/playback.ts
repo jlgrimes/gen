@@ -259,12 +259,17 @@ export class PlaybackEngine {
           instrument = this.defaultInstrument || pianoInstrument;
         }
 
+        // Convert velocity (0-127) to gain (0-1)
+        // Use a slight curve to make dynamics more expressive
+        const velocity = note.velocity ?? 80; // Default to mf if not set
+        const gain = Math.pow(velocity / 127, 0.7); // Slight curve for more natural dynamics
+
         instrument.play(
           noteName,
           absoluteTime,
           {
             duration: durationInSeconds,
-            gain: 1.0
+            gain
           }
         );
       }

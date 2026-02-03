@@ -49,6 +49,7 @@ export interface PlaybackNote {
   startTime: number;        // Actual playback start time in beats (with triplet calculations)
   swungStartTime: number;   // Start time with swing applied (same as startTime for non-swung notes)
   duration: number;         // Actual playback duration in beats (with triplet calculations)
+  velocity: number;         // MIDI velocity (0-127) from dynamics, persists until next dynamic marking
   noteIndex: number;        // Sequential index (0, 1, 2, ...) for matching with OSMD note order
   measureNumber: number;    // Which measure this note is in (1-indexed)
   beatInMeasure: number;    // Beat position within the measure (for OSMD timestamp matching)
