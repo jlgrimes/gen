@@ -261,13 +261,29 @@ fn to_musicxml_full(
     part.push_attribute(("id", "P1"));
     writer.write_event(Event::Start(part)).unwrap();
 
-    // Track current key signature as it changes through the score
+    // Track current key signature, tempo, and time signature as they change through the score
     let mut current_key_signature = score.metadata.key_signature.clone();
+    let mut current_tempo = score.metadata.tempo.clone();
+    let mut current_time_signature = score.metadata.time_signature.clone();
 
     for (i, measure) in score.measures.iter().enumerate() {
         // Update key signature if this measure has a key change
         if let Some(ref new_key) = measure.key_change {
             current_key_signature = new_key.clone();
+        }
+        // Check if this measure has a tempo change (will be written in write_measure)
+        let tempo_for_measure = if measure.tempo_change.is_some() {
+            current_tempo = measure.tempo_change.clone();
+            measure.tempo_change.as_ref()
+        } else if i == 0 {
+            // First measure gets the initial tempo
+            current_tempo.as_ref()
+        } else {
+            None
+        };
+        // Update time signature if this measure has a time signature change
+        if let Some(ref new_time_sig) = measure.time_sig_change {
+            current_time_signature = new_time_sig.clone();
         }
 
         // Calculate effective octave shift for this measure
@@ -325,7 +341,7 @@ fn to_musicxml_full(
             &mut writer,
             measure,
             i + 1,
-            &score.metadata.time_signature,
+            &current_time_signature,
             &current_key_signature,
             i == 0,
             transposition,
@@ -333,7 +349,7 @@ fn to_musicxml_full(
             effective_octave_shift,
             is_ending_start,
             is_ending_stop,
-            score.metadata.tempo.as_ref(),
+            tempo_for_measure,
         );
     }
 
@@ -442,13 +458,37 @@ fn to_musicxml_multi_part(score: &Score, display_pitch: DisplayPitch) -> String 
         let _ = display_pitch; // Suppress unused warning for now
         let part_transposition: Option<Transposition> = None;
 
-        // Track current key signature as it changes through the score
+        // Track current key signature, tempo, and time signature as they change through the score
         let mut current_key_signature = score.metadata.key_signature.clone();
+        let mut current_tempo = score.metadata.tempo.clone();
+        let mut current_time_signature = score.metadata.time_signature.clone();
 
         for (i, measure) in part.measures.iter().enumerate() {
             // Update key signature if this measure has a key change
             if let Some(ref new_key) = measure.key_change {
                 current_key_signature = new_key.clone();
+            }
+            // Check if this measure has a tempo change (only show on first part)
+            let tempo_for_measure = if part_idx == 0 {
+                if measure.tempo_change.is_some() {
+                    current_tempo = measure.tempo_change.clone();
+                    measure.tempo_change.as_ref()
+                } else if i == 0 {
+                    // First measure gets the initial tempo
+                    current_tempo.as_ref()
+                } else {
+                    None
+                }
+            } else {
+                // Update tracking for non-first parts but don't output tempo
+                if let Some(ref new_tempo) = measure.tempo_change {
+                    current_tempo = Some(new_tempo.clone());
+                }
+                None
+            };
+            // Update time signature if this measure has a time signature change
+            if let Some(ref new_time_sig) = measure.time_sig_change {
+                current_time_signature = new_time_sig.clone();
             }
 
             // Determine if this is the first measure with the current ending
@@ -480,7 +520,7 @@ fn to_musicxml_multi_part(score: &Score, display_pitch: DisplayPitch) -> String 
                 &mut writer,
                 measure,
                 i + 1,
-                &score.metadata.time_signature,
+                &current_time_signature,
                 &current_key_signature,
                 i == 0,
                 part_transposition, // Apply transposition to convert concert pitch to written pitch
@@ -488,7 +528,7 @@ fn to_musicxml_multi_part(score: &Score, display_pitch: DisplayPitch) -> String 
                 part_octave_shift,
                 is_ending_start,
                 is_ending_stop,
-                if part_idx == 0 { score.metadata.tempo.as_ref() } else { None }, // Only show tempo on first part
+                tempo_for_measure,
             );
         }
 
@@ -718,39 +758,57 @@ fn write_measure<W: std::io::Write>(
         write_left_barline(writer, measure.repeat_start, if is_ending_start { measure.ending } else { None });
     }
 
-    // Write attributes for key changes in mid-score
-    if measure.key_change.is_some() && !include_attributes {
+    // Write attributes for key changes or time signature changes in mid-score
+    let has_mid_score_key_change = measure.key_change.is_some() && !include_attributes;
+    let has_mid_score_time_sig_change = measure.time_sig_change.is_some() && !include_attributes;
+
+    if has_mid_score_key_change || has_mid_score_time_sig_change {
         writer
             .write_event(Event::Start(BytesStart::new("attributes")))
             .unwrap();
 
-        // Transpose key signature if transposition is specified
-        let transposed_fifths = if let Some(trans) = transposition {
-            let new_fifths = key_signature.fifths + trans.fifths;
-            // Wrap around: keep in range -7 to +7 (valid key signatures)
-            if new_fifths > 7 {
-                new_fifths - 12
-            } else if new_fifths < -7 {
-                new_fifths + 12
+        // Key change
+        if has_mid_score_key_change {
+            // Transpose key signature if transposition is specified
+            let transposed_fifths = if let Some(trans) = transposition {
+                let new_fifths = key_signature.fifths + trans.fifths;
+                // Wrap around: keep in range -7 to +7 (valid key signatures)
+                if new_fifths > 7 {
+                    new_fifths - 12
+                } else if new_fifths < -7 {
+                    new_fifths + 12
+                } else {
+                    new_fifths
+                }
             } else {
-                new_fifths
-            }
-        } else {
-            key_signature.fifths
-        };
+                key_signature.fifths
+            };
 
-        writer
-            .write_event(Event::Start(BytesStart::new("key")))
-            .unwrap();
-        write_text_element(writer, "fifths", &transposed_fifths.to_string());
-        let mode_str = match key_signature.mode {
-            crate::ast::Mode::Major => "major",
-            crate::ast::Mode::Minor => "minor",
-        };
-        write_text_element(writer, "mode", mode_str);
-        writer
-            .write_event(Event::End(BytesEnd::new("key")))
-            .unwrap();
+            writer
+                .write_event(Event::Start(BytesStart::new("key")))
+                .unwrap();
+            write_text_element(writer, "fifths", &transposed_fifths.to_string());
+            let mode_str = match key_signature.mode {
+                crate::ast::Mode::Major => "major",
+                crate::ast::Mode::Minor => "minor",
+            };
+            write_text_element(writer, "mode", mode_str);
+            writer
+                .write_event(Event::End(BytesEnd::new("key")))
+                .unwrap();
+        }
+
+        // Time signature change
+        if has_mid_score_time_sig_change {
+            writer
+                .write_event(Event::Start(BytesStart::new("time")))
+                .unwrap();
+            write_text_element(writer, "beats", &time_signature.beats.to_string());
+            write_text_element(writer, "beat-type", &time_signature.beat_type.to_string());
+            writer
+                .write_event(Event::End(BytesEnd::new("time")))
+                .unwrap();
+        }
 
         writer
             .write_event(Event::End(BytesEnd::new("attributes")))
@@ -886,6 +944,9 @@ fn write_measure<W: std::io::Write>(
         if let Some(tempo_info) = tempo {
             write_tempo_direction(writer, tempo_info, time_signature);
         }
+    } else if let Some(tempo_info) = tempo {
+        // Tempo change mid-score (not first measure)
+        write_tempo_direction(writer, tempo_info, time_signature);
     }
 
     // Calculate beam states for all elements
@@ -3078,6 +3139,124 @@ C D E F
         assert_eq!(score.measures.len(), 2);
         assert!(score.measures[1].key_change.is_some());
         assert_eq!(score.measures[1].key_change.as_ref().unwrap().fifths, 1);
+    }
+
+    // ========== Tempo Change Tests ==========
+
+    #[test]
+    fn test_tempo_change_single_measure() {
+        let score = parse("@tempo:140 C D E F").unwrap();
+        let xml = to_musicxml(&score);
+
+        // Should have direction with metronome marking
+        assert!(xml.contains("<direction>"));
+        assert!(xml.contains("<metronome>"));
+        assert!(xml.contains("<per-minute>140</per-minute>"));
+    }
+
+    #[test]
+    fn test_tempo_change_multiple_measures() {
+        let source = r#"---
+tempo: 120
+time-signature: 2/4
+---
+C D
+@tempo:100 E F
+@tempo:160 G A"#;
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // First measure: 120 BPM (from metadata)
+        assert!(xml.contains("<per-minute>120</per-minute>"), "Should have initial 120 BPM");
+
+        // Second measure: 100 BPM
+        assert!(xml.contains("<per-minute>100</per-minute>"), "Should have 100 BPM tempo change");
+
+        // Third measure: 160 BPM
+        assert!(xml.contains("<per-minute>160</per-minute>"), "Should have 160 BPM tempo change");
+    }
+
+    #[test]
+    fn test_tempo_change_with_rhythm_modifiers() {
+        // Half note = 120 BPM
+        let score = parse("@tempo:120p C D E F").unwrap();
+        let xml = to_musicxml(&score);
+
+        // Should have half note metronome marking
+        assert!(xml.contains("<beat-unit>half</beat-unit>"));
+        assert!(xml.contains("<per-minute>120</per-minute>"));
+    }
+
+    #[test]
+    fn test_tempo_change_dotted() {
+        // Dotted quarter = 90 BPM
+        let score = parse("@tempo:90* C D E F").unwrap();
+        let xml = to_musicxml(&score);
+
+        // Should have dotted quarter note metronome marking
+        assert!(xml.contains("<beat-unit>quarter</beat-unit>"));
+        assert!(xml.contains("<beat-unit-dot/>"));
+        assert!(xml.contains("<per-minute>90</per-minute>"));
+    }
+
+    // ========== Time Signature Change Tests ==========
+
+    #[test]
+    fn test_time_sig_change_single_measure() {
+        let score = parse("@time:3/4 C D E").unwrap();
+        let xml = to_musicxml(&score);
+
+        // Should have time signature element
+        assert!(xml.contains("<time>"));
+        assert!(xml.contains("<beats>3</beats>"));
+        assert!(xml.contains("<beat-type>4</beat-type>"));
+    }
+
+    #[test]
+    fn test_time_sig_change_multiple_measures() {
+        let source = r#"---
+time-signature: 4/4
+---
+C D E F
+@time:3/4 G A B
+@time:6/8 C D E F G A"#;
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // First measure: 4/4 (from metadata)
+        assert!(xml.contains("<beats>4</beats>"));
+
+        // Second measure: 3/4
+        assert!(xml.contains("<beats>3</beats>"));
+
+        // Third measure: 6/8
+        assert!(xml.contains("<beats>6</beats>"));
+        assert!(xml.contains("<beat-type>8</beat-type>"));
+    }
+
+    #[test]
+    fn test_combined_mid_score_changes() {
+        // Test multiple annotations together
+        let source = r#"---
+time-signature: 4/4
+key-signature: C
+tempo: 120
+---
+C D E F
+@key:G @tempo:140 @time:3/4 G A B"#;
+        let score = parse(source).unwrap();
+        let xml = to_musicxml(&score);
+
+        // Second measure should have all three changes
+        // Key: G major (1 sharp)
+        let fifths_count = xml.matches("<fifths>1</fifths>").count();
+        assert!(fifths_count > 0, "Should have G major key signature");
+
+        // Tempo: 140 BPM
+        assert!(xml.contains("<per-minute>140</per-minute>"), "Should have 140 BPM tempo change");
+
+        // Time: 3/4
+        assert!(xml.contains("<beats>3</beats>"), "Should have 3/4 time signature");
     }
 
     // ========== Sticky Accidental Tests ==========

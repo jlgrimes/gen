@@ -169,6 +169,37 @@ Change the key signature in the middle of a piece:
 **Works with:** All key notation (key names or sharp/flat count)
 **Transposition:** Automatically transposes for instrument groups
 
+### Tempo Changes
+Change the tempo in the middle of a piece:
+```
+@tempo:140      # Change to 140 BPM (quarter note)
+@tempo:100p     # Change to 100 BPM (half note)
+@tempo:90*      # Change to 90 BPM (dotted quarter)
+```
+
+**Placement:** At the beginning of a measure
+**Effect:** Changes tempo from this point forward
+**Syntax:** Same as YAML `tempo` field (BPM followed by optional rhythm modifiers)
+
+### Time Signature Changes
+Change the time signature in the middle of a piece:
+```
+@time:3/4       # Change to 3/4 time
+@time:6/8       # Change to 6/8 time
+@time:2/2       # Change to cut time
+```
+
+**Placement:** At the beginning of a measure
+**Effect:** Changes time signature from this point forward
+**Note:** Measure validation will use the new time signature
+
+### Combined Mid-Score Changes
+Multiple annotations can be combined on the same line:
+```
+@key:G @tempo:140 @time:3/4 C D E
+```
+This changes key to G major, tempo to 140 BPM, and time signature to 3/4 all at once.
+
 ### Bracket Groups
 Groups apply modifiers to multiple notes at once. Octave goes BEFORE the bracket, rhythm and tuplet go AFTER.
 

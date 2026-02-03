@@ -206,8 +206,8 @@ impl Parser {
     }
 
     /// Parse the music content into a Score (metadata already extracted)
-    /// mod_points, line_to_measure, chord_annotations, key_changes, measure_octave_modifiers, and pickup_measures are passed in from the outer parse function
-    pub(crate) fn parse_music(&mut self, metadata: Metadata, mod_points: ModPoints, line_to_measure: HashMap<usize, usize>, chord_annotations: ChordAnnotations, key_changes: HashMap<usize, KeySignature>, measure_octave_modifiers: HashMap<usize, i8>, pickup_measures: HashSet<usize>) -> Result<Score, GenError> {
+    /// mod_points, line_to_measure, chord_annotations, key_changes, tempo_changes, time_sig_changes, measure_octave_modifiers, and pickup_measures are passed in from the outer parse function
+    pub(crate) fn parse_music(&mut self, metadata: Metadata, mod_points: ModPoints, line_to_measure: HashMap<usize, usize>, chord_annotations: ChordAnnotations, key_changes: HashMap<usize, KeySignature>, tempo_changes: HashMap<usize, Tempo>, time_sig_changes: HashMap<usize, TimeSignature>, measure_octave_modifiers: HashMap<usize, i8>, pickup_measures: HashSet<usize>) -> Result<Score, GenError> {
         self.chord_annotations = chord_annotations;
         self.measure_octave_modifiers = measure_octave_modifiers;
         self.current_measure_index = 0;
@@ -215,7 +215,7 @@ impl Parser {
 
         // Check if this is a multi-part score
         if self.is_multi_part() {
-            return self.parse_multi_part_music(metadata, mod_points, line_to_measure, key_changes, pickup_measures);
+            return self.parse_multi_part_music(metadata, mod_points, line_to_measure, key_changes, tempo_changes, time_sig_changes, pickup_measures);
         }
 
         // Single-part score (original logic)
@@ -231,6 +231,14 @@ impl Parser {
                 // Apply key change if one exists for this measure
                 if let Some(key_sig) = key_changes.get(&self.current_measure_index) {
                     measure.key_change = Some(key_sig.clone());
+                }
+                // Apply tempo change if one exists for this measure
+                if let Some(tempo) = tempo_changes.get(&self.current_measure_index) {
+                    measure.tempo_change = Some(tempo.clone());
+                }
+                // Apply time signature change if one exists for this measure
+                if let Some(time_sig) = time_sig_changes.get(&self.current_measure_index) {
+                    measure.time_sig_change = Some(time_sig.clone());
                 }
                 // Apply pickup flag if this measure has @pickup annotation
                 if pickup_measures.contains(&self.current_measure_index) {
@@ -291,7 +299,7 @@ impl Parser {
     /// \\ E F G A      (trumpet measure 2)
     /// \\ D E F G      (trombone measure 2)
     /// ```
-    fn parse_multi_part_music(&mut self, metadata: Metadata, mod_points: ModPoints, line_to_measure: HashMap<usize, usize>, key_changes: HashMap<usize, KeySignature>, pickup_measures: HashSet<usize>) -> Result<Score, GenError> {
+    fn parse_multi_part_music(&mut self, metadata: Metadata, mod_points: ModPoints, line_to_measure: HashMap<usize, usize>, key_changes: HashMap<usize, KeySignature>, tempo_changes: HashMap<usize, Tempo>, time_sig_changes: HashMap<usize, TimeSignature>, pickup_measures: HashSet<usize>) -> Result<Score, GenError> {
         let mut parts: Vec<Part> = Vec::new();
         let mut part_indices: Vec<usize> = Vec::new(); // Maps line position to part index
         let mut current_measure_num: usize;
@@ -395,6 +403,14 @@ impl Parser {
                             // Apply key change if one exists for this measure
                             if let Some(key_sig) = key_changes.get(&current_measure_num) {
                                 measure.key_change = Some(key_sig.clone());
+                            }
+                            // Apply tempo change if one exists for this measure
+                            if let Some(tempo) = tempo_changes.get(&current_measure_num) {
+                                measure.tempo_change = Some(tempo.clone());
+                            }
+                            // Apply time signature change if one exists for this measure
+                            if let Some(time_sig) = time_sig_changes.get(&current_measure_num) {
+                                measure.time_sig_change = Some(time_sig.clone());
                             }
                             // Apply pickup flag if this measure has @pickup annotation
                             if pickup_measures.contains(&current_measure_num) {
@@ -961,7 +977,7 @@ impl Parser {
         if elements.is_empty() && !repeat_start && !repeat_end && ending.is_none() {
             Ok((None, next_note_has_tie_stop, ending))
         } else {
-            Ok((Some(Measure { elements, voices: vec![], repeat_start, repeat_end, ending, key_change: None, is_pickup: false }), next_note_has_tie_stop, ending))
+            Ok((Some(Measure { elements, voices: vec![], repeat_start, repeat_end, ending, key_change: None, tempo_change: None, time_sig_change: None, is_pickup: false }), next_note_has_tie_stop, ending))
         }
     }
 
@@ -1961,6 +1977,247 @@ pub(crate) fn extract_pickup_measures(source: &str) -> HashSet<usize> {
     pickups
 }
 
+/// Extract tempo change annotations from `@tempo:XXX` patterns in source.
+///
+/// Returns mapping: measure index → Tempo
+/// For multi-part scores, measure 0 is the @part: block, each `\\` block is measure 1, 2, etc.
+pub(crate) fn extract_tempo_changes(source: &str) -> HashMap<usize, Tempo> {
+    let mut tempo_changes: HashMap<usize, Tempo> = HashMap::new();
+    let mut measure_index = 0;
+    let mut in_metadata = false;
+    let mut is_multi_part = false;
+    let mut seen_first_continuation = false;
+    let mut prev_was_continuation = false;
+
+    // Create a dummy parser to reuse parse_tempo logic
+    let parser = Parser::new(vec![]);
+
+    // First pass: detect if this is a multi-part score
+    for line in source.lines() {
+        if line.trim().starts_with("@part:") {
+            is_multi_part = true;
+            break;
+        }
+    }
+
+    for line in source.lines() {
+        let trimmed = line.trim();
+
+        // Track metadata blocks
+        if trimmed == "---" {
+            in_metadata = !in_metadata;
+            continue;
+        }
+        if in_metadata {
+            continue;
+        }
+
+        if is_multi_part {
+            // Multi-part logic: @part: lines are measure 0, each \\ block is a new measure
+            // A line with \\ (possibly preceded by annotations like @tempo:)
+            let is_continuation = trimmed.starts_with("\\\\") || trimmed.contains(" \\\\") ||
+                (trimmed.contains("\\\\") && (trimmed.contains("@tempo:") || trimmed.contains("@time:") || trimmed.contains("@key:")));
+
+            if is_continuation {
+                if !seen_first_continuation {
+                    // First time seeing \\, we're now at measure 1
+                    seen_first_continuation = true;
+                    measure_index = 1;
+                } else if !prev_was_continuation {
+                    // New block of continuations (after a gap), increment measure
+                    measure_index += 1;
+                }
+                // Consecutive \\ lines are same measure (different parts)
+                prev_was_continuation = true;
+            } else if trimmed.is_empty() {
+                prev_was_continuation = false;
+            }
+            // @part: lines and && lines don't affect measure counting
+
+            // Look for @tempo: annotation
+            if let Some(tempo_pos) = line.find("@tempo:") {
+                let start = tempo_pos + 7; // Skip "@tempo:"
+                let rest = &line[start..];
+
+                // Extract tempo value (until whitespace or @ or \)
+                let mut end = 0;
+                for (i, ch) in rest.chars().enumerate() {
+                    if ch == ' ' || ch == '\t' || ch == '\n' || ch == '@' || ch == '\\' {
+                        end = i;
+                        break;
+                    }
+                }
+                if end == 0 {
+                    end = rest.len();
+                }
+
+                let tempo_str = &rest[..end];
+                if let Ok(tempo) = parser.parse_tempo(tempo_str) {
+                    tempo_changes.insert(measure_index, tempo);
+                }
+            }
+        } else {
+            // Single-part logic (original)
+            if trimmed.is_empty() {
+                continue;
+            }
+
+            // Check if line has music content (notes or rests)
+            let has_music = line
+                .chars()
+                .any(|c| matches!(c, 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | '$'));
+
+            // Look for @tempo: annotation
+            if let Some(tempo_pos) = line.find("@tempo:") {
+                let start = tempo_pos + 7; // Skip "@tempo:"
+                let rest = &line[start..];
+
+                // Extract tempo value (until whitespace or @)
+                let mut end = 0;
+                for (i, ch) in rest.chars().enumerate() {
+                    if ch == ' ' || ch == '\t' || ch == '\n' || ch == '@' {
+                        end = i;
+                        break;
+                    }
+                }
+                if end == 0 {
+                    end = rest.len();
+                }
+
+                let tempo_str = &rest[..end];
+                if let Ok(tempo) = parser.parse_tempo(tempo_str) {
+                    tempo_changes.insert(measure_index, tempo);
+                }
+            }
+
+            // Move to next measure if we had notes
+            if has_music {
+                measure_index += 1;
+            }
+        }
+    }
+
+    tempo_changes
+}
+
+/// Extract time signature change annotations from `@time:X/Y` patterns in source.
+///
+/// Returns mapping: measure index → TimeSignature
+/// For multi-part scores, measure 0 is the @part: block, each `\\` block is measure 1, 2, etc.
+pub(crate) fn extract_time_sig_changes(source: &str) -> HashMap<usize, TimeSignature> {
+    let mut time_sig_changes: HashMap<usize, TimeSignature> = HashMap::new();
+    let mut measure_index = 0;
+    let mut in_metadata = false;
+    let mut is_multi_part = false;
+    let mut seen_first_continuation = false;
+    let mut prev_was_continuation = false;
+
+    // Create a dummy parser to reuse parse_time_signature logic
+    let parser = Parser::new(vec![]);
+
+    // First pass: detect if this is a multi-part score
+    for line in source.lines() {
+        if line.trim().starts_with("@part:") {
+            is_multi_part = true;
+            break;
+        }
+    }
+
+    for line in source.lines() {
+        let trimmed = line.trim();
+
+        // Track metadata blocks
+        if trimmed == "---" {
+            in_metadata = !in_metadata;
+            continue;
+        }
+        if in_metadata {
+            continue;
+        }
+
+        if is_multi_part {
+            // Multi-part logic: @part: lines are measure 0, each \\ block is a new measure
+            let is_continuation = trimmed.starts_with("\\\\") || trimmed.contains(" \\\\") ||
+                (trimmed.contains("\\\\") && (trimmed.contains("@tempo:") || trimmed.contains("@time:") || trimmed.contains("@key:")));
+
+            if is_continuation {
+                if !seen_first_continuation {
+                    seen_first_continuation = true;
+                    measure_index = 1;
+                } else if !prev_was_continuation {
+                    measure_index += 1;
+                }
+                prev_was_continuation = true;
+            } else if trimmed.is_empty() {
+                prev_was_continuation = false;
+            }
+
+            // Look for @time: annotation
+            if let Some(time_pos) = line.find("@time:") {
+                let start = time_pos + 6; // Skip "@time:"
+                let rest = &line[start..];
+
+                // Extract time signature value (until whitespace or @ or \)
+                let mut end = 0;
+                for (i, ch) in rest.chars().enumerate() {
+                    if ch == ' ' || ch == '\t' || ch == '\n' || ch == '@' || ch == '\\' {
+                        end = i;
+                        break;
+                    }
+                }
+                if end == 0 {
+                    end = rest.len();
+                }
+
+                let time_str = &rest[..end];
+                if let Ok(time_sig) = parser.parse_time_signature(time_str) {
+                    time_sig_changes.insert(measure_index, time_sig);
+                }
+            }
+        } else {
+            // Single-part logic (original)
+            if trimmed.is_empty() {
+                continue;
+            }
+
+            // Check if line has music content (notes or rests)
+            let has_music = line
+                .chars()
+                .any(|c| matches!(c, 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | '$'));
+
+            // Look for @time: annotation
+            if let Some(time_pos) = line.find("@time:") {
+                let start = time_pos + 6; // Skip "@time:"
+                let rest = &line[start..];
+
+                // Extract time signature value (until whitespace or @)
+                let mut end = 0;
+                for (i, ch) in rest.chars().enumerate() {
+                    if ch == ' ' || ch == '\t' || ch == '\n' || ch == '@' {
+                        end = i;
+                        break;
+                    }
+                }
+                if end == 0 {
+                    end = rest.len();
+                }
+
+                let time_str = &rest[..end];
+                if let Ok(time_sig) = parser.parse_time_signature(time_str) {
+                    time_sig_changes.insert(measure_index, time_sig);
+                }
+            }
+
+            // Move to next measure if we had notes
+            if has_music {
+                measure_index += 1;
+            }
+        }
+    }
+
+    time_sig_changes
+}
+
 /// Extract metadata block from source (can be at top or bottom)
 /// Returns (metadata_content, remaining_source)
 pub fn parse(source: &str) -> Result<Score, GenError> {
@@ -1973,6 +2230,12 @@ pub fn parse(source: &str) -> Result<Score, GenError> {
 
     // Extract key change annotations from source
     let key_changes = extract_key_changes(source);
+
+    // Extract tempo change annotations from source
+    let tempo_changes = extract_tempo_changes(source);
+
+    // Extract time signature change annotations from source
+    let time_sig_changes = extract_time_sig_changes(source);
 
     // Extract measure octave modifiers from source
     let measure_octave_modifiers = extract_measure_octave_modifiers(source);
@@ -1994,7 +2257,7 @@ pub fn parse(source: &str) -> Result<Score, GenError> {
     let mut lexer = Lexer::new(&music_source);
     let tokens = lexer.tokenize()?;
     let mut parser = Parser::new(tokens);
-    parser.parse_music(metadata, mod_points, line_to_measure, chord_annotations, key_changes, measure_octave_modifiers, pickup_measures)
+    parser.parse_music(metadata, mod_points, line_to_measure, chord_annotations, key_changes, tempo_changes, time_sig_changes, measure_octave_modifiers, pickup_measures)
 }
 
 #[cfg(test)]
@@ -3479,6 +3742,141 @@ time-signature: 6/8
         // The invalid key simply won't set a key_change
         let score = result.unwrap();
         assert!(score.measures[0].key_change.is_none());
+    }
+
+    #[test]
+    fn test_tempo_change_single_measure() {
+        let score = parse("@tempo:140 C D E F").unwrap();
+        assert_eq!(score.measures.len(), 1);
+        assert!(score.measures[0].tempo_change.is_some());
+        assert_eq!(score.measures[0].tempo_change.as_ref().unwrap().bpm, 140);
+    }
+
+    #[test]
+    fn test_tempo_change_multiple_measures() {
+        let source = "C D E F\n@tempo:100 G A B ^C\n@tempo:160 D E F G";
+        let score = parse(source).unwrap();
+        assert_eq!(score.measures.len(), 3);
+
+        // First measure: no tempo change
+        assert!(score.measures[0].tempo_change.is_none());
+
+        // Second measure: changes to 100 BPM
+        assert!(score.measures[1].tempo_change.is_some());
+        assert_eq!(score.measures[1].tempo_change.as_ref().unwrap().bpm, 100);
+
+        // Third measure: changes to 160 BPM
+        assert!(score.measures[2].tempo_change.is_some());
+        assert_eq!(score.measures[2].tempo_change.as_ref().unwrap().bpm, 160);
+    }
+
+    #[test]
+    fn test_tempo_change_with_rhythm_modifiers() {
+        // Test tempo with half note base (120p = half note at 120 BPM)
+        let score = parse("@tempo:120p C D E F").unwrap();
+        assert!(score.measures[0].tempo_change.is_some());
+        let tempo = score.measures[0].tempo_change.as_ref().unwrap();
+        assert_eq!(tempo.bpm, 120);
+        assert_eq!(tempo.duration, Duration::Half);
+
+        // Test tempo with dotted quarter (120*)
+        let score2 = parse("@tempo:90* C D E F").unwrap();
+        let tempo2 = score2.measures[0].tempo_change.as_ref().unwrap();
+        assert_eq!(tempo2.bpm, 90);
+        assert!(tempo2.dotted);
+    }
+
+    #[test]
+    fn test_time_sig_change_single_measure() {
+        let score = parse("@time:3/4 C D E").unwrap();
+        assert_eq!(score.measures.len(), 1);
+        assert!(score.measures[0].time_sig_change.is_some());
+        let ts = score.measures[0].time_sig_change.as_ref().unwrap();
+        assert_eq!(ts.beats, 3);
+        assert_eq!(ts.beat_type, 4);
+    }
+
+    #[test]
+    fn test_time_sig_change_multiple_measures() {
+        let source = "C D E F\n@time:3/4 G A B\n@time:6/8 C D E F G A";
+        let score = parse(source).unwrap();
+        assert_eq!(score.measures.len(), 3);
+
+        // First measure: no time signature change
+        assert!(score.measures[0].time_sig_change.is_none());
+
+        // Second measure: changes to 3/4
+        assert!(score.measures[1].time_sig_change.is_some());
+        let ts1 = score.measures[1].time_sig_change.as_ref().unwrap();
+        assert_eq!(ts1.beats, 3);
+        assert_eq!(ts1.beat_type, 4);
+
+        // Third measure: changes to 6/8
+        assert!(score.measures[2].time_sig_change.is_some());
+        let ts2 = score.measures[2].time_sig_change.as_ref().unwrap();
+        assert_eq!(ts2.beats, 6);
+        assert_eq!(ts2.beat_type, 8);
+    }
+
+    #[test]
+    fn test_combined_key_tempo_time_changes() {
+        // Test multiple annotation types on same measure
+        let score = parse("@key:G @tempo:140 @time:3/4 C D E").unwrap();
+        assert!(score.measures[0].key_change.is_some());
+        assert!(score.measures[0].tempo_change.is_some());
+        assert!(score.measures[0].time_sig_change.is_some());
+
+        assert_eq!(score.measures[0].key_change.as_ref().unwrap().fifths, 1);
+        assert_eq!(score.measures[0].tempo_change.as_ref().unwrap().bpm, 140);
+        assert_eq!(score.measures[0].time_sig_change.as_ref().unwrap().beats, 3);
+    }
+
+    #[test]
+    fn test_tempo_change_multi_part() {
+        // Multi-part score with tempo change on measure 2 (second \\ block)
+        let source = r#"@part:trumpet C D E F
+@part:trombone G A B C
+
+\\ E F G A
+\\ D E F G
+
+@tempo:140 \\ G A B C
+\\ F G A B"#;
+        let score = parse(source).unwrap();
+
+        // Should have 2 parts with 3 measures each
+        assert_eq!(score.parts.len(), 2);
+        assert_eq!(score.parts[0].measures.len(), 3);
+
+        // Measure 0 (from @part:): no tempo change
+        assert!(score.parts[0].measures[0].tempo_change.is_none());
+
+        // Measure 1 (first \\): no tempo change
+        assert!(score.parts[0].measures[1].tempo_change.is_none());
+
+        // Measure 2 (second \\ with @tempo:140): has tempo change
+        assert!(score.parts[0].measures[2].tempo_change.is_some());
+        assert_eq!(score.parts[0].measures[2].tempo_change.as_ref().unwrap().bpm, 140);
+    }
+
+    #[test]
+    fn test_time_sig_change_multi_part() {
+        // Multi-part score with time signature change
+        let source = r#"@part:trumpet C D E F
+@part:trombone G A B C
+
+\\ E F G A
+\\ D E F G
+
+@time:3/4 \\ G A B
+\\ F G A"#;
+        let score = parse(source).unwrap();
+
+        // Measure 2 should have time signature change
+        assert!(score.parts[0].measures[2].time_sig_change.is_some());
+        let ts = score.parts[0].measures[2].time_sig_change.as_ref().unwrap();
+        assert_eq!(ts.beats, 3);
+        assert_eq!(ts.beat_type, 4);
     }
 
     #[test]

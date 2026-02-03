@@ -525,6 +525,32 @@ impl<'a> Lexer<'a> {
                         continue;
                     }
 
+                    // Check if this is a tempo change annotation (@tempo:XXX)
+                    if annotation.starts_with("tempo:") {
+                        if annotation.len() <= 6 {
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: "Tempo change annotation '@tempo:' requires a tempo value".to_string(),
+                            });
+                        }
+                        // Valid tempo change annotation - skip it (will be extracted by parser)
+                        continue;
+                    }
+
+                    // Check if this is a time signature change annotation (@time:X/Y)
+                    if annotation.starts_with("time:") {
+                        if annotation.len() <= 5 {
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: "Time signature change annotation '@time:' requires a time signature (e.g., @time:3/4)".to_string(),
+                            });
+                        }
+                        // Valid time signature change annotation - skip it (will be extracted by parser)
+                        continue;
+                    }
+
                     // Check if this is a measure octave modifier (@:^, @:_, @:^^, @:__)
                     if annotation.starts_with(':') {
                         let modifier = &annotation[1..];
@@ -563,14 +589,14 @@ impl<'a> Lexer<'a> {
                             return Err(GenError::ParseError {
                                 line,
                                 column,
-                                message: format!("Invalid annotation '@{}'. Expected: @part:instrument, @key:KeySig, @Eb:^, @Bb:_, @:^, or @pickup", annotation.trim()),
+                                message: format!("Invalid annotation '@{}'. Expected: @part:instrument, @key:KeySig, @tempo:BPM, @time:X/Y, @Eb:^, @Bb:_, @:^, or @pickup", annotation.trim()),
                             });
                         }
                     } else {
                         return Err(GenError::ParseError {
                             line,
                             column,
-                            message: "Empty annotation. Expected: @part:instrument, @key:KeySig, @Eb:^, @Bb:_, @:^, or @pickup".to_string(),
+                            message: "Empty annotation. Expected: @part:instrument, @key:KeySig, @tempo:BPM, @time:X/Y, @Eb:^, @Bb:_, @:^, or @pickup".to_string(),
                         });
                     }
 
@@ -973,6 +999,74 @@ mod tests {
         match err {
             GenError::ParseError { message, .. } => {
                 assert!(message.contains("Single '&' is not valid"));
+            }
+            _ => panic!("Expected ParseError"),
+        }
+    }
+
+    #[test]
+    fn test_tempo_annotation() {
+        // @tempo: annotations should be skipped by lexer (parsed by parser)
+        let mut lexer = Lexer::new("@tempo:140 C D E");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        // @tempo:140 is skipped, only whitespace and notes remain
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::Whitespace,
+                &Token::NoteC,
+                &Token::Whitespace,
+                &Token::NoteD,
+                &Token::Whitespace,
+                &Token::NoteE,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_time_annotation() {
+        // @time: annotations should be skipped by lexer (parsed by parser)
+        let mut lexer = Lexer::new("@time:3/4 C D E");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        // @time:3/4 is skipped, only whitespace and notes remain
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::Whitespace,
+                &Token::NoteC,
+                &Token::Whitespace,
+                &Token::NoteD,
+                &Token::Whitespace,
+                &Token::NoteE,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_invalid_empty_tempo() {
+        let mut lexer = Lexer::new("@tempo: C D");
+        let result = lexer.tokenize();
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        match err {
+            GenError::ParseError { message, .. } => {
+                assert!(message.contains("requires a tempo value"));
+            }
+            _ => panic!("Expected ParseError"),
+        }
+    }
+
+    #[test]
+    fn test_invalid_empty_time() {
+        let mut lexer = Lexer::new("@time: C D");
+        let result = lexer.tokenize();
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        match err {
+            GenError::ParseError { message, .. } => {
+                assert!(message.contains("requires a time signature"));
             }
             _ => panic!("Expected ParseError"),
         }
