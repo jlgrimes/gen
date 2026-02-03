@@ -1,5 +1,5 @@
 import Soundfont from 'soundfont-player';
-import type { PlaybackData } from '../types';
+import type { PlaybackData, TempoChange } from '../types';
 
 export type PlaybackState = 'stopped' | 'playing' | 'paused';
 
@@ -9,6 +9,72 @@ function midiToNoteName(midi: number): string {
   const octave = Math.floor(midi / 12) - 1;
   const noteName = noteNames[midi % 12];
   return `${noteName}${octave}`;
+}
+
+/**
+ * Convert a beat position to seconds, accounting for tempo changes.
+ *
+ * @param beat - The beat position to convert
+ * @param initialTempo - The starting tempo in BPM
+ * @param tempoChanges - Array of tempo changes sorted by beat position
+ * @returns Time in seconds
+ */
+function beatToSeconds(beat: number, initialTempo: number, tempoChanges: TempoChange[]): number {
+  let seconds = 0;
+  let currentBeat = 0;
+  let currentTempo = initialTempo;
+
+  for (const change of tempoChanges) {
+    if (change.beat >= beat) {
+      // Target beat is before this tempo change
+      break;
+    }
+    // Add time from currentBeat to this tempo change at currentTempo
+    const beatsAtThisTempo = change.beat - currentBeat;
+    seconds += beatsAtThisTempo / (currentTempo / 60);
+    currentBeat = change.beat;
+    currentTempo = change.tempo;
+  }
+
+  // Add remaining beats at the current tempo
+  const remainingBeats = beat - currentBeat;
+  seconds += remainingBeats / (currentTempo / 60);
+
+  return seconds;
+}
+
+/**
+ * Convert seconds to beat position, accounting for tempo changes.
+ *
+ * @param seconds - The time in seconds to convert
+ * @param initialTempo - The starting tempo in BPM
+ * @param tempoChanges - Array of tempo changes sorted by beat position
+ * @returns Beat position
+ */
+function secondsToBeat(seconds: number, initialTempo: number, tempoChanges: TempoChange[]): number {
+  let currentSeconds = 0;
+  let currentBeat = 0;
+  let currentTempo = initialTempo;
+
+  for (const change of tempoChanges) {
+    // Calculate time from currentBeat to this tempo change
+    const beatsAtThisTempo = change.beat - currentBeat;
+    const secondsAtThisTempo = beatsAtThisTempo / (currentTempo / 60);
+
+    if (currentSeconds + secondsAtThisTempo >= seconds) {
+      // Target seconds is within this tempo section
+      const remainingSeconds = seconds - currentSeconds;
+      return currentBeat + remainingSeconds * (currentTempo / 60);
+    }
+
+    currentSeconds += secondsAtThisTempo;
+    currentBeat = change.beat;
+    currentTempo = change.tempo;
+  }
+
+  // Target is after all tempo changes
+  const remainingSeconds = seconds - currentSeconds;
+  return currentBeat + remainingSeconds * (currentTempo / 60);
 }
 
 export class PlaybackEngine {
@@ -139,9 +205,13 @@ export class PlaybackEngine {
     this.onProgressCallback = onProgress;
     this.onEndCallback = onEnd;
     this.startTime = this.audioContext.currentTime - this.pausedAt;
-    console.log('[Playback] Tempo from backend:', data.tempo, 'BPM');
-    const beatsPerSecond = data.tempo / 60;
-    console.log('[Playback] Beats per second:', beatsPerSecond);
+    console.log('[Playback] Initial tempo from backend:', data.tempo, 'BPM');
+    if (data.tempoChanges && data.tempoChanges.length > 0) {
+      console.log('[Playback] Tempo changes:', data.tempoChanges);
+    }
+
+    // Get tempo changes (empty array if none)
+    const tempoChanges = data.tempoChanges || [];
 
     // Calculate total duration
     const maxNoteEnd = data.notes.length > 0
@@ -161,10 +231,15 @@ export class PlaybackEngine {
 
     for (const note of data.notes) {
       // Only use swungStartTime if swing is explicitly enabled in the YAML metadata
-      const startTime = data.swing ? note.swungStartTime : note.startTime;
-      const timeInSeconds = startTime / beatsPerSecond;
-      const durationInSeconds = note.duration / beatsPerSecond;
-      const absoluteTime = this.audioContext.currentTime + startBuffer + timeInSeconds - this.pausedAt;
+      const startBeat = data.swing ? note.swungStartTime : note.startTime;
+      const endBeat = startBeat + note.duration;
+
+      // Convert beats to seconds accounting for tempo changes
+      const startSeconds = beatToSeconds(startBeat, data.tempo, tempoChanges);
+      const endSeconds = beatToSeconds(endBeat, data.tempo, tempoChanges);
+      const durationInSeconds = endSeconds - startSeconds;
+
+      const absoluteTime = this.audioContext.currentTime + startBuffer + startSeconds - this.pausedAt;
 
       // Only schedule notes that haven't passed yet
       if (absoluteTime > this.audioContext.currentTime) {
@@ -197,9 +272,14 @@ export class PlaybackEngine {
 
     // Schedule all chord notes (always on piano)
     for (const chord of data.chords) {
-      const timeInSeconds = chord.startTime / beatsPerSecond;
-      const durationInSeconds = chord.duration / beatsPerSecond;
-      const absoluteTime = this.audioContext.currentTime + startBuffer + timeInSeconds - this.pausedAt;
+      const endBeat = chord.startTime + chord.duration;
+
+      // Convert beats to seconds accounting for tempo changes
+      const startSeconds = beatToSeconds(chord.startTime, data.tempo, tempoChanges);
+      const endSeconds = beatToSeconds(endBeat, data.tempo, tempoChanges);
+      const durationInSeconds = endSeconds - startSeconds;
+
+      const absoluteTime = this.audioContext.currentTime + startBuffer + startSeconds - this.pausedAt;
 
       // Only schedule chords that haven't passed yet
       if (absoluteTime > this.audioContext.currentTime) {
@@ -218,14 +298,16 @@ export class PlaybackEngine {
       }
     }
 
-    // Progress tracking
+    // Progress tracking - need to track elapsed seconds and convert to beats
     const updateProgress = () => {
       if (this.state !== 'playing') return;
 
       const elapsed = this.audioContext.currentTime - this.startTime;
       // Subtract the start buffer to sync with audio scheduling
       const adjustedElapsed = Math.max(0, elapsed - startBuffer);
-      this.currentBeat = adjustedElapsed * beatsPerSecond;
+
+      // Convert elapsed seconds to beats accounting for tempo changes
+      this.currentBeat = secondsToBeat(adjustedElapsed, data.tempo, tempoChanges);
 
       if (this.onProgressCallback) {
         this.onProgressCallback(this.currentBeat);
@@ -290,8 +372,9 @@ export class PlaybackEngine {
 
     if (!this.currentData) return;
 
-    // Set position
-    this.pausedAt = beat / (this.currentData.tempo / 60);
+    // Set position - convert beat to seconds accounting for tempo changes
+    const tempoChanges = this.currentData.tempoChanges || [];
+    this.pausedAt = beatToSeconds(beat, this.currentData.tempo, tempoChanges);
     this.currentBeat = beat;
 
     // Resume if was playing

@@ -13,7 +13,7 @@
 //! - **Pitch modifiers**: `#` (sharp), `b` (flat), `%` (natural), `^` (up octave), `_` (down octave)
 //! - **Tuplets**: `[`, `]`, numbers (2-9)
 //! - **Ties**: `-` (hyphen)
-//! - **Slurs**: `(`, `)`
+//! - **Slurs**: `[~` (start), `~]` (end)
 //! - **Repeats**: `||:` (start), `:||` (end)
 //! - **Endings**: `|1`, `|2` (first/second endings)
 //! - **Structure**: Newline, whitespace, `---` (metadata delimiter)

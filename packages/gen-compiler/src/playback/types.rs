@@ -97,15 +97,31 @@ pub enum SwingType {
     Sixteenth,
 }
 
+/// A tempo change event during playback
+///
+/// Tracks when the tempo changes mid-score (via @tempo: annotations).
+/// The frontend uses these events to adjust playback speed at the right time.
+///
+/// # Fields
+/// - `beat`: The beat position (in quarter notes) when this tempo takes effect
+/// - `tempo`: The new tempo in BPM (quarter note = 1 beat)
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TempoChange {
+    pub beat: f64,
+    pub tempo: u16,
+}
+
 /// Playback data for an entire score
 ///
 /// Contains all information needed to play back a score with audio and visual highlighting.
 ///
 /// # Fields
-/// - `tempo`: Tempo in BPM (beats per minute, where beat = quarter note)
+/// - `tempo`: Initial tempo in BPM (beats per minute, where beat = quarter note)
 /// - `notes`: All melody notes with timing and OSMD matching info
 /// - `chords`: Chord accompaniment (always piano, from {chord} annotations)
 /// - `swing`: Optional swing feel (eighth or sixteenth notes)
+/// - `tempo_changes`: List of tempo change events (from @tempo: annotations)
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PlaybackData {
@@ -114,4 +130,6 @@ pub struct PlaybackData {
     pub chords: Vec<PlaybackChord>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub swing: Option<SwingType>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tempo_changes: Vec<TempoChange>,
 }

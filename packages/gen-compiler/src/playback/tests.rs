@@ -260,6 +260,53 @@ C D E F"#;
 }
 
 #[test]
+fn test_tempo_change_mid_score() {
+    // Test mid-score tempo change via @tempo: annotation
+    let source = r#"---
+tempo: 120
+---
+C D E F
+@tempo:180 G A B ^C"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    // Initial tempo should be 120 BPM
+    assert_eq!(data.tempo, 120);
+
+    // Should have one tempo change
+    assert_eq!(data.tempo_changes.len(), 1);
+
+    // Tempo change should occur at beat 4 (after first measure of 4 quarter notes)
+    let change = &data.tempo_changes[0];
+    assert!((change.beat - 4.0).abs() < 0.001, "Tempo change should be at beat 4, got {}", change.beat);
+    assert_eq!(change.tempo, 180);
+}
+
+#[test]
+fn test_tempo_change_half_note() {
+    // Test @tempo:108p (half note = 108) which should convert to quarter = 216
+    let source = r#"---
+tempo: 120
+---
+C D E F
+@tempo:108p G A B ^C"#;
+    let result = generate_playback_data(source, "treble", 0, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    // Initial tempo should be 120 BPM
+    assert_eq!(data.tempo, 120);
+
+    // Should have one tempo change
+    assert_eq!(data.tempo_changes.len(), 1);
+
+    // Tempo change: half note = 108 means quarter note = 216
+    let change = &data.tempo_changes[0];
+    assert_eq!(change.tempo, 216);
+}
+
+#[test]
 fn test_playback_bass_clef() {
     let source = "C D E";
     let result = generate_playback_data(source, "bass", 0, None, None);

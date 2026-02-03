@@ -8,7 +8,7 @@ use crate::error::GenError;
 use crate::musicxml::DIVISIONS;
 use crate::parser::parse;
 use super::chord_parser::parse_chord_symbol;
-use super::types::{PlaybackData, PlaybackNote, PlaybackChord, SwingType};
+use super::types::{PlaybackData, PlaybackNote, PlaybackChord, SwingType, TempoChange};
 
 /// Apply swing timing to a note's start time.
 ///
@@ -307,6 +307,7 @@ pub fn generate_playback_data(
     let mut current_time = 0.0;      // Playback time (triplet-adjusted)
     let mut notes = Vec::new();
     let mut chords = Vec::new();
+    let mut tempo_changes = Vec::new();
     let mut current_key = score.metadata.key_signature.clone();
     // Track pending ties by MIDI note: maps midi_note -> (note index in notes vec, accumulated duration)
     let mut pending_ties: std::collections::HashMap<u8, (usize, f64)> = std::collections::HashMap::new();
@@ -370,6 +371,14 @@ pub fn generate_playback_data(
         // Check for key changes
         if let Some(new_key) = &measure.key_change {
             current_key = new_key.clone();
+        }
+
+        // Check for tempo changes
+        if let Some(new_tempo) = &measure.tempo_change {
+            tempo_changes.push(TempoChange {
+                beat: current_time,
+                tempo: new_tempo.to_quarter_note_bpm() as u16,
+            });
         }
 
         // Track sticky accidentals within this measure
@@ -618,6 +627,7 @@ pub fn generate_playback_data(
         notes,
         chords,
         swing,
+        tempo_changes,
     })
 }
 
@@ -626,6 +636,7 @@ pub fn generate_playback_data(
 fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenError> {
     let mut notes = Vec::new();
     let mut chords = Vec::new();
+    let mut tempo_changes = Vec::new();
 
     let osmd_to_quarter_multiplier = 4.0 / score.metadata.time_signature.beat_type as f64;
 
@@ -707,6 +718,16 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
             // Check for key changes
             if let Some(new_key) = &measure.key_change {
                 current_key = new_key.clone();
+            }
+
+            // Check for tempo changes (only collect from first part to avoid duplicates)
+            if part_idx == 0 {
+                if let Some(new_tempo) = &measure.tempo_change {
+                    tempo_changes.push(TempoChange {
+                        beat: current_time,
+                        tempo: new_tempo.to_quarter_note_bpm() as u16,
+                    });
+                }
             }
 
             // Track sticky accidentals within this measure
@@ -952,5 +973,6 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
         notes,
         chords,
         swing,
+        tempo_changes,
     })
 }

@@ -65,11 +65,17 @@ export interface PlaybackChord {
 
 export type SwingType = 'eighth' | 'sixteenth';
 
+export interface TempoChange {
+  beat: number;   // beat position when tempo changes
+  tempo: number;  // new tempo in BPM
+}
+
 export interface PlaybackData {
-  tempo: number;      // BPM
+  tempo: number;      // Initial BPM
   notes: PlaybackNote[];
   chords: PlaybackChord[];  // chord accompaniment (always piano)
   swing?: SwingType;  // optional swing feel
+  tempoChanges?: TempoChange[];  // mid-score tempo changes
 }
 
 export interface PlaybackResult {
