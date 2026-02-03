@@ -14,6 +14,7 @@ export type {
   CompileError,
   CompileOptions,
   ScoreInfo,
+  ScoresAdapter,
   PlaybackAdapter,
   PlaybackResult,
   PlaybackData,
@@ -22,3 +23,8 @@ export type {
   SwingType,
   UrlAdapter,
 } from './types';
+export {
+  fetchRemoteScores,
+  createRemoteScoresAdapter,
+  createLocalScoresAdapter,
+} from './lib/remoteScores';

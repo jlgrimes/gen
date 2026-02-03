@@ -56,8 +56,9 @@ fn compile_gen_with_mod_points(
     octave_shift: i8,
     instrument_group: Option<&str>,
     transpose_key: Option<&str>,
+    additional_transpose: Option<i8>,
 ) -> CompileResult {
-    match gen::compile_with_mod_points(source, clef, octave_shift, instrument_group, transpose_key) {
+    match gen::compile_with_mod_points(source, clef, octave_shift, instrument_group, transpose_key, additional_transpose) {
         Ok(xml) => CompileResult::Success { xml },
         Err(e) => CompileResult::Error {
             error: error_to_compile_error(e),
@@ -81,8 +82,9 @@ fn generate_playback_data(
     octave_shift: i8,
     instrument_group: Option<&str>,
     transpose_key: Option<&str>,
+    additional_transpose: Option<i8>,
 ) -> PlaybackResult {
-    match gen::generate_playback_data(source, clef, octave_shift, instrument_group, transpose_key) {
+    match gen::generate_playback_data(source, clef, octave_shift, instrument_group, transpose_key, additional_transpose) {
         Ok(data) => PlaybackResult::Success { data },
         Err(e) => PlaybackResult::Error {
             error: error_to_compile_error(e),

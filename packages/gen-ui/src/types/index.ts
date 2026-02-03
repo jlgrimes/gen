@@ -15,6 +15,7 @@ export interface CompileOptions {
   octaveShift: number;
   instrumentGroup?: InstrumentGroup;
   transposeKey?: 'C' | 'Bb' | 'Eb' | 'F';  // Which key to transpose to (C = concert pitch)
+  additionalTranspose?: number;  // Additional chromatic transposition in semitones (-12 to +12), stacks on top of transposeKey
 }
 
 export interface CompileResult {
@@ -90,4 +91,8 @@ export interface PlaybackAdapter {
 
 export interface UrlAdapter {
   openExternal(url: string): Promise<void>;
+}
+
+export interface ScoresAdapter {
+  fetchScores(): Promise<ScoreInfo[]>;
 }
