@@ -2,13 +2,19 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { Analytics } from '@vercel/analytics/react';
 import { GenApp } from 'gen-ui';
-import { wasmCompiler, browserFiles, wasmPlayback } from './adapters';
-import { scores } from 'gen-scores';
+import { wasmCompiler, browserFiles, wasmPlayback, browserStorage } from './adapters';
+import { scores as examples } from 'gen-scores';
 import './app.css';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
-    <GenApp compiler={wasmCompiler} files={browserFiles} playback={wasmPlayback} scores={scores} />
+    <GenApp
+      compiler={wasmCompiler}
+      files={browserFiles}
+      playback={wasmPlayback}
+      examples={examples}
+      storage={browserStorage}
+    />
     <Analytics />
   </React.StrictMode>
 );

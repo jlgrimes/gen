@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import { GenApp, fetchRemoteScores, type ScoreInfo } from 'gen-ui';
-import { tauriCompiler, tauriFiles, tauriPlayback, tauriUrl } from './adapters';
+import { tauriCompiler, tauriFiles, tauriPlayback, tauriUrl, tauriStorage } from './adapters';
 import { scores as localScores } from 'gen-scores';
 import './app.css';
 
@@ -9,7 +9,7 @@ import './app.css';
 const SCORES_API_URL = import.meta.env.VITE_SCORES_API_URL as string | undefined;
 
 function App() {
-  const [scores, setScores] = useState<ScoreInfo[]>(localScores);
+  const [examples, setExamples] = useState<ScoreInfo[]>(localScores);
   const [isLoading, setIsLoading] = useState(!!SCORES_API_URL);
   const [error, setError] = useState<string | null>(null);
   const hasFetched = useRef(false);
@@ -21,10 +21,10 @@ function App() {
 
     hasFetched.current = true;
 
-    // Fetch remote scores
+    // Fetch remote scores as examples
     fetchRemoteScores(SCORES_API_URL)
       .then(remoteScores => {
-        setScores(remoteScores);
+        setExamples(remoteScores);
         setError(null);
       })
       .catch(err => {
@@ -59,7 +59,8 @@ function App() {
         files={tauriFiles}
         playback={tauriPlayback}
         url={tauriUrl}
-        scores={scores}
+        examples={examples}
+        storage={tauriStorage}
       />
     </>
   );

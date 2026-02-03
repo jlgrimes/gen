@@ -56,6 +56,7 @@ interface GenMonacoEditorProps {
   instrumentGroup?: InstrumentGroup;
   modPointsForGroup?: Map<number, number>;
   onModPointToggle?: (line: number, currentShift: number | null) => void;
+  autoFocus?: boolean;
 }
 
 export function GenMonacoEditor({
@@ -66,6 +67,7 @@ export function GenMonacoEditor({
   instrumentGroup: _instrumentGroup,
   modPointsForGroup: _modPointsForGroup,
   onModPointToggle: _onModPointToggle,
+  autoFocus = false,
 }: GenMonacoEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -128,6 +130,11 @@ export function GenMonacoEditor({
         valueRef.current = newValue;
         onChange(newValue);
       });
+
+      // Auto-focus if requested
+      if (autoFocus) {
+        editor.focus();
+      }
     })();
 
     return () => {

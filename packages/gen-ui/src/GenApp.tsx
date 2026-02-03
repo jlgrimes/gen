@@ -23,6 +23,8 @@ import type {
   InstrumentGroup,
   ModPoints,
   UrlAdapter,
+  StorageAdapter,
+  UserDocument,
 } from './types';
 import { PlaybackEngine } from './lib/playback';
 import { PlaybackHighlightController } from './lib/playbackHighlightController';
@@ -373,7 +375,8 @@ export interface GenAppProps {
   files: FileAdapter;
   playback?: PlaybackAdapter;
   url?: UrlAdapter;
-  scores: ScoreInfo[];
+  examples: ScoreInfo[];
+  storage?: StorageAdapter;
 }
 
 export function GenApp({
@@ -381,15 +384,22 @@ export function GenApp({
   files,
   playback,
   url,
-  scores,
+  examples,
+  storage,
 }: GenAppProps) {
   const { isTablet, isMobileOrTablet } = useBreakpoint();
 
   // Get initial values from URL
   const initialParams = useMemo(() => getUrlParams(), []);
 
+  // Document state management
+  const [currentDocument, setCurrentDocument] = useState<UserDocument | null>(null);
+  const [userDocuments, setUserDocuments] = useState<UserDocument[]>([]);
+  const [isDirty, setIsDirty] = useState(false);
+  const autoSaveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+
   const [genSource, setGenSource] = useState('');
-  const [selectedScore, setSelectedScore] = useState<string | null>(
+  const [selectedExample, setSelectedExample] = useState<string | null>(
     initialParams.score,
   );
   const [error, setError] = useState<CompileError | null>(null);
@@ -536,32 +546,212 @@ export function GenApp({
     }
   }, [isMobileOrTablet]);
 
-  // Load score from URL or default to first score
+  // Load user documents from storage on mount
   useEffect(() => {
-    if (scores.length === 0) return;
+    if (storage) {
+      storage.listDocuments().then(setUserDocuments);
+    }
+  }, [storage]);
 
-    // Try to find score from URL
-    if (selectedScore) {
-      const score = scores.find(s => s.name === selectedScore);
-      if (score) {
-        setGenSource(score.content);
+  // Load example from URL on initial mount
+  useEffect(() => {
+    if (examples.length === 0) return;
+
+    // Try to find example from URL
+    if (selectedExample) {
+      const example = examples.find(s => s.name === selectedExample);
+      if (example) {
+        setGenSource(example.content);
+        setCurrentDocument(null); // Viewing example, not a document
         return;
       }
     }
 
-    // Default to first score
-    setGenSource(scores[0].content);
-    setSelectedScore(scores[0].name);
-  }, [scores, selectedScore]);
+    // Default: start with empty document (Word-like behavior)
+    setGenSource('');
+    setCurrentDocument(null);
+    setSelectedExample(null);
+  }, []);  // Only run once on mount
 
-  // Sync URL when score or instrument changes
+  // Track dirty state when source changes
+  const handleSourceChange = useCallback((newSource: string) => {
+    setGenSource(newSource);
+    if (currentDocument && newSource !== currentDocument.content) {
+      setIsDirty(true);
+    } else if (!currentDocument && newSource.trim() !== '') {
+      setIsDirty(true);
+    }
+  }, [currentDocument]);
+
+  // Auto-save for existing documents
+  useEffect(() => {
+    if (!storage || !currentDocument || !isDirty) return;
+
+    // Clear existing timeout
+    if (autoSaveTimeoutRef.current) {
+      clearTimeout(autoSaveTimeoutRef.current);
+    }
+
+    // Set new auto-save timeout (2 seconds after last edit)
+    autoSaveTimeoutRef.current = setTimeout(async () => {
+      const updated = { ...currentDocument, content: genSource, updatedAt: Date.now() };
+      await storage.saveDocument(updated);
+      setCurrentDocument(updated);
+      setIsDirty(false);
+      // Refresh document list
+      const docs = await storage.listDocuments();
+      setUserDocuments(docs);
+    }, 2000);
+
+    return () => {
+      if (autoSaveTimeoutRef.current) {
+        clearTimeout(autoSaveTimeoutRef.current);
+      }
+    };
+  }, [storage, currentDocument, genSource, isDirty]);
+
+  // New document handler
+  const handleNewDocument = useCallback(() => {
+    if (isDirty && !confirm('You have unsaved changes. Create new document anyway?')) {
+      return;
+    }
+    setCurrentDocument(null);
+    setGenSource('');
+    setSelectedExample(null);
+    setIsDirty(false);
+    // Reset playback
+    playbackEngineRef.current?.stop();
+    highlightControllerRef.current?.reset();
+    setIsPlaying(false);
+    setCurrentBeat(0);
+  }, [isDirty]);
+
+  // Save document handler
+  const handleSave = useCallback(async () => {
+    if (!storage) return;
+
+    let doc: UserDocument;
+    if (currentDocument) {
+      doc = { ...currentDocument, content: genSource, updatedAt: Date.now() };
+    } else {
+      // New document - prompt for name
+      const name = prompt('Enter score name:', 'Untitled Score');
+      if (!name) return;
+      doc = {
+        id: crypto.randomUUID(),
+        name,
+        content: genSource,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+    }
+
+    await storage.saveDocument(doc);
+    setCurrentDocument(doc);
+    setIsDirty(false);
+    setSelectedExample(null); // No longer viewing an example
+
+    // Refresh document list
+    const docs = await storage.listDocuments();
+    setUserDocuments(docs);
+  }, [storage, currentDocument, genSource]);
+
+  // Load user document handler
+  const handleDocumentSelect = useCallback((doc: UserDocument) => {
+    if (isDirty && !confirm('You have unsaved changes. Load document anyway?')) {
+      return;
+    }
+    setCurrentDocument(doc);
+    setGenSource(doc.content);
+    setSelectedExample(null);
+    setIsDirty(false);
+    // Reset playback
+    playbackEngineRef.current?.stop();
+    highlightControllerRef.current?.reset();
+    setIsPlaying(false);
+    setCurrentBeat(0);
+  }, [isDirty]);
+
+  // Delete document handler
+  const handleDocumentDelete = useCallback(async (id: string) => {
+    if (!storage) return;
+    if (!confirm('Are you sure you want to delete this document?')) return;
+
+    await storage.deleteDocument(id);
+
+    // If deleting current document, clear editor
+    if (currentDocument?.id === id) {
+      setCurrentDocument(null);
+      setGenSource('');
+      setIsDirty(false);
+    }
+
+    // Refresh document list
+    const docs = await storage.listDocuments();
+    setUserDocuments(docs);
+  }, [storage, currentDocument]);
+
+  // Import document handler
+  const handleImportDocument = useCallback(async () => {
+    if (!storage) return;
+    const imported = await storage.importFromFile();
+    if (imported) {
+      await storage.saveDocument(imported);
+      setCurrentDocument(imported);
+      setGenSource(imported.content);
+      setSelectedExample(null);
+      setIsDirty(false);
+      // Refresh document list
+      const docs = await storage.listDocuments();
+      setUserDocuments(docs);
+    }
+  }, [storage]);
+
+  // Load example handler (from sidebar)
+  const handleExampleSelect = useCallback((example: ScoreInfo) => {
+    if (isDirty && !confirm('You have unsaved changes. Load example anyway?')) {
+      return;
+    }
+    setCurrentDocument(null); // Not a user document
+    setGenSource(example.content);
+    setSelectedExample(example.name);
+    setIsDirty(false);
+    // Reset playback
+    playbackEngineRef.current?.stop();
+    highlightControllerRef.current?.reset();
+    setIsPlaying(false);
+    setCurrentBeat(0);
+  }, [isDirty]);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+        e.preventDefault();
+        handleSave();
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'n') {
+        e.preventDefault();
+        handleNewDocument();
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'o') {
+        e.preventDefault();
+        handleImportDocument();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [handleSave, handleNewDocument, handleImportDocument]);
+
+  // Sync URL when example or instrument changes (for examples only)
   useEffect(() => {
     const instrumentId =
       instrumentIndex < INSTRUMENT_PRESETS.length
         ? INSTRUMENT_PRESETS[instrumentIndex].id
         : null;
-    updateUrl(selectedScore, instrumentId);
-  }, [selectedScore, instrumentIndex]);
+    updateUrl(selectedExample, instrumentId);
+  }, [selectedExample, instrumentIndex]);
 
   // Initialize playback engine
   useEffect(() => {
@@ -863,21 +1053,11 @@ export function GenApp({
     };
   }, [playbackData, osmdRenderCount]);
 
-  const handleScoreSelect = useCallback((score: ScoreInfo) => {
-    setGenSource(score.content);
-    setSelectedScore(score.name);
-    // Reset playback state when changing songs
-    playbackEngineRef.current?.stop();
-    highlightControllerRef.current?.reset();
-    setIsPlaying(false);
-    setCurrentBeat(0);
-  }, []);
-
   const exportToPdf = useCallback(async () => {
     const svgs = sheetMusicRef.current?.querySelectorAll('svg');
     if (!svgs || svgs.length === 0) return;
 
-    const baseName = selectedScore?.replace(/\.gen$/, '') || 'score';
+    const baseName = currentDocument?.name || selectedExample?.replace(/\.gen$/, '') || 'score';
 
     // Create PDF with letter size in mm (like OSMD demo does)
     const pdf = new jsPDF({
@@ -902,7 +1082,7 @@ export function GenApp({
     // Get PDF as array buffer and save via adapter
     const pdfData = pdf.output('arraybuffer');
     await files.savePdf(new Uint8Array(pdfData), `${baseName}.pdf`);
-  }, [selectedScore, files]);
+  }, [selectedExample, files]);
 
   // Editor header (always 30% width)
   const editorHeader = (
@@ -925,17 +1105,21 @@ export function GenApp({
     </div>
   );
 
+  // Auto-focus editor when it's a new/blank document
+  const shouldAutoFocus = !currentDocument && !selectedExample;
+
   // Editor body (only when visible)
   const editorBody = (
     <div className='w-[40%] h-full border-r border-border bg-white overflow-hidden'>
       <GenMonacoEditor
         value={genSource}
-        onChange={setGenSource}
+        onChange={handleSourceChange}
         error={error}
         placeholder='Select a score or start typing...'
         instrumentGroup={currentInstrumentGroup}
         modPointsForGroup={modPointsForGroup}
         onModPointToggle={handleModPointToggle}
+        autoFocus={shouldAutoFocus}
       />
     </div>
   );
@@ -1141,9 +1325,15 @@ export function GenApp({
           width={isTablet ? 'wide' : 'default'}
         >
           <Sidebar
-            scores={scores}
-            onScoreSelect={handleScoreSelect}
-            selectedScore={selectedScore}
+            userDocuments={userDocuments}
+            currentDocumentId={currentDocument?.id ?? null}
+            onDocumentSelect={handleDocumentSelect}
+            onDocumentDelete={handleDocumentDelete}
+            onNewDocument={handleNewDocument}
+            onImportDocument={handleImportDocument}
+            examples={examples}
+            selectedExample={selectedExample}
+            onExampleSelect={handleExampleSelect}
             onOpenDocs={url ? handleOpenDocs : undefined}
             variant='drawer'
             onClose={() => setIsDrawerOpen(false)}
@@ -1161,12 +1351,13 @@ export function GenApp({
         >
           <GenMonacoEditor
             value={genSource}
-            onChange={setGenSource}
+            onChange={handleSourceChange}
             error={error}
             placeholder='Select a score or start typing...'
             instrumentGroup={currentInstrumentGroup}
             modPointsForGroup={modPointsForGroup}
             onModPointToggle={handleModPointToggle}
+            autoFocus={shouldAutoFocus}
           />
         </EditorOverlay>
       )}
@@ -1174,9 +1365,15 @@ export function GenApp({
       {/* Desktop Sidebar - fixed on left */}
       {!isMobileOrTablet && (
         <Sidebar
-          scores={scores}
-          onScoreSelect={handleScoreSelect}
-          selectedScore={selectedScore}
+          userDocuments={userDocuments}
+          currentDocumentId={currentDocument?.id ?? null}
+          onDocumentSelect={handleDocumentSelect}
+          onDocumentDelete={handleDocumentDelete}
+          onNewDocument={handleNewDocument}
+          onImportDocument={handleImportDocument}
+          examples={examples}
+          selectedExample={selectedExample}
+          onExampleSelect={handleExampleSelect}
           isCollapsed={isSidebarCollapsed}
           onToggleCollapse={toggleSidebar}
           onOpenDocs={url ? handleOpenDocs : undefined}
@@ -1199,7 +1396,8 @@ export function GenApp({
                 <Menu size={20} />
               </button>
               <h2 className='font-semibold text-sm'>
-                {selectedScore?.split('/').pop()?.replace('.gen', '') || 'Gen'}
+                {currentDocument?.name || selectedExample?.split('/').pop()?.replace('.gen', '') || 'Untitled'}
+                {isDirty && ' *'}
               </h2>
             </div>
 

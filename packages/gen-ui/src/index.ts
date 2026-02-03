@@ -22,6 +22,8 @@ export type {
   PlaybackChord,
   SwingType,
   UrlAdapter,
+  StorageAdapter,
+  UserDocument,
 } from './types';
 export {
   fetchRemoteScores,

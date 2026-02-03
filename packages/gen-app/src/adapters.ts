@@ -1,6 +1,15 @@
 import { invoke } from '@tauri-apps/api/core';
-import { save } from '@tauri-apps/plugin-dialog';
-import { writeFile } from '@tauri-apps/plugin-fs';
+import { appDataDir, join } from '@tauri-apps/api/path';
+import { open, save } from '@tauri-apps/plugin-dialog';
+import {
+  exists,
+  mkdir,
+  readDir,
+  readTextFile,
+  writeTextFile,
+  writeFile,
+  remove,
+} from '@tauri-apps/plugin-fs';
 import type {
   CompilerAdapter,
   FileAdapter,
@@ -9,6 +18,8 @@ import type {
   PlaybackAdapter,
   PlaybackResult,
   UrlAdapter,
+  StorageAdapter,
+  UserDocument,
 } from 'gen-ui';
 
 export const tauriCompiler: CompilerAdapter = {
@@ -52,5 +63,103 @@ export const tauriPlayback: PlaybackAdapter = {
 export const tauriUrl: UrlAdapter = {
   async openExternal(url: string): Promise<void> {
     await invoke('open_external_url', { url });
+  },
+};
+
+// Helper to get the documents directory path
+async function getDocumentsDir(): Promise<string> {
+  const dataDir = await appDataDir();
+  return await join(dataDir, 'documents');
+}
+
+// Helper to ensure documents directory exists
+async function ensureDocumentsDir(): Promise<string> {
+  const docsDir = await getDocumentsDir();
+  if (!(await exists(docsDir))) {
+    await mkdir(docsDir, { recursive: true });
+  }
+  return docsDir;
+}
+
+export const tauriStorage: StorageAdapter = {
+  async listDocuments(): Promise<UserDocument[]> {
+    const docsDir = await getDocumentsDir();
+
+    if (!(await exists(docsDir))) {
+      return [];
+    }
+
+    const entries = await readDir(docsDir);
+    const documents: UserDocument[] = [];
+
+    for (const entry of entries) {
+      if (entry.name?.endsWith('.json')) {
+        try {
+          const filePath = await join(docsDir, entry.name);
+          const content = await readTextFile(filePath);
+          documents.push(JSON.parse(content));
+        } catch {
+          // Skip invalid files
+        }
+      }
+    }
+
+    return documents.sort((a, b) => b.updatedAt - a.updatedAt);
+  },
+
+  async getDocument(id: string): Promise<UserDocument | null> {
+    const docsDir = await getDocumentsDir();
+    const filePath = await join(docsDir, `${id}.json`);
+
+    if (!(await exists(filePath))) {
+      return null;
+    }
+
+    const content = await readTextFile(filePath);
+    return JSON.parse(content);
+  },
+
+  async saveDocument(doc: UserDocument): Promise<void> {
+    const docsDir = await ensureDocumentsDir();
+    const filePath = await join(docsDir, `${doc.id}.json`);
+    await writeTextFile(filePath, JSON.stringify(doc, null, 2));
+  },
+
+  async deleteDocument(id: string): Promise<void> {
+    const docsDir = await getDocumentsDir();
+    const filePath = await join(docsDir, `${id}.json`);
+    if (await exists(filePath)) {
+      await remove(filePath);
+    }
+  },
+
+  async exportToFile(doc: UserDocument): Promise<void> {
+    const filePath = await save({
+      defaultPath: `${doc.name}.gen`,
+      filters: [{ name: 'Gen Score', extensions: ['gen'] }],
+    });
+    if (filePath) {
+      await writeTextFile(filePath, doc.content);
+    }
+  },
+
+  async importFromFile(): Promise<UserDocument | null> {
+    const filePath = await open({
+      filters: [{ name: 'Gen Score', extensions: ['gen'] }],
+      multiple: false,
+    });
+
+    if (filePath && typeof filePath === 'string') {
+      const content = await readTextFile(filePath);
+      const name = filePath.split('/').pop()?.replace('.gen', '') || 'Imported Score';
+      return {
+        id: crypto.randomUUID(),
+        name,
+        content,
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+    }
+    return null;
   },
 };

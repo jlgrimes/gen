@@ -97,3 +97,24 @@ export interface UrlAdapter {
 export interface ScoresAdapter {
   fetchScores(): Promise<ScoreInfo[]>;
 }
+
+// User document types for document-centric interface
+export interface UserDocument {
+  id: string;           // UUID
+  name: string;         // Display name (e.g., "My First Song")
+  content: string;      // Gen source code
+  createdAt: number;    // Unix timestamp
+  updatedAt: number;    // Unix timestamp
+}
+
+export interface StorageAdapter {
+  // Document CRUD operations
+  listDocuments(): Promise<UserDocument[]>;
+  getDocument(id: string): Promise<UserDocument | null>;
+  saveDocument(doc: UserDocument): Promise<void>;
+  deleteDocument(id: string): Promise<void>;
+
+  // File system operations (import/export)
+  exportToFile(doc: UserDocument): Promise<void>;
+  importFromFile(): Promise<UserDocument | null>;
+}

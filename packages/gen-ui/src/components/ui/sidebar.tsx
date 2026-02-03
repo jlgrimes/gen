@@ -1,12 +1,23 @@
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
-import { File, Music, Folder, ChevronRight, PanelLeftClose, PanelLeft, BookOpen } from "lucide-react";
-import type { ScoreInfo } from "../../types";
+import { File, Music, Folder, ChevronRight, PanelLeftClose, PanelLeft, BookOpen, Plus, Upload, Trash2 } from "lucide-react";
+import type { ScoreInfo, UserDocument } from "../../types";
 
 interface SidebarProps {
-  scores: ScoreInfo[];
-  onScoreSelect: (score: ScoreInfo) => void;
-  selectedScore: string | null;
+  // User documents (editable, persisted)
+  userDocuments: UserDocument[];
+  currentDocumentId: string | null;
+  onDocumentSelect: (doc: UserDocument) => void;
+  onDocumentDelete: (id: string) => void;
+  onNewDocument: () => void;
+  onImportDocument: () => void;
+
+  // Examples (read-only, from gen-scores)
+  examples: ScoreInfo[];
+  selectedExample: string | null;
+  onExampleSelect: (score: ScoreInfo) => void;
+
+  // Layout
   isCollapsed?: boolean;
   onToggleCollapse?: () => void;
   onOpenDocs?: () => void;
@@ -112,15 +123,121 @@ function FolderItem({
   );
 }
 
-export function Sidebar({ scores, onScoreSelect, selectedScore, isCollapsed, onToggleCollapse, onOpenDocs, variant = 'fixed', onClose }: SidebarProps) {
-  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
-  const tree = buildFolderTree(scores);
+function DocumentItem({
+  document,
+  isSelected,
+  onSelect,
+  onDelete,
+}: {
+  document: UserDocument;
+  isSelected: boolean;
+  onSelect: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <li className="group">
+      <button
+        onClick={onSelect}
+        className={cn(
+          "w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-sidebar-foreground",
+          isSelected
+            ? "bg-sidebar-accent font-medium"
+            : "hover:bg-sidebar-accent"
+        )}
+      >
+        <File className="h-4 w-4 shrink-0 text-muted-foreground" />
+        <span className="truncate flex-1 text-left">{document.name}</span>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete();
+          }}
+          className="opacity-0 group-hover:opacity-100 p-1 hover:bg-sidebar-border rounded transition-opacity"
+          title="Delete document"
+        >
+          <Trash2 className="h-3 w-3 text-muted-foreground" />
+        </button>
+      </button>
+    </li>
+  );
+}
 
-  // Auto-expand folders containing the selected score
+function ExamplesSection({
+  examples,
+  selectedExample,
+  onExampleSelect,
+  expandedFolders,
+  toggleFolder,
+  variant,
+}: {
+  examples: ScoreInfo[];
+  selectedExample: string | null;
+  onExampleSelect: (score: ScoreInfo) => void;
+  expandedFolders: Set<string>;
+  toggleFolder: (path: string) => void;
+  variant: 'fixed' | 'drawer';
+}) {
+  const tree = buildFolderTree(examples);
+  const sortedFolders = [...tree.folders.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+  const sortedRootFiles = [...tree.files].sort((a, b) => a.name.localeCompare(b.name));
+
+  return (
+    <ul className="space-y-0.5">
+      {sortedFolders.map(([name, folder]) => (
+        <FolderItem
+          key={name}
+          node={folder}
+          depth={0}
+          onScoreSelect={onExampleSelect}
+          selectedScore={selectedExample}
+          expandedFolders={expandedFolders}
+          toggleFolder={toggleFolder}
+        />
+      ))}
+      {sortedRootFiles.map((score) => (
+        <li key={score.name}>
+          <button
+            onClick={() => onExampleSelect(score)}
+            className={cn(
+              "w-full flex items-center gap-2 py-1.5 text-sm rounded-md text-sidebar-foreground",
+              selectedExample === score.name
+                ? "bg-sidebar-accent font-medium"
+                : "hover:bg-sidebar-accent",
+              variant === 'drawer' ? "px-3 py-2.5" : "px-3"
+            )}
+          >
+            <File className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <span className="truncate">{score.name}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function Sidebar({
+  userDocuments,
+  currentDocumentId,
+  onDocumentSelect,
+  onDocumentDelete,
+  onNewDocument,
+  onImportDocument,
+  examples,
+  selectedExample,
+  onExampleSelect,
+  isCollapsed,
+  onToggleCollapse,
+  onOpenDocs,
+  variant = 'fixed',
+  onClose,
+}: SidebarProps) {
+  const [expandedFolders, setExpandedFolders] = useState<Set<string>>(() => new Set());
+
+  // Auto-expand folders containing the selected example
   useEffect(() => {
-    if (selectedScore && selectedScore.includes("/")) {
-      const parts = selectedScore.split("/");
-      const foldersToExpand = parts.slice(0, -1); // All parts except the filename
+    if (selectedExample && selectedExample.includes("/")) {
+      const parts = selectedExample.split("/");
+      const foldersToExpand = parts.slice(0, -1);
       setExpandedFolders((prev) => {
         const next = new Set(prev);
         for (const folder of foldersToExpand) {
@@ -129,7 +246,7 @@ export function Sidebar({ scores, onScoreSelect, selectedScore, isCollapsed, onT
         return next;
       });
     }
-  }, [selectedScore]);
+  }, [selectedExample]);
 
   const toggleFolder = (path: string) => {
     setExpandedFolders((prev) => {
@@ -143,54 +260,83 @@ export function Sidebar({ scores, onScoreSelect, selectedScore, isCollapsed, onT
     });
   };
 
-  const sortedFolders = [...tree.folders.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  const sortedRootFiles = [...tree.files].sort((a, b) => a.name.localeCompare(b.name));
+  const handleDocumentSelectAndClose = (doc: UserDocument) => {
+    onDocumentSelect(doc);
+    onClose?.();
+  };
+
+  const handleExampleSelectAndClose = (score: ScoreInfo) => {
+    onExampleSelect(score);
+    onClose?.();
+  };
 
   // Drawer variant: no collapse, used inside SideDrawer
   if (variant === 'drawer') {
-    const handleScoreSelectAndClose = (score: ScoreInfo) => {
-      onScoreSelect(score);
-      onClose?.();
-    };
-
     return (
       <div className="h-full flex flex-col">
-        <div className="flex-1 overflow-auto p-2">
-          <ul className="space-y-0.5">
-            {sortedFolders.map(([name, folder]) => (
-              <FolderItem
-                key={name}
-                node={folder}
-                depth={0}
-                onScoreSelect={handleScoreSelectAndClose}
-                selectedScore={selectedScore}
-                expandedFolders={expandedFolders}
-                toggleFolder={toggleFolder}
-              />
-            ))}
-            {sortedRootFiles.map((score) => (
-              <li key={score.name}>
-                <button
-                  onClick={() => handleScoreSelectAndClose(score)}
-                  className={cn(
-                    "w-full flex items-center gap-2 px-3 py-2.5 text-sm rounded-md text-sidebar-foreground",
-                    selectedScore === score.name
-                      ? "bg-sidebar-accent font-medium"
-                      : "hover:bg-sidebar-accent"
-                  )}
-                >
-                  <File className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span className="truncate">{score.name}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {scores.length === 0 && (
-            <p className="text-sm text-muted-foreground px-3 py-2">
-              No scores found
-            </p>
-          )}
+        {/* Header with New/Import buttons */}
+        <div className="p-3 border-b border-sidebar-border flex items-center gap-2">
+          <button
+            onClick={onNewDocument}
+            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md bg-sidebar-accent hover:bg-sidebar-border text-sidebar-foreground transition-colors"
+          >
+            <Plus className="h-4 w-4" />
+            <span>New</span>
+          </button>
+          <button
+            onClick={onImportDocument}
+            className="flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md hover:bg-sidebar-accent text-sidebar-foreground transition-colors"
+            title="Import .gen file"
+          >
+            <Upload className="h-4 w-4" />
+          </button>
         </div>
+
+        <div className="flex-1 overflow-auto">
+          {/* My Documents section */}
+          <div className="p-2">
+            <h3 className="text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide">
+              My Documents
+            </h3>
+            <ul className="space-y-0.5">
+              {userDocuments.map((doc) => (
+                <DocumentItem
+                  key={doc.id}
+                  document={doc}
+                  isSelected={doc.id === currentDocumentId}
+                  onSelect={() => handleDocumentSelectAndClose(doc)}
+                  onDelete={() => onDocumentDelete(doc.id)}
+                />
+              ))}
+            </ul>
+            {userDocuments.length === 0 && (
+              <p className="text-sm text-muted-foreground px-3 py-2">
+                No saved documents
+              </p>
+            )}
+          </div>
+
+          {/* Examples section */}
+          <div className="p-2 border-t border-sidebar-border">
+            <h3 className="text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide">
+              Examples
+            </h3>
+            <ExamplesSection
+              examples={examples}
+              selectedExample={selectedExample}
+              onExampleSelect={handleExampleSelectAndClose}
+              expandedFolders={expandedFolders}
+              toggleFolder={toggleFolder}
+              variant={variant}
+            />
+            {examples.length === 0 && (
+              <p className="text-sm text-muted-foreground px-3 py-2">
+                No examples found
+              </p>
+            )}
+          </div>
+        </div>
+
         {/* Footer with docs link */}
         <div className="p-2 border-t border-sidebar-border">
           {onOpenDocs ? (
@@ -235,55 +381,82 @@ export function Sidebar({ scores, onScoreSelect, selectedScore, isCollapsed, onT
   // Fixed variant: expanded state
   return (
     <div className="w-64 h-full bg-sidebar border-r border-sidebar-border flex flex-col">
+      {/* Header */}
       <div className="p-3 border-b border-sidebar-border flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Music className="h-4 w-4" />
           <h2 className="font-semibold text-sm text-sidebar-foreground">Scores</h2>
         </div>
-        <button
-          onClick={onToggleCollapse}
-          className="p-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
-          title="Collapse sidebar"
-        >
-          <PanelLeftClose className="h-4 w-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            onClick={onNewDocument}
+            className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
+            title="New document"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+          <button
+            onClick={onImportDocument}
+            className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
+            title="Import .gen file"
+          >
+            <Upload className="h-4 w-4" />
+          </button>
+          <button
+            onClick={onToggleCollapse}
+            className="p-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
+            title="Collapse sidebar"
+          >
+            <PanelLeftClose className="h-4 w-4" />
+          </button>
+        </div>
       </div>
-      <div className="flex-1 overflow-auto p-2">
-        <ul className="space-y-0.5">
-          {sortedFolders.map(([name, folder]) => (
-            <FolderItem
-              key={name}
-              node={folder}
-              depth={0}
-              onScoreSelect={onScoreSelect}
-              selectedScore={selectedScore}
-              expandedFolders={expandedFolders}
-              toggleFolder={toggleFolder}
-            />
-          ))}
-          {sortedRootFiles.map((score) => (
-            <li key={score.name}>
-              <button
-                onClick={() => onScoreSelect(score)}
-                className={cn(
-                  "w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-sidebar-foreground",
-                  selectedScore === score.name
-                    ? "bg-sidebar-accent font-medium"
-                    : "hover:bg-sidebar-accent"
-                )}
-              >
-                <File className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{score.name}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        {scores.length === 0 && (
-          <p className="text-sm text-muted-foreground px-3 py-2">
-            No scores found
-          </p>
-        )}
+
+      <div className="flex-1 overflow-auto">
+        {/* My Documents section */}
+        <div className="p-2">
+          <h3 className="text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide">
+            My Documents
+          </h3>
+          <ul className="space-y-0.5">
+            {userDocuments.map((doc) => (
+              <DocumentItem
+                key={doc.id}
+                document={doc}
+                isSelected={doc.id === currentDocumentId}
+                onSelect={() => onDocumentSelect(doc)}
+                onDelete={() => onDocumentDelete(doc.id)}
+              />
+            ))}
+          </ul>
+          {userDocuments.length === 0 && (
+            <p className="text-sm text-muted-foreground px-3 py-2">
+              No saved documents
+            </p>
+          )}
+        </div>
+
+        {/* Examples section */}
+        <div className="p-2 border-t border-sidebar-border">
+          <h3 className="text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide">
+            Examples
+          </h3>
+          <ExamplesSection
+            examples={examples}
+            selectedExample={selectedExample}
+            onExampleSelect={onExampleSelect}
+            expandedFolders={expandedFolders}
+            toggleFolder={toggleFolder}
+            variant={variant}
+          />
+          {examples.length === 0 && (
+            <p className="text-sm text-muted-foreground px-3 py-2">
+              No examples found
+            </p>
+          )}
+        </div>
       </div>
+
       {/* Footer with docs link */}
       <div className="p-2 border-t border-sidebar-border">
         {onOpenDocs ? (
@@ -309,4 +482,3 @@ export function Sidebar({ scores, onScoreSelect, selectedScore, isCollapsed, onT
     </div>
   );
 }
-
