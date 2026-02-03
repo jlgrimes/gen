@@ -166,7 +166,7 @@ tempo: 120
 ---
 C D E F
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -222,7 +222,7 @@ time-signature: 4/4
 @part:trumpet C D E F
 @part:trombone G A B ^C
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -265,7 +265,7 @@ time-signature: 4/4
 fn test_contract_swung_start_time_always_present() {
     // Test without swing
     let source_no_swing = "C D E F";
-    let result = generate_playback_data(source_no_swing, "treble", 0, None, None);
+    let result = generate_playback_data(source_no_swing, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -291,7 +291,7 @@ swing: /
 ---
 [C D E F]/
 "#;
-    let result = generate_playback_data(source_with_swing, "treble", 0, None, None);
+    let result = generate_playback_data(source_with_swing, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -312,7 +312,7 @@ swing: /
 fn test_contract_instrument_field() {
     // Single-part: instrument must be None
     let source_single = "C D E F";
-    let result = generate_playback_data(source_single, "treble", 0, None, None);
+    let result = generate_playback_data(source_single, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -331,7 +331,7 @@ time-signature: 4/4
 @part:trumpet C D E F
 @part:trombone G A B ^C
 "#;
-    let result = generate_playback_data(source_multi, "treble", 0, None, None);
+    let result = generate_playback_data(source_multi, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 

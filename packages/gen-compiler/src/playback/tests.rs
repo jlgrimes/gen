@@ -8,7 +8,7 @@ tempo: 120
 ---
 C D E F
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -31,7 +31,7 @@ key-signature: C
 ---
 C D E F G A B ^C
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -53,7 +53,7 @@ tempo: 120
 ---
 C- C $p
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -71,7 +71,7 @@ tempo: 120
 ---
 Cp C/ C/ C
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -98,7 +98,7 @@ time-signature: 4/4
 E E F G
 G F E D
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -138,7 +138,7 @@ tempo: 120
 ---
 C $ C $
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -151,7 +151,7 @@ C $ C $
 #[test]
 fn test_playback_default_tempo() {
     let source = "C D E F";
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -165,7 +165,7 @@ fn test_tempo_quarter_note() {
 tempo: 160
 ---
 C D E F"#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -179,7 +179,7 @@ fn test_tempo_half_note() {
 tempo: 160p
 ---
 C D E F"#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -193,7 +193,7 @@ fn test_tempo_whole_note() {
 tempo: 60o
 ---
 C D E F"#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -207,7 +207,7 @@ fn test_tempo_eighth_note() {
 tempo: 120/
 ---
 C D E F"#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -221,7 +221,7 @@ fn test_tempo_sixteenth_note() {
 tempo: 240//
 ---
 C D E F"#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -235,7 +235,7 @@ fn test_tempo_dotted_quarter() {
 tempo: "120*"
 ---
 C D E F"#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -250,7 +250,7 @@ fn test_tempo_dotted_half() {
 tempo: "160p*"
 ---
 C D E F"#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -267,7 +267,7 @@ tempo: 120
 ---
 C D E F
 @tempo:180 G A B ^C"#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -291,7 +291,7 @@ tempo: 120
 ---
 C D E F
 @tempo:108p G A B ^C"#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -309,7 +309,7 @@ C D E F
 #[test]
 fn test_playback_bass_clef() {
     let source = "C D E";
-    let result = generate_playback_data(source, "bass", 0, None, None);
+    let result = generate_playback_data(source, "bass", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -326,7 +326,7 @@ fn test_playback_bass_clef() {
 #[test]
 fn test_playback_octave_shift() {
     let source = "C D E";
-    let result = generate_playback_data(source, "treble", 1, None, None);
+    let result = generate_playback_data(source, "treble", 1, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -347,7 +347,7 @@ key-signature: G
 ---
 F G A
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -364,7 +364,7 @@ tempo: 120
 ---
 C D E F
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -380,7 +380,7 @@ tempo: 120
 ---
 {C} C {G} D {Am} E {F} F
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -414,7 +414,7 @@ tempo: 120
 ---
 {C}p C D E F
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -430,7 +430,7 @@ tempo: 120
 ---
 {C} $ C C C
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -476,7 +476,7 @@ tempo: 120
 ---
 C [D E F]3/ G
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -520,7 +520,7 @@ tempo: 120
 ---
 C D E
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -542,7 +542,7 @@ tempo: 120
 ---
 C [D E F]3 G
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -591,7 +591,7 @@ C D E
 "#;
 
     // Octave shift up (+1 octave = +12 semitones)
-    let result = generate_playback_data(source, "treble", 1, None, None);
+    let result = generate_playback_data(source, "treble", 1, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -615,7 +615,7 @@ swing: /
 ---
 [C D E F]/
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -646,7 +646,7 @@ swing: //
 ---
 [C D E F]//
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -677,7 +677,7 @@ tempo: 120
 ---
 [C D E F]/
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -702,7 +702,7 @@ swing: /
 ---
 Cp [B F]/
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -727,7 +727,7 @@ time-signature: 4/4
 ---
 ||: C D E F :||
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -767,7 +767,7 @@ time-signature: 4/4
 ||: C D E F
 G A B ^C :||
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -802,7 +802,7 @@ time-signature: 4/4
 A B C D
 ||: E F G A :||
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -834,7 +834,7 @@ time-signature: 4/4
 1. G A B ^C :||
 2. ^D ^E ^F ^G
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -875,7 +875,7 @@ tempo: 120
 ---
 C D E F
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -895,7 +895,7 @@ time-signature: 4/4
 @part:trumpet C C C C
 @part:trombone G G G G
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -953,7 +953,7 @@ time-signature: 4/4
 \\ D E F G
 \\ A B ^C ^D
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -986,7 +986,7 @@ time-signature: 4/4
 @part:trumpet C D E F
 @part:trombone G A B ^C
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -1019,7 +1019,7 @@ tempo: 120
 ---
 C D E F
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -1039,7 +1039,7 @@ time-signature: 4/4
 ---
 [C C C C]///
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -1074,7 +1074,7 @@ tempo: 108
 @part:trumpet [C C C C]///
 @part:trombone Gp*
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -1119,7 +1119,7 @@ tempo: 108
 written-notation: transposed
 ---"#;
 
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -1141,7 +1141,7 @@ time-signature: 4/4
 ---
 [C D E]3/ [F G A]3/ [B ^C ^D]3/ [^E ^F ^G]3/
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -1162,7 +1162,7 @@ tempo: 120
 ---
 {C} [C D E]3/ {G} [F G A]3/ B ^C
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -1223,7 +1223,7 @@ tempo: 120
 ---
 {Am} [C D E]3 {Dm} G
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -1266,7 +1266,7 @@ swing: /
 ---
 C/ D/ [E F G]3/ A/
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -1317,7 +1317,7 @@ tempo: 120
 ---
 C D E F
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -1371,7 +1371,7 @@ swing: /
 ---
 [C D E F]/
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 
@@ -1406,7 +1406,7 @@ tempo: 120
 ---
 {C} C E G {G7} B D F
 "#;
-    let result = generate_playback_data(source, "treble", 0, None, None);
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
     let data = result.unwrap();
 

@@ -296,8 +296,11 @@ pub fn generate_playback_data(
         0
     };
 
-    // Add additional chromatic transposition (stacks on top of instrument transposition)
-    let total_chromatic_offset = transposition_chromatic + additional_transpose.unwrap_or(0);
+    // Additional chromatic transposition affects both playback and display
+    let additional_chromatic = additional_transpose.unwrap_or(0);
+
+    // Total chromatic offset for display MIDI (includes instrument transposition + additional)
+    let total_chromatic_offset = transposition_chromatic + additional_chromatic;
 
     let total_offset = clef_offset + octave_shift;
     let _group = instrument_group.and_then(InstrumentGroup::from_str); // Reserved for future mod point support
@@ -453,7 +456,9 @@ pub fn generate_playback_data(
                         Accidental::Natural => {}
                     }
 
-                    let midi_note = note.to_midi_note(&current_key, octave_shift, &accidental_state);
+                    let base_midi_note = note.to_midi_note(&current_key, octave_shift, &accidental_state);
+                    // Apply additional transposition to playback pitch (this is what changes the sound)
+                    let midi_note = (base_midi_note as i16 + additional_chromatic as i16).clamp(0, 127) as u8;
                     let swung_start_time = apply_swing(current_time, swing);
 
                     if note.tie_start && !note.tie_stop {
@@ -464,7 +469,7 @@ pub fn generate_playback_data(
                         let display_midi = (display_midi_base as i16 + total_chromatic_offset as i16).clamp(0, 127) as u8;
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         notes.push(PlaybackNote {
-                            midi_note, // Playback pitch (with octave shift, no clef offset)
+                            midi_note, // Playback pitch (with octave shift + additional transposition)
                             display_midi_note: display_midi, // Display pitch (with full offset + transposition)
                             start_time: current_time,
                             swung_start_time,
@@ -497,7 +502,7 @@ pub fn generate_playback_data(
                         let display_midi = (display_midi_base as i16 + total_chromatic_offset as i16).clamp(0, 127) as u8;
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         notes.push(PlaybackNote {
-                            midi_note, // Playback pitch (with octave shift, no clef offset)
+                            midi_note, // Playback pitch (with octave shift + additional transposition)
                             display_midi_note: display_midi, // Display pitch (with full offset + transposition)
                             start_time: current_time,
                             swung_start_time,
@@ -552,7 +557,9 @@ pub fn generate_playback_data(
                             Accidental::Natural => {}
                         }
 
-                        let midi_note = note.to_midi_note(&current_key, octave_shift, &accidental_state);
+                        let base_midi_note = note.to_midi_note(&current_key, octave_shift, &accidental_state);
+                        // Apply additional transposition to playback pitch
+                        let midi_note = (base_midi_note as i16 + additional_chromatic as i16).clamp(0, 127) as u8;
                         let display_midi_base = note.to_midi_note(&current_key, total_offset, &accidental_state);
                         let display_midi = (display_midi_base as i16 + total_chromatic_offset as i16).clamp(0, 127) as u8;
 

@@ -477,6 +477,7 @@ export function GenApp({
           octaveShift,
           instrumentGroup: currentInstrumentGroup,
           transposeKey,
+          additionalTranspose: additionalTranspose !== 0 ? additionalTranspose : undefined,
         });
 
         if (result.status === 'success' && result.data) {
@@ -504,6 +505,7 @@ export function GenApp({
     octaveShift,
     currentInstrumentGroup,
     transposeIndex,
+    additionalTranspose,
   ]);
 
   // Playback handlers
@@ -896,6 +898,22 @@ export function GenApp({
           className='px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
         >
           {OCTAVE_OPTIONS.map(option => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Additional transpose control - chromatic semitones, stacks on instrument */}
+      <div className='flex items-center gap-2'>
+        <label className='text-xs font-medium text-gray-600'>Transpose:</label>
+        <select
+          value={additionalTranspose}
+          onChange={e => setAdditionalTranspose(Number(e.target.value))}
+          className='px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent'
+        >
+          {ADDITIONAL_TRANSPOSE_OPTIONS.map(option => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>

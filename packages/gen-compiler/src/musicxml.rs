@@ -56,7 +56,7 @@
 //! use gen::{parse, to_musicxml_with_mod_points, Clef, InstrumentGroup};
 //!
 //! let score = parse("@Eb:^ C D E F").unwrap();  // Eb instrument, up one octave
-//! let musicxml = to_musicxml_with_mod_points(&score, None, Clef::Treble, 0, Some(InstrumentGroup::Eb));
+//! let musicxml = to_musicxml_with_mod_points(&score, None, Clef::Treble, 0, Some(InstrumentGroup::Eb), None);
 //! ```
 //!
 //! ## MusicXML Compatibility
@@ -167,6 +167,34 @@ fn chromatic_to_diatonic(semitones: i8) -> i8 {
     diatonic_in_octave + (octaves * 7)
 }
 
+/// Convert chromatic semitones to fifths on the circle of fifths.
+/// This is used for key signature transposition when using additional chromatic transposition.
+/// The circle of fifths maps semitones as follows (using enharmonic equivalents that minimize accidentals):
+/// C=0, G=1, D=2, A=3, E=4, B=5, F#/Gb=6/-6, Db=-5, Ab=-4, Eb=-3, Bb=-2, F=-1
+fn chromatic_to_fifths(semitones: i8) -> i8 {
+    // Normalize to 0-11 range
+    let normalized = semitones.rem_euclid(12) as i8;
+
+    // Map chromatic semitones to fifths position
+    // Each semitone maps to a position on the circle of fifths
+    // We prefer the enharmonic spelling that results in fewer accidentals
+    match normalized {
+        0 => 0,    // C -> 0 fifths
+        1 => -5,   // C#/Db -> Db (-5 fifths, 5 flats) - prefer flats for 1 semitone
+        2 => 2,    // D -> 2 fifths (2 sharps)
+        3 => -3,   // D#/Eb -> Eb (-3 fifths, 3 flats)
+        4 => 4,    // E -> 4 fifths (4 sharps)
+        5 => -1,   // F -> -1 fifth (1 flat)
+        6 => 6,    // F#/Gb -> F# (6 sharps) or Gb (-6 flats) - use sharps
+        7 => 1,    // G -> 1 fifth (1 sharp)
+        8 => -4,   // G#/Ab -> Ab (-4 fifths, 4 flats)
+        9 => 3,    // A -> 3 fifths (3 sharps)
+        10 => -2,  // A#/Bb -> Bb (-2 fifths, 2 flats)
+        11 => 5,   // B -> 5 fifths (5 sharps)
+        _ => 0,    // Should never happen
+    }
+}
+
 /// Convert a Score to MusicXML format
 pub fn to_musicxml(score: &Score) -> String {
     to_musicxml_full(score, None, Clef::Treble, 0, None, DisplayPitch::Concert, None)
@@ -227,18 +255,21 @@ fn to_musicxml_full(
             // Calculate diatonic steps from chromatic steps for the additional transpose
             // For pure chromatic transposition, we need to figure out the closest diatonic equivalent
             let extra_diatonic = chromatic_to_diatonic(extra);
+            let extra_fifths = chromatic_to_fifths(extra);
             trans.chromatic += extra;
             trans.diatonic += extra_diatonic;
+            trans.fifths += extra_fifths;
             Some(trans)
         }
         (Some(trans), None) => Some(trans),
         (None, Some(extra)) => {
             // No instrument transposition, but we have additional chromatic offset
             let extra_diatonic = chromatic_to_diatonic(extra);
+            let extra_fifths = chromatic_to_fifths(extra);
             Some(Transposition {
                 diatonic: extra_diatonic,
                 chromatic: extra,
-                fifths: 0, // Don't change key signature for additional transpose
+                fifths: extra_fifths, // Change key signature to match transposition
             })
         }
         (None, None) => None,
@@ -2726,14 +2757,14 @@ F F%"#;
         assert_eq!(octave_4_count, 8, "All 8 notes should be at octave 4 without instrument group");
 
         // With Eb instrument group, line 1 should be at octave 5
-        let xml_with_eb = to_musicxml_with_mod_points(&score, None, Clef::Treble, 0, Some(InstrumentGroup::Eb));
+        let xml_with_eb = to_musicxml_with_mod_points(&score, None, Clef::Treble, 0, Some(InstrumentGroup::Eb), None);
         let octave_5_count = xml_with_eb.matches("<octave>5</octave>").count();
         let octave_4_count = xml_with_eb.matches("<octave>4</octave>").count();
         assert_eq!(octave_5_count, 4, "First 4 notes (line 1) should be at octave 5 with Eb group");
         assert_eq!(octave_4_count, 4, "Last 4 notes (line 2) should be at octave 4 with Eb group");
 
         // With Bb instrument group, no mod points, all should be at octave 4
-        let xml_with_bb = to_musicxml_with_mod_points(&score, None, Clef::Treble, 0, Some(InstrumentGroup::Bb));
+        let xml_with_bb = to_musicxml_with_mod_points(&score, None, Clef::Treble, 0, Some(InstrumentGroup::Bb), None);
         let octave_4_count_bb = xml_with_bb.matches("<octave>4</octave>").count();
         assert_eq!(octave_4_count_bb, 8, "All 8 notes should be at octave 4 with Bb group (no mod points)");
     }
@@ -2744,7 +2775,7 @@ F F%"#;
         let source = "C D E F @Eb:_";
         let score = parse(source).unwrap();
 
-        let xml = to_musicxml_with_mod_points(&score, None, Clef::Treble, 0, Some(InstrumentGroup::Eb));
+        let xml = to_musicxml_with_mod_points(&score, None, Clef::Treble, 0, Some(InstrumentGroup::Eb), None);
         let octave_3_count = xml.matches("<octave>3</octave>").count();
         assert_eq!(octave_3_count, 4, "All 4 notes should be at octave 3 with Eb:_ mod point");
     }
@@ -2756,7 +2787,7 @@ F F%"#;
         let source = "C D E F @Eb:^";
         let score = parse(source).unwrap();
 
-        let xml = to_musicxml_with_mod_points(&score, None, Clef::Treble, 1, Some(InstrumentGroup::Eb));
+        let xml = to_musicxml_with_mod_points(&score, None, Clef::Treble, 1, Some(InstrumentGroup::Eb), None);
         let octave_6_count = xml.matches("<octave>6</octave>").count();
         assert_eq!(octave_6_count, 4, "All 4 notes should be at octave 6 with base +1 and mod +1");
     }
@@ -2768,7 +2799,7 @@ F F%"#;
         let score = parse(source).unwrap();
 
         // With Eb instrument group, line 1 should be at octave 5, line 2 at octave 4
-        let xml = to_musicxml_with_mod_points(&score, None, Clef::Treble, 0, Some(InstrumentGroup::Eb));
+        let xml = to_musicxml_with_mod_points(&score, None, Clef::Treble, 0, Some(InstrumentGroup::Eb), None);
         let octave_5_count = xml.matches("<octave>5</octave>").count();
         let octave_4_count = xml.matches("<octave>4</octave>").count();
         assert_eq!(octave_5_count, 4, "First 4 notes (line 1) should be at octave 5 with Eb:^ mod point");
