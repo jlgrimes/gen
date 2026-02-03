@@ -9,6 +9,173 @@ use crate::musicxml::DIVISIONS;
 use crate::parser::parse;
 use super::chord_parser::parse_chord_symbol;
 use super::types::{PlaybackData, PlaybackNote, PlaybackChord, SwingType, TempoChange};
+use std::collections::HashMap;
+
+/// Calculate the OSMD duration for an element (quantized to MusicXML divisions).
+///
+/// This handles the tuplet adjustment that MusicXML requires - tuplet notes are stored
+/// with their adjusted duration for proper beam grouping.
+fn element_osmd_duration(element: &Element, ts: &TimeSignature) -> f64 {
+    match element {
+        Element::Note(note) => {
+            let base = note.duration.as_beats(ts);
+            let with_dot = if note.dotted { base * 1.5 } else { base };
+            if let Some(tuplet) = &note.tuplet {
+                let divisions = DIVISIONS as f64;
+                let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
+                musicxml_dur / divisions
+            } else {
+                with_dot
+            }
+        }
+        Element::Rest { duration, dotted, tuplet, .. } |
+        Element::Chord { duration, dotted, tuplet, .. } => {
+            let base = duration.as_beats(ts);
+            let with_dot = if *dotted { base * 1.5 } else { base };
+            if let Some(t) = tuplet {
+                let divisions = DIVISIONS as f64;
+                let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
+                musicxml_dur / divisions
+            } else {
+                with_dot
+            }
+        }
+    }
+}
+
+/// Process a chord annotation and add it to the chords vector.
+fn process_chord_annotation(
+    chord_ann: &ChordAnnotation,
+    current_time: f64,
+    osmd_quarter_time: f64,
+    ts: &TimeSignature,
+    chords: &mut Vec<PlaybackChord>,
+) {
+    let chord_notes = parse_chord_symbol(&chord_ann.symbol);
+    if !chord_notes.is_empty() {
+        let chord_duration = chord_ann.duration_beats(ts);
+        chords.push(PlaybackChord {
+            midi_notes: chord_notes,
+            start_time: current_time,
+            duration: chord_duration,
+            osmd_timestamp: osmd_quarter_time,
+        });
+    }
+}
+
+/// Update sticky accidental state for a note.
+///
+/// Accidentals persist within a measure for notes of the same pitch (name + octave).
+fn update_accidental_state(
+    note: &Note,
+    state: &mut HashMap<(NoteName, Octave), Accidental>,
+) {
+    let pitch_key = (note.name, note.octave);
+    match note.accidental {
+        Accidental::Sharp | Accidental::Flat => {
+            state.insert(pitch_key, note.accidental);
+        }
+        Accidental::ForceNatural => {
+            state.insert(pitch_key, Accidental::Natural);
+        }
+        Accidental::Natural => {}
+    }
+}
+
+/// Context for processing a note, bundling the many parameters needed.
+struct NoteContext<'a> {
+    current_key: &'a KeySignature,
+    accidental_state: &'a HashMap<(NoteName, Octave), Accidental>,
+    /// Octave shift passed to to_midi_note (in octaves, not semitones)
+    base_octave_shift: i8,
+    /// Additional semitone offset for playback MIDI (written notation transposition)
+    playback_semitone_offset: i16,
+    /// Additional semitone offset for display MIDI
+    display_semitone_offset: i16,
+    current_time: f64,
+    measure_start_time: f64,
+    measure_number: usize,
+    osmd_quarter_time: f64,
+    duration: f64,
+    velocity: u8,
+    swing: Option<SwingType>,
+    part_idx: usize,
+    instrument: Option<String>,
+}
+
+/// Process a note and handle tie logic.
+///
+/// This function handles all four tie cases:
+/// - tie_start && !tie_stop: Start of tied group - create note and track
+/// - tie_stop && tie_start: Middle of tied group - extend duration
+/// - tie_stop && !tie_start: End of tied group - extend and remove tracking
+/// - neither: Regular note - create normally
+fn process_note_with_ties(
+    note: &Note,
+    ctx: &NoteContext,
+    note_index: &mut usize,
+    notes: &mut Vec<PlaybackNote>,
+    pending_ties: &mut HashMap<u8, (usize, f64)>,
+) {
+    // Calculate MIDI notes
+    let base_midi = note.to_midi_note(ctx.current_key, ctx.base_octave_shift, ctx.accidental_state);
+    let midi_note = (base_midi as i16 + ctx.playback_semitone_offset).clamp(0, 127) as u8;
+    let display_midi = (base_midi as i16 + ctx.display_semitone_offset).clamp(0, 127) as u8;
+
+    let swung_start_time = apply_swing(ctx.current_time, ctx.swing);
+    let beat_in_measure = ctx.current_time - ctx.measure_start_time;
+    let osmd_match_key = format!("{}_{:.3}_{:.3}", ctx.part_idx, display_midi, ctx.osmd_quarter_time);
+
+    if note.tie_start && !note.tie_stop {
+        // Start of a tied group - create note and track it
+        let note_idx = notes.len();
+        notes.push(PlaybackNote {
+            midi_note,
+            display_midi_note: display_midi,
+            start_time: ctx.current_time,
+            swung_start_time,
+            duration: ctx.duration,
+            velocity: ctx.velocity,
+            note_index: *note_index,
+            measure_number: ctx.measure_number,
+            beat_in_measure,
+            osmd_timestamp: ctx.osmd_quarter_time,
+            osmd_match_key,
+            instrument: ctx.instrument.clone(),
+        });
+        *note_index += 1;
+        pending_ties.insert(midi_note, (note_idx, ctx.duration));
+    } else if note.tie_stop && note.tie_start {
+        // Middle of a tied group - extend the first note's duration
+        if let Some((idx, accumulated)) = pending_ties.get(&midi_note).copied() {
+            notes[idx].duration = accumulated + ctx.duration;
+            pending_ties.insert(midi_note, (idx, accumulated + ctx.duration));
+        }
+    } else if note.tie_stop && !note.tie_start {
+        // End of a tied group - extend the first note's duration
+        if let Some((idx, accumulated)) = pending_ties.remove(&midi_note) {
+            notes[idx].duration = accumulated + ctx.duration;
+        }
+    } else {
+        // Regular note (not tied)
+        notes.push(PlaybackNote {
+            midi_note,
+            display_midi_note: display_midi,
+            start_time: ctx.current_time,
+            swung_start_time,
+            duration: ctx.duration,
+            velocity: ctx.velocity,
+            note_index: *note_index,
+            measure_number: ctx.measure_number,
+            beat_in_measure,
+            osmd_timestamp: ctx.osmd_quarter_time,
+            osmd_match_key,
+            instrument: ctx.instrument.clone(),
+        });
+        *note_index += 1;
+        pending_ties.remove(&midi_note);
+    }
+}
 
 /// Apply swing timing to a note's start time.
 ///
@@ -302,7 +469,6 @@ pub fn generate_playback_data(
     // Total chromatic offset for display MIDI (includes instrument transposition + additional)
     let total_chromatic_offset = transposition_chromatic + additional_chromatic;
 
-    let total_offset = clef_offset + octave_shift;
     let _group = instrument_group.and_then(InstrumentGroup::from_str); // Reserved for future mod point support
 
     // Extract swing setting early so we can use it while building notes
@@ -335,32 +501,7 @@ pub fn generate_playback_data(
     for measure in &score.measures {
         measure_osmd_times.push(osmd_time);
         for element in &measure.elements {
-            let osmd_duration = match element {
-                Element::Note(note) => {
-                    let base = note.duration.as_beats(&score.metadata.time_signature);
-                    let with_dot = if note.dotted { base * 1.5 } else { base };
-                    if let Some(tuplet) = &note.tuplet {
-                        let divisions = DIVISIONS as f64;
-                        let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
-                        musicxml_dur / divisions
-                    } else {
-                        with_dot
-                    }
-                },
-                Element::Rest { duration: rest_dur, dotted, tuplet, .. } |
-                Element::Chord { duration: rest_dur, dotted, tuplet, .. } => {
-                    let base = rest_dur.as_beats(&score.metadata.time_signature);
-                    let with_dot = if *dotted { base * 1.5 } else { base };
-                    if let Some(t) = tuplet {
-                        let divisions = DIVISIONS as f64;
-                        let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
-                        musicxml_dur / divisions
-                    } else {
-                        with_dot
-                    }
-                },
-            };
-            osmd_time += osmd_duration;
+            osmd_time += element_osmd_duration(element, &score.metadata.time_signature);
         }
     }
 
@@ -397,53 +538,17 @@ pub fn generate_playback_data(
         for element in &measure.elements {
             // Convert duration to quarter-note beats to match the quarter-note BPM we return
             let duration = element.total_beats(&score.metadata.time_signature) * osmd_to_quarter_multiplier;
-
-            // Calculate OSMD duration for this element (for tracking offset within measure)
-            let osmd_duration = match element {
-                Element::Note(note) => {
-                    let base = note.duration.as_beats(&score.metadata.time_signature);
-                    let with_dot = if note.dotted { base * 1.5 } else { base };
-                    if let Some(tuplet) = &note.tuplet {
-                        let divisions = DIVISIONS as f64;
-                        let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
-                        musicxml_dur / divisions
-                    } else {
-                        with_dot
-                    }
-                },
-                Element::Rest { duration: rest_dur, dotted, tuplet, .. } |
-                Element::Chord { duration: rest_dur, dotted, tuplet, .. } => {
-                    let base = rest_dur.as_beats(&score.metadata.time_signature);
-                    let with_dot = if *dotted { base * 1.5 } else { base };
-                    if let Some(t) = tuplet {
-                        let divisions = DIVISIONS as f64;
-                        let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
-                        musicxml_dur / divisions
-                    } else {
-                        with_dot
-                    }
-                },
-            };
+            let osmd_duration = element_osmd_duration(element, &score.metadata.time_signature);
 
             // Calculate the OSMD timestamp for this element using pre-calculated measure start
             let element_osmd_time = measure_osmd_start + element_osmd_offset;
+            let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
 
             match element {
                 Element::Note(note) => {
-                    // Handle chord symbol if present - uses its own duration (independent from melody)
+                    // Handle chord symbol if present
                     if let Some(chord_ann) = &note.chord {
-                        let chord_notes = parse_chord_symbol(&chord_ann.symbol);
-                        if !chord_notes.is_empty() {
-                            // Use chord's own duration (defaults to whole note)
-                            let chord_duration = chord_ann.duration_beats(&score.metadata.time_signature);
-                            let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
-                            chords.push(PlaybackChord {
-                                midi_notes: chord_notes,
-                                start_time: current_time,
-                                duration: chord_duration,
-                                osmd_timestamp: osmd_quarter_time,
-                            });
-                        }
+                        process_chord_annotation(chord_ann, current_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                     }
 
                     // Update velocity if this note has a dynamic marking
@@ -451,98 +556,34 @@ pub fn generate_playback_data(
                         current_velocity = vel;
                     }
 
-                    // Update accidental state for this note (sticky accidentals)
-                    let pitch_key = (note.name, note.octave);
-                    match note.accidental {
-                        Accidental::Sharp | Accidental::Flat => {
-                            accidental_state.insert(pitch_key, note.accidental);
-                        }
-                        Accidental::ForceNatural => {
-                            accidental_state.insert(pitch_key, Accidental::Natural);
-                        }
-                        Accidental::Natural => {}
-                    }
+                    update_accidental_state(note, &mut accidental_state);
 
-                    let base_midi_note = note.to_midi_note(&current_key, octave_shift, &accidental_state);
-                    // Apply additional transposition to playback pitch (this is what changes the sound)
-                    let midi_note = (base_midi_note as i16 + additional_chromatic as i16).clamp(0, 127) as u8;
-                    let swung_start_time = apply_swing(current_time, swing);
-
-                    if note.tie_start && !note.tie_stop {
-                        // Start of a tied group - create note and track it
-                        let note_idx = notes.len();
-                        let beat_in_measure = current_time - measure_start_time;
-                        let display_midi_base = note.to_midi_note(&current_key, total_offset, &accidental_state);
-                        let display_midi = (display_midi_base as i16 + total_chromatic_offset as i16).clamp(0, 127) as u8;
-                        let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
-                        notes.push(PlaybackNote {
-                            midi_note, // Playback pitch (with octave shift + additional transposition)
-                            display_midi_note: display_midi, // Display pitch (with full offset + transposition)
-                            start_time: current_time,
-                            swung_start_time,
-                            duration,
-                            velocity: current_velocity,
-                            note_index,
-                            measure_number,
-                            beat_in_measure,
-                            osmd_timestamp: osmd_quarter_time,
-                            // Include part index 0 for single-part scores to match OSMD mapper format
-                            osmd_match_key: format!("0_{}_{:.3}", display_midi, osmd_quarter_time),
-                            instrument: None, // Single-part scores use frontend instrument selection
-                        });
-                        note_index += 1;
-                        pending_ties.insert(midi_note, (note_idx, duration));
-                    } else if note.tie_stop && note.tie_start {
-                        // Middle of a tied group - extend the first note's duration
-                        if let Some((idx, accumulated)) = pending_ties.get(&midi_note).copied() {
-                            notes[idx].duration = accumulated + duration;
-                            pending_ties.insert(midi_note, (idx, accumulated + duration));
-                        }
-                    } else if note.tie_stop && !note.tie_start {
-                        // End of a tied group - extend the first note's duration
-                        if let Some((idx, accumulated)) = pending_ties.remove(&midi_note) {
-                            notes[idx].duration = accumulated + duration;
-                        }
-                    } else {
-                        // Regular note (not tied)
-                        let beat_in_measure = current_time - measure_start_time;
-                        let display_midi_base = note.to_midi_note(&current_key, total_offset, &accidental_state);
-                        let display_midi = (display_midi_base as i16 + total_chromatic_offset as i16).clamp(0, 127) as u8;
-                        let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
-                        notes.push(PlaybackNote {
-                            midi_note, // Playback pitch (with octave shift + additional transposition)
-                            display_midi_note: display_midi, // Display pitch (with full offset + transposition)
-                            start_time: current_time,
-                            swung_start_time,
-                            duration,
-                            velocity: current_velocity,
-                            note_index,
-                            measure_number,
-                            beat_in_measure,
-                            osmd_timestamp: osmd_quarter_time,
-                            // Include part index 0 for single-part scores to match OSMD mapper format
-                            osmd_match_key: format!("0_{}_{:.3}", display_midi, osmd_quarter_time),
-                            instrument: None, // Single-part scores use frontend instrument selection
-                        });
-                        note_index += 1;
-                        pending_ties.remove(&midi_note);
-                    }
+                    // For single-part: base_octave_shift handles octave_shift in to_midi_note
+                    // Then playback adds additional_chromatic, display adds total_chromatic_offset
+                    // But display also needs clef_offset, so we need different base_octave_shift for display
+                    // Solution: use octave_shift for base, then add clef semitones to display offset
+                    let ctx = NoteContext {
+                        current_key: &current_key,
+                        accidental_state: &accidental_state,
+                        base_octave_shift: octave_shift,
+                        playback_semitone_offset: additional_chromatic as i16,
+                        display_semitone_offset: (clef_offset * 12 + total_chromatic_offset) as i16,
+                        current_time,
+                        measure_start_time,
+                        measure_number,
+                        osmd_quarter_time,
+                        duration,
+                        velocity: current_velocity,
+                        swing,
+                        part_idx: 0,
+                        instrument: None,
+                    };
+                    process_note_with_ties(note, &ctx, &mut note_index, &mut notes, &mut pending_ties);
                 }
                 Element::Rest { chord, .. } => {
-                    // Handle chord symbol on rest if present - uses its own duration
+                    // Handle chord symbol on rest if present
                     if let Some(chord_ann) = chord {
-                        let chord_notes = parse_chord_symbol(&chord_ann.symbol);
-                        if !chord_notes.is_empty() {
-                            // Use chord's own duration (defaults to whole note)
-                            let chord_duration = chord_ann.duration_beats(&score.metadata.time_signature);
-                            let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
-                            chords.push(PlaybackChord {
-                                midi_notes: chord_notes,
-                                start_time: current_time,
-                                duration: chord_duration,
-                                osmd_timestamp: osmd_quarter_time,
-                            });
-                        }
+                        process_chord_annotation(chord_ann, current_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                     }
                     // Rests just advance time, clear any pending ties
                     pending_ties.clear();
@@ -554,80 +595,26 @@ pub fn generate_playback_data(
                     }
 
                     // Simultaneous notes - handle ties for each note in the chord
-                    let beat_in_measure = current_time - measure_start_time;
-                    let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
-                    let swung_start_time = apply_swing(current_time, swing);
-
                     for note in chord_notes {
-                        // Update accidental state for each chord note (sticky accidentals)
-                        let pitch_key = (note.name, note.octave);
-                        match note.accidental {
-                            Accidental::Sharp | Accidental::Flat => {
-                                accidental_state.insert(pitch_key, note.accidental);
-                            }
-                            Accidental::ForceNatural => {
-                                accidental_state.insert(pitch_key, Accidental::Natural);
-                            }
-                            Accidental::Natural => {}
-                        }
+                        update_accidental_state(note, &mut accidental_state);
 
-                        let base_midi_note = note.to_midi_note(&current_key, octave_shift, &accidental_state);
-                        // Apply additional transposition to playback pitch
-                        let midi_note = (base_midi_note as i16 + additional_chromatic as i16).clamp(0, 127) as u8;
-                        let display_midi_base = note.to_midi_note(&current_key, total_offset, &accidental_state);
-                        let display_midi = (display_midi_base as i16 + total_chromatic_offset as i16).clamp(0, 127) as u8;
-
-                        if note.tie_start && !note.tie_stop {
-                            // Start of a tied group - create note and track it
-                            let note_idx = notes.len();
-                            notes.push(PlaybackNote {
-                                midi_note,
-                                display_midi_note: display_midi,
-                                start_time: current_time,
-                                swung_start_time,
-                                duration,
-                                velocity: current_velocity,
-                                note_index,
-                                measure_number,
-                                beat_in_measure,
-                                osmd_timestamp: osmd_quarter_time,
-                                // Include part index 0 for single-part scores to match OSMD mapper format
-                                osmd_match_key: format!("0_{}_{:.3}", display_midi, osmd_quarter_time),
-                                instrument: None,
-                            });
-                            note_index += 1;
-                            pending_ties.insert(midi_note, (note_idx, duration));
-                        } else if note.tie_stop && note.tie_start {
-                            // Middle of a tied group - extend the first note's duration
-                            if let Some((idx, accumulated)) = pending_ties.get(&midi_note).copied() {
-                                notes[idx].duration = accumulated + duration;
-                                pending_ties.insert(midi_note, (idx, accumulated + duration));
-                            }
-                        } else if note.tie_stop && !note.tie_start {
-                            // End of a tied group - extend the first note's duration
-                            if let Some((idx, accumulated)) = pending_ties.remove(&midi_note) {
-                                notes[idx].duration = accumulated + duration;
-                            }
-                        } else {
-                            // Regular note (not tied)
-                            notes.push(PlaybackNote {
-                                midi_note,
-                                display_midi_note: display_midi,
-                                start_time: current_time,
-                                swung_start_time,
-                                duration,
-                                velocity: current_velocity,
-                                note_index,
-                                measure_number,
-                                beat_in_measure,
-                                osmd_timestamp: osmd_quarter_time,
-                                // Include part index 0 for single-part scores to match OSMD mapper format
-                                osmd_match_key: format!("0_{}_{:.3}", display_midi, osmd_quarter_time),
-                                instrument: None,
-                            });
-                            note_index += 1;
-                            pending_ties.remove(&midi_note);
-                        }
+                        let ctx = NoteContext {
+                            current_key: &current_key,
+                            accidental_state: &accidental_state,
+                            base_octave_shift: octave_shift,
+                            playback_semitone_offset: additional_chromatic as i16,
+                            display_semitone_offset: (clef_offset * 12 + total_chromatic_offset) as i16,
+                            current_time,
+                            measure_start_time,
+                            measure_number,
+                            osmd_quarter_time,
+                            duration,
+                            velocity: current_velocity,
+                            swing,
+                            part_idx: 0,
+                            instrument: None,
+                        };
+                        process_note_with_ties(note, &ctx, &mut note_index, &mut notes, &mut pending_ties);
                     }
                 }
             }
@@ -705,32 +692,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
         for measure in &part.measures {
             measure_osmd_times.push(osmd_time);
             for element in &measure.elements {
-                let osmd_duration = match element {
-                    Element::Note(note) => {
-                        let base = note.duration.as_beats(&score.metadata.time_signature);
-                        let with_dot = if note.dotted { base * 1.5 } else { base };
-                        if let Some(tuplet) = &note.tuplet {
-                            let divisions = DIVISIONS as f64;
-                            let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
-                            musicxml_dur / divisions
-                        } else {
-                            with_dot
-                        }
-                    },
-                    Element::Rest { duration: rest_dur, dotted, tuplet, .. } |
-                    Element::Chord { duration: rest_dur, dotted, tuplet, .. } => {
-                        let base = rest_dur.as_beats(&score.metadata.time_signature);
-                        let with_dot = if *dotted { base * 1.5 } else { base };
-                        if let Some(t) = tuplet {
-                            let divisions = DIVISIONS as f64;
-                            let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
-                            musicxml_dur / divisions
-                        } else {
-                            with_dot
-                        }
-                    },
-                };
-                osmd_time += osmd_duration;
+                osmd_time += element_osmd_duration(element, &score.metadata.time_signature);
             }
         }
 
@@ -765,51 +727,18 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
             for element in &measure.elements {
                 // Convert duration to quarter-note beats to match the quarter-note BPM we return
                 let duration = element.total_beats(&score.metadata.time_signature) * osmd_to_quarter_multiplier;
-
-                // Calculate OSMD duration for this element
-                let osmd_duration = match element {
-                    Element::Note(note) => {
-                        let base = note.duration.as_beats(&score.metadata.time_signature);
-                        let with_dot = if note.dotted { base * 1.5 } else { base };
-                        if let Some(tuplet) = &note.tuplet {
-                            let divisions = DIVISIONS as f64;
-                            let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
-                            musicxml_dur / divisions
-                        } else {
-                            with_dot
-                        }
-                    },
-                    Element::Rest { duration: rest_dur, dotted, tuplet, .. } |
-                    Element::Chord { duration: rest_dur, dotted, tuplet, .. } => {
-                        let base = rest_dur.as_beats(&score.metadata.time_signature);
-                        let with_dot = if *dotted { base * 1.5 } else { base };
-                        if let Some(t) = tuplet {
-                            let divisions = DIVISIONS as f64;
-                            let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
-                            musicxml_dur / divisions
-                        } else {
-                            with_dot
-                        }
-                    },
-                };
-
+                let osmd_duration = element_osmd_duration(element, &score.metadata.time_signature);
                 let element_osmd_time = measure_osmd_start + element_osmd_offset;
+                let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
+
+                // Multi-part uses octave shift in semitones and written notation transposition
+                let octave_semitones = part_octave_shift as i16 * 12;
 
                 match element {
                     Element::Note(note) => {
                         // Handle chord symbol if present
                         if let Some(chord_ann) = &note.chord {
-                            let chord_notes = parse_chord_symbol(&chord_ann.symbol);
-                            if !chord_notes.is_empty() {
-                                let chord_duration = chord_ann.duration_beats(&score.metadata.time_signature);
-                                let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
-                                chords.push(PlaybackChord {
-                                    midi_notes: chord_notes,
-                                    start_time: current_time,
-                                    duration: chord_duration,
-                                    osmd_timestamp: osmd_quarter_time,
-                                });
-                            }
+                            process_chord_annotation(chord_ann, current_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                         }
 
                         // Update velocity if this note has a dynamic marking
@@ -817,97 +746,30 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             current_velocity = vel;
                         }
 
-                        // Update accidental state for this note (sticky accidentals)
-                        let pitch_key = (note.name, note.octave);
-                        match note.accidental {
-                            Accidental::Sharp | Accidental::Flat => {
-                                accidental_state.insert(pitch_key, note.accidental);
-                            }
-                            Accidental::ForceNatural => {
-                                accidental_state.insert(pitch_key, Accidental::Natural);
-                            }
-                            Accidental::Natural => {}
-                        }
+                        update_accidental_state(note, &mut accidental_state);
 
-                        // Calculate MIDI note with octave shift for playback
-                        let base_midi = note.to_midi_note(&current_key, 0, &accidental_state);
-                        // Apply octave shift and written notation transposition for playback sound
-                        let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12) + (written_notation_offset as i16)).clamp(0, 127) as u8;
-
-                        // Display MIDI is what OSMD shows (no written notation transposition)
-                        let display_midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
-
-                        let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
-                        let beat_in_measure = current_time - measure_start_time;
-                        let swung_start_time = apply_swing(current_time, swing);
-                        // Include part_idx in the key to distinguish notes at the same pitch/time in different parts
-                        let osmd_match_key = format!("{}_{}_{:.3}", part_idx, display_midi_note, osmd_quarter_time);
-
-                        // Handle ties similar to single-part logic
-                        if note.tie_start && !note.tie_stop {
-                            // Start of a tied group
-                            let note_idx = notes.len();
-                            notes.push(PlaybackNote {
-                                midi_note,
-                                display_midi_note,
-                                start_time: current_time,
-                                swung_start_time,
-                                duration,
-                                velocity: current_velocity,
-                                note_index: global_note_index,
-                                measure_number,
-                                beat_in_measure,
-                                osmd_timestamp: osmd_quarter_time,
-                                osmd_match_key,
-                                instrument: Some(instrument_id.clone()),
-                            });
-                            global_note_index += 1;
-                            pending_ties.insert(midi_note, (note_idx, duration));
-                        } else if note.tie_stop && note.tie_start {
-                            // Middle of a tied group - extend first note's duration
-                            if let Some((idx, accumulated)) = pending_ties.get(&midi_note).copied() {
-                                notes[idx].duration = accumulated + duration;
-                                pending_ties.insert(midi_note, (idx, accumulated + duration));
-                            }
-                        } else if note.tie_stop && !note.tie_start {
-                            // End of a tied group - extend first note's duration
-                            if let Some((idx, accumulated)) = pending_ties.remove(&midi_note) {
-                                notes[idx].duration = accumulated + duration;
-                            }
-                        } else {
-                            // Regular note (not tied)
-                            notes.push(PlaybackNote {
-                                midi_note,
-                                display_midi_note,
-                                start_time: current_time,
-                                swung_start_time,
-                                duration,
-                                velocity: current_velocity,
-                                note_index: global_note_index,
-                                measure_number,
-                                beat_in_measure,
-                                osmd_timestamp: osmd_quarter_time,
-                                osmd_match_key,
-                                instrument: Some(instrument_id.clone()),
-                            });
-                            global_note_index += 1;
-                            pending_ties.remove(&midi_note);
-                        }
+                        let ctx = NoteContext {
+                            current_key: &current_key,
+                            accidental_state: &accidental_state,
+                            base_octave_shift: 0, // Multi-part applies octave as semitones
+                            playback_semitone_offset: octave_semitones + written_notation_offset as i16,
+                            display_semitone_offset: octave_semitones,
+                            current_time,
+                            measure_start_time,
+                            measure_number,
+                            osmd_quarter_time,
+                            duration,
+                            velocity: current_velocity,
+                            swing,
+                            part_idx,
+                            instrument: Some(instrument_id.clone()),
+                        };
+                        process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
                     }
                     Element::Rest { chord, .. } => {
                         // Handle chord on rest
                         if let Some(chord_ann) = chord {
-                            let chord_notes = parse_chord_symbol(&chord_ann.symbol);
-                            if !chord_notes.is_empty() {
-                                let chord_duration = chord_ann.duration_beats(&score.metadata.time_signature);
-                                let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
-                                chords.push(PlaybackChord {
-                                    midi_notes: chord_notes,
-                                    start_time: current_time,
-                                    duration: chord_duration,
-                                    osmd_timestamp: osmd_quarter_time,
-                                });
-                            }
+                            process_chord_annotation(chord_ann, current_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                         }
                         pending_ties.clear();
                     }
@@ -917,80 +779,27 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             current_velocity = vel;
                         }
 
-                        // Simultaneous notes for multi-part scores - handle ties for each note
-                        let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
-                        let beat_in_measure = current_time - measure_start_time;
-                        let swung_start_time = apply_swing(current_time, swing);
-
+                        // Simultaneous notes for multi-part scores
                         for note in chord_notes {
-                            // Update accidental state for each chord note (sticky accidentals)
-                            let pitch_key = (note.name, note.octave);
-                            match note.accidental {
-                                Accidental::Sharp | Accidental::Flat => {
-                                    accidental_state.insert(pitch_key, note.accidental);
-                                }
-                                Accidental::ForceNatural => {
-                                    accidental_state.insert(pitch_key, Accidental::Natural);
-                                }
-                                Accidental::Natural => {}
-                            }
+                            update_accidental_state(note, &mut accidental_state);
 
-                            let base_midi = note.to_midi_note(&current_key, 0, &accidental_state);
-                            // Apply octave shift and written notation transposition for playback sound
-                            let midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12) + (written_notation_offset as i16)).clamp(0, 127) as u8;
-                            // Display MIDI is what OSMD shows (no written notation transposition)
-                            let display_midi_note = ((base_midi as i16) + (part_octave_shift as i16 * 12)).clamp(0, 127) as u8;
-                            let osmd_match_key = format!("{}_{}_{:.3}", part_idx, display_midi_note, osmd_quarter_time);
-
-                            if note.tie_start && !note.tie_stop {
-                                // Start of a tied group
-                                let note_idx = notes.len();
-                                notes.push(PlaybackNote {
-                                    midi_note,
-                                    display_midi_note,
-                                    start_time: current_time,
-                                    swung_start_time,
-                                    duration,
-                                    velocity: current_velocity,
-                                    note_index: global_note_index,
-                                    measure_number,
-                                    beat_in_measure,
-                                    osmd_timestamp: osmd_quarter_time,
-                                    osmd_match_key,
-                                    instrument: Some(instrument_id.clone()),
-                                });
-                                global_note_index += 1;
-                                pending_ties.insert(midi_note, (note_idx, duration));
-                            } else if note.tie_stop && note.tie_start {
-                                // Middle of a tied group - extend first note's duration
-                                if let Some((idx, accumulated)) = pending_ties.get(&midi_note).copied() {
-                                    notes[idx].duration = accumulated + duration;
-                                    pending_ties.insert(midi_note, (idx, accumulated + duration));
-                                }
-                            } else if note.tie_stop && !note.tie_start {
-                                // End of a tied group - extend first note's duration
-                                if let Some((idx, accumulated)) = pending_ties.remove(&midi_note) {
-                                    notes[idx].duration = accumulated + duration;
-                                }
-                            } else {
-                                // Regular note (not tied)
-                                notes.push(PlaybackNote {
-                                    midi_note,
-                                    display_midi_note,
-                                    start_time: current_time,
-                                    swung_start_time,
-                                    duration,
-                                    velocity: current_velocity,
-                                    note_index: global_note_index,
-                                    measure_number,
-                                    beat_in_measure,
-                                    osmd_timestamp: osmd_quarter_time,
-                                    osmd_match_key,
-                                    instrument: Some(instrument_id.clone()),
-                                });
-                                global_note_index += 1;
-                                pending_ties.remove(&midi_note);
-                            }
+                            let ctx = NoteContext {
+                                current_key: &current_key,
+                                accidental_state: &accidental_state,
+                                base_octave_shift: 0,
+                                playback_semitone_offset: octave_semitones + written_notation_offset as i16,
+                                display_semitone_offset: octave_semitones,
+                                current_time,
+                                measure_start_time,
+                                measure_number,
+                                osmd_quarter_time,
+                                duration,
+                                velocity: current_velocity,
+                                swing,
+                                part_idx,
+                                instrument: Some(instrument_id.clone()),
+                            };
+                            process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
                         }
                     }
                 }

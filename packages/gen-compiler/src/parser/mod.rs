@@ -1904,13 +1904,37 @@ pub(crate) fn extract_chords(source: &str) -> ChordAnnotations {
     annotations
 }
 
-/// Extract key change annotations from `@key:XXX` patterns in source.
+/// Generic helper to extract annotations from source with measure tracking.
+/// Handles metadata block skipping and both single-part and multi-part score formats.
 ///
-/// Returns mapping: measure index → key signature
-pub(crate) fn extract_key_changes(source: &str) -> HashMap<usize, KeySignature> {
-    let mut key_changes: HashMap<usize, KeySignature> = HashMap::new();
+/// # Arguments
+/// * `source` - The source code to extract from
+/// * `prefix` - The annotation prefix to look for (e.g., "@key:", "@tempo:", "@time:")
+/// * `extra_terminators` - Additional characters that terminate the annotation value (beyond space/tab/newline/@)
+/// * `parser` - A function that parses the extracted string into the target type
+fn extract_annotations<T, F>(
+    source: &str,
+    prefix: &str,
+    extra_terminators: &[char],
+    parser: F,
+) -> HashMap<usize, T>
+where
+    F: Fn(&str) -> Option<T>,
+{
+    let mut result: HashMap<usize, T> = HashMap::new();
     let mut measure_index = 0;
     let mut in_metadata = false;
+    let mut is_multi_part = false;
+    let mut seen_first_continuation = false;
+    let mut prev_was_continuation = false;
+
+    // First pass: detect if this is a multi-part score
+    for line in source.lines() {
+        if line.trim().starts_with("@part:") {
+            is_multi_part = true;
+            break;
+        }
+    }
 
     for line in source.lines() {
         let trimmed = line.trim();
@@ -1920,45 +1944,105 @@ pub(crate) fn extract_key_changes(source: &str) -> HashMap<usize, KeySignature> 
             in_metadata = !in_metadata;
             continue;
         }
-        if in_metadata || trimmed.is_empty() {
+        if in_metadata {
             continue;
         }
 
-        // Check if line has music content (notes or rests)
-        let has_music = line
-            .chars()
-            .any(|c| matches!(c, 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | '$'));
+        if is_multi_part {
+            // Multi-part logic: @part: lines are measure 0, each \\ block is a new measure
+            let is_continuation = trimmed.starts_with("\\\\")
+                || trimmed.contains(" \\\\")
+                || (trimmed.contains("\\\\")
+                    && (trimmed.contains("@tempo:")
+                        || trimmed.contains("@time:")
+                        || trimmed.contains("@key:")));
 
-        // Look for @key: annotation
-        if let Some(key_pos) = line.find("@key:") {
-            let start = key_pos + 5; // Skip "@key:"
-            let rest = &line[start..];
+            if is_continuation {
+                if !seen_first_continuation {
+                    seen_first_continuation = true;
+                    measure_index = 1;
+                } else if !prev_was_continuation {
+                    measure_index += 1;
+                }
+                prev_was_continuation = true;
+            } else if trimmed.is_empty() {
+                prev_was_continuation = false;
+            }
 
-            // Extract key signature (until whitespace or @)
-            let mut end = 0;
-            for (i, ch) in rest.chars().enumerate() {
-                if ch == ' ' || ch == '\t' || ch == '\n' || ch == '@' {
-                    end = i;
-                    break;
+            // Look for the annotation
+            if let Some(pos) = line.find(prefix) {
+                let start = pos + prefix.len();
+                let rest = &line[start..];
+
+                // Extract value (until whitespace or @ or \ or extra terminators)
+                let end = rest
+                    .char_indices()
+                    .find(|(_, ch)| {
+                        *ch == ' '
+                            || *ch == '\t'
+                            || *ch == '\n'
+                            || *ch == '@'
+                            || *ch == '\\'
+                            || extra_terminators.contains(ch)
+                    })
+                    .map(|(i, _)| i)
+                    .unwrap_or(rest.len());
+
+                let value_str = &rest[..end];
+                if let Some(parsed) = parser(value_str) {
+                    result.insert(measure_index, parsed);
                 }
             }
-            if end == 0 {
-                end = rest.len();
+        } else {
+            // Single-part logic
+            if trimmed.is_empty() {
+                continue;
             }
 
-            let key_str = &rest[..end];
-            if let Some(key_sig) = KeySignature::from_str(key_str) {
-                key_changes.insert(measure_index, key_sig);
-            }
-        }
+            // Check if line has music content (notes or rests)
+            let has_music = line
+                .chars()
+                .any(|c| matches!(c, 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | '$'));
 
-        // Move to next measure if we had notes
-        if has_music {
-            measure_index += 1;
+            // Look for the annotation
+            if let Some(pos) = line.find(prefix) {
+                let start = pos + prefix.len();
+                let rest = &line[start..];
+
+                // Extract value (until whitespace or @ or extra terminators)
+                let end = rest
+                    .char_indices()
+                    .find(|(_, ch)| {
+                        *ch == ' '
+                            || *ch == '\t'
+                            || *ch == '\n'
+                            || *ch == '@'
+                            || extra_terminators.contains(ch)
+                    })
+                    .map(|(i, _)| i)
+                    .unwrap_or(rest.len());
+
+                let value_str = &rest[..end];
+                if let Some(parsed) = parser(value_str) {
+                    result.insert(measure_index, parsed);
+                }
+            }
+
+            // Move to next measure if we had notes
+            if has_music {
+                measure_index += 1;
+            }
         }
     }
 
-    key_changes
+    result
+}
+
+/// Extract key change annotations from `@key:XXX` patterns in source.
+///
+/// Returns mapping: measure index → key signature
+pub(crate) fn extract_key_changes(source: &str) -> HashMap<usize, KeySignature> {
+    extract_annotations(source, "@key:", &[], |s| KeySignature::from_str(s))
 }
 
 /// Extract measure octave modifiers from `@:^` or `@:_` patterns in source.
@@ -2062,122 +2146,8 @@ pub(crate) fn extract_pickup_measures(source: &str) -> HashSet<usize> {
 /// Returns mapping: measure index → Tempo
 /// For multi-part scores, measure 0 is the @part: block, each `\\` block is measure 1, 2, etc.
 pub(crate) fn extract_tempo_changes(source: &str) -> HashMap<usize, Tempo> {
-    let mut tempo_changes: HashMap<usize, Tempo> = HashMap::new();
-    let mut measure_index = 0;
-    let mut in_metadata = false;
-    let mut is_multi_part = false;
-    let mut seen_first_continuation = false;
-    let mut prev_was_continuation = false;
-
-    // Create a dummy parser to reuse parse_tempo logic
     let parser = Parser::new(vec![]);
-
-    // First pass: detect if this is a multi-part score
-    for line in source.lines() {
-        if line.trim().starts_with("@part:") {
-            is_multi_part = true;
-            break;
-        }
-    }
-
-    for line in source.lines() {
-        let trimmed = line.trim();
-
-        // Track metadata blocks
-        if trimmed == "---" {
-            in_metadata = !in_metadata;
-            continue;
-        }
-        if in_metadata {
-            continue;
-        }
-
-        if is_multi_part {
-            // Multi-part logic: @part: lines are measure 0, each \\ block is a new measure
-            // A line with \\ (possibly preceded by annotations like @tempo:)
-            let is_continuation = trimmed.starts_with("\\\\") || trimmed.contains(" \\\\") ||
-                (trimmed.contains("\\\\") && (trimmed.contains("@tempo:") || trimmed.contains("@time:") || trimmed.contains("@key:")));
-
-            if is_continuation {
-                if !seen_first_continuation {
-                    // First time seeing \\, we're now at measure 1
-                    seen_first_continuation = true;
-                    measure_index = 1;
-                } else if !prev_was_continuation {
-                    // New block of continuations (after a gap), increment measure
-                    measure_index += 1;
-                }
-                // Consecutive \\ lines are same measure (different parts)
-                prev_was_continuation = true;
-            } else if trimmed.is_empty() {
-                prev_was_continuation = false;
-            }
-            // @part: lines and && lines don't affect measure counting
-
-            // Look for @tempo: annotation
-            if let Some(tempo_pos) = line.find("@tempo:") {
-                let start = tempo_pos + 7; // Skip "@tempo:"
-                let rest = &line[start..];
-
-                // Extract tempo value (until whitespace or @ or \)
-                let mut end = 0;
-                for (i, ch) in rest.chars().enumerate() {
-                    if ch == ' ' || ch == '\t' || ch == '\n' || ch == '@' || ch == '\\' {
-                        end = i;
-                        break;
-                    }
-                }
-                if end == 0 {
-                    end = rest.len();
-                }
-
-                let tempo_str = &rest[..end];
-                if let Ok(tempo) = parser.parse_tempo(tempo_str) {
-                    tempo_changes.insert(measure_index, tempo);
-                }
-            }
-        } else {
-            // Single-part logic (original)
-            if trimmed.is_empty() {
-                continue;
-            }
-
-            // Check if line has music content (notes or rests)
-            let has_music = line
-                .chars()
-                .any(|c| matches!(c, 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | '$'));
-
-            // Look for @tempo: annotation
-            if let Some(tempo_pos) = line.find("@tempo:") {
-                let start = tempo_pos + 7; // Skip "@tempo:"
-                let rest = &line[start..];
-
-                // Extract tempo value (until whitespace or @)
-                let mut end = 0;
-                for (i, ch) in rest.chars().enumerate() {
-                    if ch == ' ' || ch == '\t' || ch == '\n' || ch == '@' {
-                        end = i;
-                        break;
-                    }
-                }
-                if end == 0 {
-                    end = rest.len();
-                }
-
-                let tempo_str = &rest[..end];
-                if let Ok(tempo) = parser.parse_tempo(tempo_str) {
-                    tempo_changes.insert(measure_index, tempo);
-                }
-            }
-
-            // Move to next measure if we had notes
-            if has_music {
-                measure_index += 1;
-            }
-        }
-    }
-
-    tempo_changes
+    extract_annotations(source, "@tempo:", &[], |s| parser.parse_tempo(s).ok())
 }
 
 /// Extract time signature change annotations from `@time:X/Y` patterns in source.
@@ -2185,117 +2155,8 @@ pub(crate) fn extract_tempo_changes(source: &str) -> HashMap<usize, Tempo> {
 /// Returns mapping: measure index → TimeSignature
 /// For multi-part scores, measure 0 is the @part: block, each `\\` block is measure 1, 2, etc.
 pub(crate) fn extract_time_sig_changes(source: &str) -> HashMap<usize, TimeSignature> {
-    let mut time_sig_changes: HashMap<usize, TimeSignature> = HashMap::new();
-    let mut measure_index = 0;
-    let mut in_metadata = false;
-    let mut is_multi_part = false;
-    let mut seen_first_continuation = false;
-    let mut prev_was_continuation = false;
-
-    // Create a dummy parser to reuse parse_time_signature logic
     let parser = Parser::new(vec![]);
-
-    // First pass: detect if this is a multi-part score
-    for line in source.lines() {
-        if line.trim().starts_with("@part:") {
-            is_multi_part = true;
-            break;
-        }
-    }
-
-    for line in source.lines() {
-        let trimmed = line.trim();
-
-        // Track metadata blocks
-        if trimmed == "---" {
-            in_metadata = !in_metadata;
-            continue;
-        }
-        if in_metadata {
-            continue;
-        }
-
-        if is_multi_part {
-            // Multi-part logic: @part: lines are measure 0, each \\ block is a new measure
-            let is_continuation = trimmed.starts_with("\\\\") || trimmed.contains(" \\\\") ||
-                (trimmed.contains("\\\\") && (trimmed.contains("@tempo:") || trimmed.contains("@time:") || trimmed.contains("@key:")));
-
-            if is_continuation {
-                if !seen_first_continuation {
-                    seen_first_continuation = true;
-                    measure_index = 1;
-                } else if !prev_was_continuation {
-                    measure_index += 1;
-                }
-                prev_was_continuation = true;
-            } else if trimmed.is_empty() {
-                prev_was_continuation = false;
-            }
-
-            // Look for @time: annotation
-            if let Some(time_pos) = line.find("@time:") {
-                let start = time_pos + 6; // Skip "@time:"
-                let rest = &line[start..];
-
-                // Extract time signature value (until whitespace or @ or \)
-                let mut end = 0;
-                for (i, ch) in rest.chars().enumerate() {
-                    if ch == ' ' || ch == '\t' || ch == '\n' || ch == '@' || ch == '\\' {
-                        end = i;
-                        break;
-                    }
-                }
-                if end == 0 {
-                    end = rest.len();
-                }
-
-                let time_str = &rest[..end];
-                if let Ok(time_sig) = parser.parse_time_signature(time_str) {
-                    time_sig_changes.insert(measure_index, time_sig);
-                }
-            }
-        } else {
-            // Single-part logic (original)
-            if trimmed.is_empty() {
-                continue;
-            }
-
-            // Check if line has music content (notes or rests)
-            let has_music = line
-                .chars()
-                .any(|c| matches!(c, 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | '$'));
-
-            // Look for @time: annotation
-            if let Some(time_pos) = line.find("@time:") {
-                let start = time_pos + 6; // Skip "@time:"
-                let rest = &line[start..];
-
-                // Extract time signature value (until whitespace or @)
-                let mut end = 0;
-                for (i, ch) in rest.chars().enumerate() {
-                    if ch == ' ' || ch == '\t' || ch == '\n' || ch == '@' {
-                        end = i;
-                        break;
-                    }
-                }
-                if end == 0 {
-                    end = rest.len();
-                }
-
-                let time_str = &rest[..end];
-                if let Ok(time_sig) = parser.parse_time_signature(time_str) {
-                    time_sig_changes.insert(measure_index, time_sig);
-                }
-            }
-
-            // Move to next measure if we had notes
-            if has_music {
-                measure_index += 1;
-            }
-        }
-    }
-
-    time_sig_changes
+    extract_annotations(source, "@time:", &[], |s| parser.parse_time_signature(s).ok())
 }
 
 /// Extract metadata block from source (can be at top or bottom)
