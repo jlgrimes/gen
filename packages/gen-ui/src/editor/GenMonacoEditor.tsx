@@ -8,57 +8,45 @@ import type { CompileError, InstrumentGroup } from '../types';
 // Import grammar as raw JSON
 import genGrammar from '../../../../grammar/gen.tmLanguage.json';
 
-// Track initialization state
-let textmateInitialized = false;
-let initPromise: Promise<void> | null = null;
+// Initialize TextMate grammar at module load time
+const initPromise: Promise<void> = (async () => {
+  // Load oniguruma WASM
+  const onigWasm = await fetch(
+    new URL('vscode-oniguruma/release/onig.wasm', import.meta.url)
+  ).then((res) => res.arrayBuffer());
 
-async function initializeTextmate() {
-  if (textmateInitialized) return;
-  if (initPromise) return initPromise;
+  await loadWASM(onigWasm);
 
-  initPromise = (async () => {
-    // Load oniguruma WASM
-    const onigWasm = await fetch(
-      new URL('vscode-oniguruma/release/onig.wasm', import.meta.url)
-    ).then((res) => res.arrayBuffer());
+  // Register the Gen language
+  monaco.languages.register({
+    id: 'gen',
+    extensions: ['.gen'],
+    aliases: ['Gen', 'gen'],
+  });
 
-    await loadWASM(onigWasm);
-
-    // Register the Gen language
-    monaco.languages.register({
-      id: 'gen',
-      extensions: ['.gen'],
-      aliases: ['Gen', 'gen'],
-    });
-
-    // Create a registry for TextMate grammars
-    const registry = new Registry({
-      getGrammarDefinition: async (scopeName: string) => {
-        if (scopeName === 'source.gen') {
-          return {
-            format: 'json' as const,
-            content: genGrammar as unknown as object,
-          };
-        }
-        // Return empty grammar for unknown scopes
+  // Create a registry for TextMate grammars
+  const registry = new Registry({
+    getGrammarDefinition: async (scopeName: string) => {
+      if (scopeName === 'source.gen') {
         return {
           format: 'json' as const,
-          content: {},
+          content: genGrammar as unknown as object,
         };
-      },
-    });
+      }
+      // Return empty grammar for unknown scopes
+      return {
+        format: 'json' as const,
+        content: {},
+      };
+    },
+  });
 
-    // Wire up the grammar to Monaco
-    const grammars = new Map<string, string>();
-    grammars.set('gen', 'source.gen');
+  // Wire up the grammar to Monaco
+  const grammars = new Map<string, string>();
+  grammars.set('gen', 'source.gen');
 
-    await wireTmGrammars(monaco, registry, grammars);
-
-    textmateInitialized = true;
-  })();
-
-  return initPromise;
-}
+  await wireTmGrammars(monaco, registry, grammars);
+})();
 
 interface GenMonacoEditorProps {
   value: string;
@@ -91,7 +79,7 @@ export function GenMonacoEditor({
     let disposed = false;
 
     (async () => {
-      await initializeTextmate();
+      await initPromise;
 
       if (disposed || !containerRef.current) return;
 
@@ -124,6 +112,14 @@ export function GenMonacoEditor({
       });
 
       editorRef.current = editor;
+
+      // Force re-tokenization now that TextMate is wired up
+      const model = editor.getModel();
+      if (model) {
+        // Trigger re-tokenization by briefly changing and restoring the language
+        monaco.editor.setModelLanguage(model, 'plaintext');
+        monaco.editor.setModelLanguage(model, 'gen');
+      }
 
       // Listen for changes
       editor.onDidChangeModelContent(() => {
