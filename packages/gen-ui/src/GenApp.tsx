@@ -152,11 +152,11 @@ const INSTRUMENT_PRESETS: InstrumentPreset[] = [
 
 // Map instrument presets to soundfont instrument names
 const INSTRUMENT_TO_SOUNDFONT: Record<string, string> = {
-  'concert': 'acoustic_grand_piano',
-  'bass': 'acoustic_grand_piano',
-  'flute': 'flute',
-  'bb': 'trumpet', // For Bb Trumpet/Clarinet/Tenor Sax, default to trumpet
-  'eb': 'alto_sax', // For Eb Alto/Baritone Sax
+  concert: 'acoustic_grand_piano',
+  bass: 'acoustic_grand_piano',
+  flute: 'flute',
+  bb: 'trumpet', // For Bb Trumpet/Clarinet/Tenor Sax, default to trumpet
+  eb: 'alto_sax', // For Eb Alto/Baritone Sax
   'f-horn': 'french_horn',
   'guitar-tab': 'acoustic_guitar_nylon',
 };
@@ -230,7 +230,13 @@ export interface GenAppProps {
   scores: ScoreInfo[];
 }
 
-export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) {
+export function GenApp({
+  compiler,
+  files,
+  playback,
+  url,
+  scores,
+}: GenAppProps) {
   const { isTablet, isMobileOrTablet } = useBreakpoint();
 
   // Get initial values from URL
@@ -288,7 +294,9 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
   const [isLoadingPlayback, setIsLoadingPlayback] = useState(false);
 
   // Highlight controller for visual feedback during playback
-  const highlightControllerRef = useRef<PlaybackHighlightController | null>(null);
+  const highlightControllerRef = useRef<PlaybackHighlightController | null>(
+    null,
+  );
   const [osmdRenderCount, setOsmdRenderCount] = useState(0);
 
   // Get current instrument group from preset
@@ -331,7 +339,6 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
         currentInstrumentGroup,
         newShift,
       );
-      console.log('Mod point toggle:', { line, newShift, updatedSource });
       setGenSource(updatedSource);
     },
     [genSource, currentInstrumentGroup],
@@ -400,10 +407,13 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
 
     const currentPreset = INSTRUMENT_PRESETS[instrumentIndex];
     if (currentPreset) {
-      const soundfont = INSTRUMENT_TO_SOUNDFONT[currentPreset.id] || 'acoustic_grand_piano';
-      playbackEngineRef.current.loadInstrument(soundfont).catch((err: unknown) => {
-        console.error('Failed to load instrument:', err);
-      });
+      const soundfont =
+        INSTRUMENT_TO_SOUNDFONT[currentPreset.id] || 'acoustic_grand_piano';
+      playbackEngineRef.current
+        .loadInstrument(soundfont)
+        .catch((err: unknown) => {
+          console.error('Failed to load instrument:', err);
+        });
     }
   }, [playback, instrumentIndex]);
 
@@ -443,7 +453,7 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
           setPlaybackData(result.data);
           const maxBeat = Math.max(
             ...result.data.notes.map(n => n.startTime + n.duration),
-            0
+            0,
           );
           setTotalBeats(maxBeat);
         } else {
@@ -457,7 +467,14 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
     };
 
     generateData();
-  }, [playback, genSource, clef, octaveShift, currentInstrumentGroup, transposeIndex]);
+  }, [
+    playback,
+    genSource,
+    clef,
+    octaveShift,
+    currentInstrumentGroup,
+    transposeIndex,
+  ]);
 
   // Playback handlers
   const handlePlay = useCallback(async () => {
@@ -469,7 +486,8 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
       // Ensure instrument is loaded
       const currentPreset = INSTRUMENT_PRESETS[instrumentIndex];
       if (currentPreset) {
-        const soundfont = INSTRUMENT_TO_SOUNDFONT[currentPreset.id] || 'acoustic_grand_piano';
+        const soundfont =
+          INSTRUMENT_TO_SOUNDFONT[currentPreset.id] || 'acoustic_grand_piano';
         await playbackEngineRef.current.loadInstrument(soundfont);
       }
 
@@ -479,7 +497,7 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
           setCurrentBeat(beat);
           highlightControllerRef.current?.updateHighlight(beat);
         },
-        () => setIsPlaying(false)
+        () => setIsPlaying(false),
       );
       setIsPlaying(true);
     } catch (err: unknown) {
@@ -525,13 +543,6 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
           | 'Eb'
           | 'F'
           | undefined;
-        console.log('Compiling with:', {
-          octave,
-          instrumentGroup,
-          transposeKey,
-          sourceHasModPoint: source.includes('@'),
-          sourceFirstLine: source.split('\n')[0],
-        });
         const result = await compiler.compile(source, {
           clef: selectedClef,
           octaveShift: octave,
@@ -547,16 +558,6 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
         setError(null);
 
         if (result.xml && sheetMusicRef.current) {
-          // Check if octave changed in XML
-          const octave5Count = (result.xml.match(/<octave>5<\/octave>/g) || [])
-            .length;
-          const octave4Count = (result.xml.match(/<octave>4<\/octave>/g) || [])
-            .length;
-          console.log('XML octave counts:', {
-            octave5: octave5Count,
-            octave4: octave4Count,
-          });
-
           if (!osmdRef.current) {
             osmdRef.current = new OpenSheetMusicDisplay(sheetMusicRef.current, {
               autoResize: false,
@@ -666,7 +667,7 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
       highlightControllerRef.current = new PlaybackHighlightController(
         playbackData,
         osmdRef.current,
-        strategy
+        strategy,
       );
       console.log('PlaybackHighlightController initialized successfully');
     } catch (err) {
@@ -803,7 +804,7 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
             <span className='text-xs text-gray-500 min-w-12 text-right'>
               {(() => {
                 if (!playbackData) return '0:00';
-                const seconds = (currentBeat / (playbackData.tempo / 60));
+                const seconds = currentBeat / (playbackData.tempo / 60);
                 const mins = Math.floor(seconds / 60);
                 const secs = Math.floor(seconds % 60);
                 return `${mins}:${secs.toString().padStart(2, '0')}`;
@@ -828,9 +829,7 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
     <div className='px-4 py-2 border-b border-border bg-gray-50 flex items-center gap-4 md:gap-6 flex-wrap'>
       {/* Instrument preset dropdown */}
       <div className='flex items-center gap-2'>
-        <label className='text-xs font-medium text-gray-600'>
-          Instrument:
-        </label>
+        <label className='text-xs font-medium text-gray-600'>Instrument:</label>
         <select
           value={instrumentIndex}
           onChange={e => {
@@ -1064,7 +1063,13 @@ export function GenApp({ compiler, files, playback, url, scores }: GenAppProps) 
           {!isMobileOrTablet && isEditorVisible && editorBody}
 
           {/* Sheet music - ALWAYS rendered in the same position */}
-          <div className={!isMobileOrTablet && isEditorVisible ? 'w-[60%] h-full' : 'w-full h-full'}>
+          <div
+            className={
+              !isMobileOrTablet && isEditorVisible
+                ? 'w-[60%] h-full'
+                : 'w-full h-full'
+            }
+          >
             <div className='h-full flex flex-col'>
               {sheetMusicToolbar}
               <div className='flex-1 overflow-auto p-4'>
