@@ -100,9 +100,9 @@ fn import_musicxml(input: &PathBuf, output: Option<&std::path::Path>, instrument
     let mut score = musicxml_parser::parse_musicxml(reader)
         .with_context(|| "Failed to parse MusicXML")?;
 
-    // Reverse transpose if instrument specified
+    // Transpose from written pitch to concert pitch if instrument specified
     if let Some(inst_name) = instrument {
-        let semitones = get_reverse_transposition(inst_name)?;
+        let semitones = get_transposition_to_concert(inst_name)?;
         if semitones != 0 {
             transpose_score(&mut score, semitones);
         }
@@ -164,49 +164,60 @@ fn compile_gen(input: &PathBuf, output: Option<&std::path::Path>, no_validate: b
     Ok(())
 }
 
-/// Get the reverse transposition semitones for an instrument
-/// This converts FROM written pitch TO concert pitch
-fn get_reverse_transposition(instrument: &str) -> Result<i8> {
-    // These are the REVERSE of the instrument transposition
-    // i.e., what we need to ADD to written pitch to get concert pitch
-    match instrument.to_lowercase().replace('-', "_").as_str() {
-        // Bb instruments: written C sounds Bb, so add +2 to get concert
-        "trumpet" | "clarinet" | "soprano_sax" | "sopranosax" => Ok(2),
-        "tenor_sax" | "tenorsax" => Ok(14), // Bb + octave
-
-        // Eb instruments: written C sounds Eb, so add -3 to get concert
-        "alto_sax" | "altosax" => Ok(-3),
-        "bari_sax" | "barisax" | "baritone_sax" => Ok(-3 - 12), // Eb + octave down
-
-        // F instruments: written C sounds F, so add -7 to get concert
-        "french_horn" | "frenchhorn" | "horn" => Ok(-7),
-
-        // Concert pitch instruments
-        "concert" | "piano" | "flute" | "violin" => Ok(0),
-
-        _ => Err(anyhow::anyhow!(
-            "Unknown instrument: {}. Options: alto-sax, tenor-sax, soprano-sax, bari-sax, trumpet, clarinet, french-horn, concert",
-            instrument
-        )),
+/// Get the transposition semitones for converting FROM written pitch TO concert pitch
+/// Uses Instrument::transposition() which returns the offset to apply to written pitch
+fn get_transposition_to_concert(instrument: &str) -> Result<i8> {
+    // Handle "concert" as a special case (not a real instrument)
+    if instrument.to_lowercase() == "concert" {
+        return Ok(0);
     }
+
+    gen::Instrument::from_str(instrument)
+        .map(|inst| inst.transposition())
+        .ok_or_else(|| anyhow::anyhow!(
+            "Unknown instrument: {}. Options: alto-sax, tenor-sax, soprano-sax, bari-sax, trumpet, clarinet, french-horn, concert, flute, piano, violin, etc.",
+            instrument
+        ))
 }
 
 /// Transpose all notes in a score by the given number of semitones
 fn transpose_score(score: &mut gen::Score, semitones: i8) {
+    // Use Transposition from gen-compiler for proper fifths calculation
+    let trans = gen::Transposition::from_semitones(semitones);
+
+    // Transpose key signature in metadata
+    score.metadata.key_signature.fifths = wrap_fifths(score.metadata.key_signature.fifths + trans.fifths);
+
     // Transpose single-part measures
     for measure in &mut score.measures {
-        transpose_measure(measure, semitones);
+        transpose_measure(measure, semitones, trans.fifths);
     }
 
     // Transpose multi-part measures
     for part in &mut score.parts {
         for measure in &mut part.measures {
-            transpose_measure(measure, semitones);
+            transpose_measure(measure, semitones, trans.fifths);
         }
     }
 }
 
-fn transpose_measure(measure: &mut gen::Measure, semitones: i8) {
+/// Wrap fifths value to stay within -7 to +7 range
+fn wrap_fifths(fifths: i8) -> i8 {
+    if fifths > 7 {
+        fifths - 12
+    } else if fifths < -7 {
+        fifths + 12
+    } else {
+        fifths
+    }
+}
+
+fn transpose_measure(measure: &mut gen::Measure, semitones: i8, fifths_change: i8) {
+    // Transpose any key change annotation in this measure
+    if let Some(ref mut key_change) = measure.key_change {
+        key_change.fifths = wrap_fifths(key_change.fifths + fifths_change);
+    }
+
     for element in &mut measure.elements {
         transpose_element(element, semitones);
     }

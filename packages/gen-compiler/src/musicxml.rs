@@ -135,65 +135,19 @@ impl Transposition {
             _ => None,
         }
     }
-}
 
-/// Convert chromatic semitones to approximate diatonic steps
-/// This is used for additional chromatic transposition where we need
-/// to pick a reasonable diatonic interval to match the chromatic one.
-fn chromatic_to_diatonic(semitones: i8) -> i8 {
-    // Normalize to positive equivalent in one octave, then map back
-    let normalized = semitones.rem_euclid(12);
-    let octaves = semitones.div_euclid(12);
-
-    // Map semitones to the closest diatonic step
-    // 0=C, 1=C#/Db, 2=D, 3=D#/Eb, 4=E, 5=F, 6=F#/Gb, 7=G, 8=G#/Ab, 9=A, 10=A#/Bb, 11=B
-    // Diatonic: C=0, D=1, E=2, F=3, G=4, A=5, B=6
-    let diatonic_in_octave = match normalized {
-        0 => 0,   // C -> C (0)
-        1 => 1,   // C# -> D (1) - minor 2nd
-        2 => 1,   // D -> D (1)
-        3 => 2,   // Eb -> E (2) - minor 3rd
-        4 => 2,   // E -> E (2)
-        5 => 3,   // F -> F (3)
-        6 => 4,   // F# -> G (4) - aug 4th / dim 5th
-        7 => 4,   // G -> G (4)
-        8 => 5,   // Ab -> A (5) - minor 6th
-        9 => 5,   // A -> A (5)
-        10 => 6,  // Bb -> B (6) - minor 7th
-        11 => 6,  // B -> B (6)
-        _ => 0,   // Should never happen
-    };
-
-    diatonic_in_octave + (octaves * 7)
-}
-
-/// Convert chromatic semitones to fifths on the circle of fifths.
-/// This is used for key signature transposition when using additional chromatic transposition.
-/// The circle of fifths maps semitones as follows (using enharmonic equivalents that minimize accidentals):
-/// C=0, G=1, D=2, A=3, E=4, B=5, F#/Gb=6/-6, Db=-5, Ab=-4, Eb=-3, Bb=-2, F=-1
-fn chromatic_to_fifths(semitones: i8) -> i8 {
-    // Normalize to 0-11 range
-    let normalized = semitones.rem_euclid(12) as i8;
-
-    // Map chromatic semitones to fifths position
-    // Each semitone maps to a position on the circle of fifths
-    // We prefer the enharmonic spelling that results in fewer accidentals
-    match normalized {
-        0 => 0,    // C -> 0 fifths
-        1 => -5,   // C#/Db -> Db (-5 fifths, 5 flats) - prefer flats for 1 semitone
-        2 => 2,    // D -> 2 fifths (2 sharps)
-        3 => -3,   // D#/Eb -> Eb (-3 fifths, 3 flats)
-        4 => 4,    // E -> 4 fifths (4 sharps)
-        5 => -1,   // F -> -1 fifth (1 flat)
-        6 => 6,    // F#/Gb -> F# (6 sharps) or Gb (-6 flats) - use sharps
-        7 => 1,    // G -> 1 fifth (1 sharp)
-        8 => -4,   // G#/Ab -> Ab (-4 fifths, 4 flats)
-        9 => 3,    // A -> 3 fifths (3 sharps)
-        10 => -2,  // A#/Bb -> Bb (-2 fifths, 2 flats)
-        11 => 5,   // B -> 5 fifths (5 sharps)
-        _ => 0,    // Should never happen
+    /// Create transposition from chromatic semitones
+    /// Automatically calculates diatonic and fifths values
+    pub fn from_semitones(semitones: i8) -> Self {
+        Transposition {
+            diatonic: chromatic_to_diatonic(semitones),
+            chromatic: semitones,
+            fifths: chromatic_to_fifths(semitones),
+        }
     }
 }
+
+// chromatic_to_diatonic and chromatic_to_fifths are now in ast.rs
 
 /// Convert a Score to MusicXML format
 pub fn to_musicxml(score: &Score) -> String {
@@ -1269,66 +1223,7 @@ fn write_element<W: std::io::Write>(
     }
 }
 
-/// Transpose a note's pitch based on diatonic and chromatic intervals
-/// Returns (new_step, new_alter, octave_adjustment)
-fn transpose_pitch(note_name: NoteName, accidental: Accidental, diatonic: i8, chromatic: i8) -> (NoteName, i8, i8) {
-    // Map note names to their position in the scale (C=0, D=1, E=2, F=3, G=4, A=5, B=6)
-    let note_to_index = |n: NoteName| match n {
-        NoteName::C => 0,
-        NoteName::D => 1,
-        NoteName::E => 2,
-        NoteName::F => 3,
-        NoteName::G => 4,
-        NoteName::A => 5,
-        NoteName::B => 6,
-    };
-
-    let index_to_note = |i: i8| match i.rem_euclid(7) {
-        0 => NoteName::C,
-        1 => NoteName::D,
-        2 => NoteName::E,
-        3 => NoteName::F,
-        4 => NoteName::G,
-        5 => NoteName::A,
-        6 => NoteName::B,
-        _ => unreachable!(),
-    };
-
-    // Get the current pitch in semitones (C=0, C#=1, D=2, etc.)
-    let note_to_semitone = |n: NoteName| match n {
-        NoteName::C => 0,
-        NoteName::D => 2,
-        NoteName::E => 4,
-        NoteName::F => 5,
-        NoteName::G => 7,
-        NoteName::A => 9,
-        NoteName::B => 11,
-    };
-
-    let alter_value = match accidental {
-        Accidental::Sharp => 1,
-        Accidental::Flat => -1,
-        Accidental::Natural | Accidental::ForceNatural => 0,
-    };
-
-    let current_semitone = note_to_semitone(note_name) + alter_value;
-
-    // Apply transposition
-    let new_note_index = note_to_index(note_name) + diatonic;
-    let new_semitone = current_semitone + chromatic;
-
-    // Calculate octave change from diatonic steps (wrapping C-D-E-F-G-A-B)
-    let octave_adjustment = new_note_index.div_euclid(7);
-
-    // Get the new note name
-    let new_note = index_to_note(new_note_index);
-
-    // Calculate what alteration is needed
-    let expected_semitone = note_to_semitone(new_note);
-    let new_alter = new_semitone.rem_euclid(12) - expected_semitone;
-
-    (new_note, new_alter, octave_adjustment)
-}
+// transpose_pitch is now in ast.rs - use crate::transpose_pitch
 
 /// Write a chord group (simultaneous notes) to MusicXML
 /// In MusicXML, the first note is written normally, subsequent notes have <chord/> tag

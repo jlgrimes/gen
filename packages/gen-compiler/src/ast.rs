@@ -334,6 +334,126 @@ pub enum NoteName {
     B,
 }
 
+impl NoteName {
+    /// Convert note name to diatonic index (C=0, D=1, E=2, F=3, G=4, A=5, B=6)
+    pub fn to_index(self) -> i8 {
+        match self {
+            NoteName::C => 0,
+            NoteName::D => 1,
+            NoteName::E => 2,
+            NoteName::F => 3,
+            NoteName::G => 4,
+            NoteName::A => 5,
+            NoteName::B => 6,
+        }
+    }
+
+    /// Convert diatonic index to note name (wraps around)
+    pub fn from_index(i: i8) -> NoteName {
+        match i.rem_euclid(7) {
+            0 => NoteName::C,
+            1 => NoteName::D,
+            2 => NoteName::E,
+            3 => NoteName::F,
+            4 => NoteName::G,
+            5 => NoteName::A,
+            6 => NoteName::B,
+            _ => unreachable!(),
+        }
+    }
+
+    /// Convert note name to semitone value (C=0, D=2, E=4, F=5, G=7, A=9, B=11)
+    pub fn to_semitone(self) -> i8 {
+        match self {
+            NoteName::C => 0,
+            NoteName::D => 2,
+            NoteName::E => 4,
+            NoteName::F => 5,
+            NoteName::G => 7,
+            NoteName::A => 9,
+            NoteName::B => 11,
+        }
+    }
+}
+
+/// Convert chromatic semitones to approximate diatonic steps
+/// This maps semitones to the closest diatonic interval, preferring flats for descending intervals
+pub fn chromatic_to_diatonic(semitones: i8) -> i8 {
+    let normalized = semitones.rem_euclid(12);
+    let octaves = semitones.div_euclid(12);
+
+    // Map semitones to diatonic steps
+    // 0=C, 1=Db, 2=D, 3=Eb, 4=E, 5=F, 6=Gb, 7=G, 8=Ab, 9=A, 10=Bb, 11=B
+    let diatonic_in_octave = match normalized {
+        0 => 0,   // C
+        1 => 1,   // Db
+        2 => 1,   // D
+        3 => 2,   // Eb
+        4 => 2,   // E
+        5 => 3,   // F
+        6 => 4,   // Gb
+        7 => 4,   // G
+        8 => 5,   // Ab
+        9 => 5,   // A
+        10 => 6,  // Bb
+        11 => 6,  // B
+        _ => 0,
+    };
+
+    diatonic_in_octave + (octaves * 7)
+}
+
+/// Convert chromatic semitones to fifths on the circle of fifths
+/// Prefers flats for most chromatic notes (Bb not A#, Eb not D#, etc.)
+pub fn chromatic_to_fifths(semitones: i8) -> i8 {
+    let normalized = semitones.rem_euclid(12) as i8;
+
+    match normalized {
+        0 => 0,    // C
+        1 => -5,   // Db (prefer flat)
+        2 => 2,    // D
+        3 => -3,   // Eb (prefer flat)
+        4 => 4,    // E
+        5 => -1,   // F
+        6 => -6,   // Gb (prefer flat)
+        7 => 1,    // G
+        8 => -4,   // Ab (prefer flat)
+        9 => 3,    // A
+        10 => -2,  // Bb (prefer flat)
+        11 => 5,   // B
+        _ => 0,
+    }
+}
+
+/// Transpose a pitch using diatonic and chromatic intervals
+/// Returns (new_note_name, alteration in semitones, octave_adjustment)
+/// This is the core transposition logic used by both Note::transpose and MusicXML generation
+pub fn transpose_pitch(note_name: NoteName, accidental: Accidental, diatonic: i8, chromatic: i8) -> (NoteName, i8, i8) {
+    let alter_value: i8 = match accidental {
+        Accidental::Sharp => 1,
+        Accidental::Flat => -1,
+        Accidental::Natural | Accidental::ForceNatural => 0,
+    };
+
+    let current_semitone = note_name.to_semitone() + alter_value;
+
+    // Apply transposition
+    let new_note_index = note_name.to_index() + diatonic;
+    let new_semitone = current_semitone + chromatic;
+
+    // Calculate octave change from diatonic steps (wrapping C-D-E-F-G-A-B)
+    let octave_adjustment = new_note_index.div_euclid(7);
+
+    // Get the new note name
+    let new_note = NoteName::from_index(new_note_index);
+
+    // Calculate what alteration is needed
+    let expected_semitone = new_note.to_semitone();
+    let new_alter = new_semitone.rem_euclid(12) - expected_semitone;
+
+    (new_note, new_alter, octave_adjustment)
+}
+
 /// Accidentals: sharp, flat, natural (default/unspecified), or force natural (explicit %)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Accidental {
@@ -629,64 +749,38 @@ impl Note {
     /// Transpose this note by a number of semitones
     /// Positive = up, Negative = down
     /// Returns a new Note with adjusted name, accidental, and octave
+    /// Uses diatonic transposition to get proper enharmonic spelling (Bb not A#)
     pub fn transpose(&self, semitones: i8) -> Note {
-        // Get current MIDI note (without key signature influence)
-        let base_midi = match self.name {
-            NoteName::C => 60,
-            NoteName::D => 62,
-            NoteName::E => 64,
-            NoteName::F => 65,
-            NoteName::G => 67,
-            NoteName::A => 69,
-            NoteName::B => 71,
+        let diatonic = chromatic_to_diatonic(semitones);
+        let (new_name, alter, octave_adj) = transpose_pitch(self.name, self.accidental, diatonic, semitones);
+
+        // Convert alter (-2 to +2) back to Accidental
+        let new_accidental = match alter {
+            -1 => Accidental::Flat,
+            1 => Accidental::Sharp,
+            0 => Accidental::Natural,
+            // Double sharps/flats - normalize to enharmonic equivalent
+            2 => Accidental::Natural, // Will be handled by note name shift
+            -2 => Accidental::Natural,
+            _ => Accidental::Natural,
         };
 
-        let accidental_offset = match self.accidental {
-            Accidental::Sharp => 1,
-            Accidental::Flat => -1,
-            Accidental::ForceNatural | Accidental::Natural => 0,
-        };
-
-        let octave_offset = match self.octave {
-            Octave::DoubleLow => -24,
-            Octave::Low => -12,
+        // Calculate new octave from current octave + adjustment
+        let current_octave_num: i8 = match self.octave {
+            Octave::DoubleLow => -2,
+            Octave::Low => -1,
             Octave::Middle => 0,
-            Octave::High => 12,
-            Octave::DoubleHigh => 24,
+            Octave::High => 1,
+            Octave::DoubleHigh => 2,
         };
 
-        let current_midi = base_midi + accidental_offset + octave_offset;
-        let new_midi = current_midi + semitones as i32;
-
-        // Convert MIDI back to note name, accidental, and octave
-        // We'll prefer naturals, then sharps for chromatic notes
-        let octave_from_c4 = (new_midi - 60).div_euclid(12);
-        let pitch_class = (new_midi - 60).rem_euclid(12);
-
-        let (new_name, new_accidental) = match pitch_class {
-            0 => (NoteName::C, Accidental::Natural),
-            1 => (NoteName::C, Accidental::Sharp),
-            2 => (NoteName::D, Accidental::Natural),
-            3 => (NoteName::D, Accidental::Sharp),
-            4 => (NoteName::E, Accidental::Natural),
-            5 => (NoteName::F, Accidental::Natural),
-            6 => (NoteName::F, Accidental::Sharp),
-            7 => (NoteName::G, Accidental::Natural),
-            8 => (NoteName::G, Accidental::Sharp),
-            9 => (NoteName::A, Accidental::Natural),
-            10 => (NoteName::A, Accidental::Sharp),
-            11 => (NoteName::B, Accidental::Natural),
-            _ => unreachable!(),
-        };
-
-        let new_octave = match octave_from_c4 {
-            -2 => Octave::DoubleLow,
+        let new_octave_num = current_octave_num + octave_adj;
+        let new_octave = match new_octave_num {
+            n if n <= -2 => Octave::DoubleLow,
             -1 => Octave::Low,
             0 => Octave::Middle,
             1 => Octave::High,
-            2 => Octave::DoubleHigh,
-            n if n < -2 => Octave::DoubleLow,  // Clamp
-            _ => Octave::DoubleHigh,            // Clamp
+            _ => Octave::DoubleHigh,
         };
 
         Note {
