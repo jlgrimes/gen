@@ -600,32 +600,10 @@ pub fn generate_playback_data(
         }
     }
 
-    // Get tempo and calculate beat conversion
-    // If tempo specifies a rhythm (e.g., "*88" = dotted quarter), use that as the beat unit
-    // Otherwise default to quarter note
-    let (_tempo_bpm, tempo_beat_duration) = if let Some(ref tempo) = score.metadata.tempo {
-        let beat_duration = tempo.duration.as_beats(&score.metadata.time_signature);
-        let with_dot = if tempo.dotted { beat_duration * 1.5 } else { beat_duration };
-        (tempo.bpm, with_dot)
-    } else {
-        // Default: 120 quarter-note BPM
-        let quarter_duration = crate::ast::Duration::Quarter.as_beats(&score.metadata.time_signature);
-        (120, quarter_duration)
-    };
-
-    // Convert all startTime and duration from time-signature beats to tempo's beat unit
-    // For example: tempo "*88" in 12/8 has tempo_beat_duration = 3 (dotted quarter = 3 eighths)
-    // So we divide all times by 3 to convert from eighth-note beats to dotted-quarter beats
-    // Note: beat_in_measure is NOT converted - it stays in time-signature beats for reference
-    for note in &mut notes {
-        note.start_time /= tempo_beat_duration;
-        note.duration /= tempo_beat_duration;
-    }
-
-    for chord in &mut chords {
-        chord.start_time /= tempo_beat_duration;
-        chord.duration /= tempo_beat_duration;
-    }
+    // Times are already in quarter-note beats (from as_beats in 4/4 time)
+    // We return quarter-note equivalent BPM, so no conversion needed
+    // The frontend calculates: time_seconds = start_time / (tempo / 60)
+    // With tempo in quarter-note BPM and times in quarter-note beats, this is correct
 
     // Return quarter-note equivalent BPM for a unified playback API
     let quarter_note_bpm = if let Some(ref tempo) = score.metadata.tempo {
@@ -957,27 +935,8 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
         }
     }
 
-    // Get tempo and calculate beat conversion
-    let (_tempo_bpm, tempo_beat_duration) = if let Some(ref tempo) = score.metadata.tempo {
-        let beat_duration = tempo.duration.as_beats(&score.metadata.time_signature);
-        let with_dot = if tempo.dotted { beat_duration * 1.5 } else { beat_duration };
-        (tempo.bpm, with_dot)
-    } else {
-        // Default: 120 quarter-note BPM
-        let quarter_duration = crate::ast::Duration::Quarter.as_beats(&score.metadata.time_signature);
-        (120, quarter_duration)
-    };
-
-    // Convert all startTime and duration from time-signature beats to tempo's beat unit
-    for note in &mut notes {
-        note.start_time /= tempo_beat_duration;
-        note.duration /= tempo_beat_duration;
-    }
-
-    for chord in &mut chords {
-        chord.start_time /= tempo_beat_duration;
-        chord.duration /= tempo_beat_duration;
-    }
+    // Times are already in quarter-note beats (from as_beats in 4/4 time)
+    // We return quarter-note equivalent BPM, so no conversion needed
 
     // Return quarter-note equivalent BPM for a unified playback API
     let quarter_note_bpm = if let Some(ref tempo) = score.metadata.tempo {
