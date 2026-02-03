@@ -298,9 +298,12 @@ impl Parser {
     /// @part:trumpet C D E F
     /// @part:trombone G A B C
     ///
-    /// \\ E F G A      (trumpet measure 2)
-    /// \\ D E F G      (trombone measure 2)
+    /// E F G A      (trumpet measure 2)
+    /// D E F G      (trombone measure 2)
     /// ```
+    ///
+    /// Each measure block is separated by blank lines. Within a block,
+    /// each line corresponds to a part in the order they were defined.
     fn parse_multi_part_music(&mut self, metadata: Metadata, mod_points: ModPoints, line_to_measure: HashMap<usize, usize>, key_changes: HashMap<usize, KeySignature>, tempo_changes: HashMap<usize, Tempo>, time_sig_changes: HashMap<usize, TimeSignature>, pickup_measures: HashSet<usize>) -> Result<Score, GenError> {
         let mut parts: Vec<Part> = Vec::new();
         let mut part_indices: Vec<usize> = Vec::new(); // Maps line position to part index
@@ -381,102 +384,127 @@ impl Parser {
 
         current_measure_num = 1;
 
-        // Now parse subsequent measures using \\ continuation markers
+        // Now parse subsequent measures - each measure block is separated by blank lines
+        // and contains one line per part (in order)
+        let num_parts = parts.len();
+
         while self.current().is_some() {
+            // Skip blank lines to find the next measure block
             self.skip_whitespace_and_newlines();
 
             if self.current().is_none() {
                 break;
             }
 
-            // Expect a block of \\ lines for each part
-            let mut part_idx = 0;
-            let num_parts = parts.len();
-
-            while part_idx < num_parts {
-                if let Some(t) = self.current() {
-                    if t.token == Token::PartContinue {
-                        self.advance(); // consume PartContinue token
-
-                        // Parse the measure content
-                        let (measure_opt, _, _) = self.parse_measure(false, None)?;
-
-                        if let Some(mut measure) = measure_opt {
-                            // Apply key change if one exists for this measure
-                            if let Some(key_sig) = key_changes.get(&current_measure_num) {
-                                measure.key_change = Some(key_sig.clone());
-                            }
-                            // Apply tempo change if one exists for this measure
-                            if let Some(tempo) = tempo_changes.get(&current_measure_num) {
-                                measure.tempo_change = Some(tempo.clone());
-                            }
-                            // Apply time signature change if one exists for this measure
-                            if let Some(time_sig) = time_sig_changes.get(&current_measure_num) {
-                                measure.time_sig_change = Some(time_sig.clone());
-                            }
-                            // Apply pickup flag if this measure has @pickup annotation
-                            if pickup_measures.contains(&current_measure_num) {
-                                measure.is_pickup = true;
-                            }
-                            parts[part_idx].measures.push(measure);
-                        }
-
-                        // Check for voice continuation lines (&&) for this part
-                        // These add additional voices to the measure we just parsed
-                        self.skip_whitespace_and_newlines();
-                        while let Some(t) = self.current() {
-                            if t.token == Token::VoiceContinue {
-                                self.advance(); // consume &&
-                                // Skip whitespace after &&
-                                while let Some(t) = self.current() {
-                                    if t.token == Token::Whitespace {
-                                        self.advance();
-                                    } else {
-                                        break;
-                                    }
-                                }
-                                // Parse the voice line as a measure
-                                let (voice_measure_opt, _, _) = self.parse_measure(false, None)?;
-
-                                if let Some(voice_measure) = voice_measure_opt {
-                                    // Add this voice's elements to the current part's last measure
-                                    if let Some(last_measure) = parts[part_idx].measures.last_mut() {
-                                        last_measure.voices.push(voice_measure.elements);
-                                    }
-                                }
-                                self.skip_whitespace_and_newlines();
-                            } else {
-                                break;
-                            }
-                        }
-
-                        part_idx += 1;
-                    } else if t.token == Token::Newline || t.token == Token::Whitespace {
-                        self.advance();
-                    } else {
-                        // Not a PartContinue - could be end of measures or error
-                        break;
-                    }
-                } else {
+            // Check if we've hit metadata (end of music)
+            if let Some(t) = self.current() {
+                if t.token == Token::MetadataStart {
                     break;
                 }
             }
 
-            // Only increment measure number if we parsed at least one continuation
-            if part_idx > 0 {
+            // Parse one line per part for this measure
+            let mut part_idx = 0;
+            let mut parsed_any = false;
+
+            while part_idx < num_parts {
+                // Skip whitespace (but not newlines - those separate parts)
+                while let Some(t) = self.current() {
+                    if t.token == Token::Whitespace {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+
+                if self.current().is_none() {
+                    break;
+                }
+
+                // Check if we've hit metadata
+                if let Some(t) = self.current() {
+                    if t.token == Token::MetadataStart {
+                        break;
+                    }
+                }
+
+                // Parse the measure content for this part
+                let (measure_opt, _, _) = self.parse_measure(false, None)?;
+
+                if let Some(mut measure) = measure_opt {
+                    parsed_any = true;
+                    // Apply key change if one exists for this measure
+                    if let Some(key_sig) = key_changes.get(&current_measure_num) {
+                        measure.key_change = Some(key_sig.clone());
+                    }
+                    // Apply tempo change if one exists for this measure
+                    if let Some(tempo) = tempo_changes.get(&current_measure_num) {
+                        measure.tempo_change = Some(tempo.clone());
+                    }
+                    // Apply time signature change if one exists for this measure
+                    if let Some(time_sig) = time_sig_changes.get(&current_measure_num) {
+                        measure.time_sig_change = Some(time_sig.clone());
+                    }
+                    // Apply pickup flag if this measure has @pickup annotation
+                    if pickup_measures.contains(&current_measure_num) {
+                        measure.is_pickup = true;
+                    }
+                    parts[part_idx].measures.push(measure);
+                } else {
+                    // Empty line or couldn't parse - stop this measure block
+                    break;
+                }
+
+                // Check for voice continuation lines (&&) for this part
+                while let Some(t) = self.current() {
+                    if t.token == Token::VoiceContinue {
+                        self.advance(); // consume &&
+                        // Skip whitespace after &&
+                        while let Some(t) = self.current() {
+                            if t.token == Token::Whitespace {
+                                self.advance();
+                            } else {
+                                break;
+                            }
+                        }
+                        // Parse the voice line as a measure
+                        let (voice_measure_opt, _, _) = self.parse_measure(false, None)?;
+
+                        if let Some(voice_measure) = voice_measure_opt {
+                            // Add this voice's elements to the current part's last measure
+                            if let Some(last_measure) = parts[part_idx].measures.last_mut() {
+                                last_measure.voices.push(voice_measure.elements);
+                            }
+                        }
+                    } else {
+                        break;
+                    }
+                }
+
+                part_idx += 1;
+            }
+
+            // Only increment measure number if we parsed at least one part
+            if parsed_any {
                 current_measure_num += 1;
             } else {
-                // No continuations found in this iteration - we're done with measures
+                // Nothing parsed - we're done
                 break;
             }
 
             // If we didn't get all parts, that's an error (unless we're at end of file)
             if part_idx < num_parts && self.current().is_some() {
+                // Check if we hit metadata - that's okay
+                if let Some(t) = self.current() {
+                    if t.token == Token::MetadataStart {
+                        break;
+                    }
+                }
                 return Err(GenError::ParseError {
                     line: self.current().map_or(0, |t| t.line),
                     column: 1,
                     message: format!(
-                        "Expected {} '\\\\' continuations for measure {}, but only found {}",
+                        "Expected {} lines for measure {}, but only found {}",
                         num_parts, current_measure_num, part_idx
                     ),
                 });
@@ -1949,24 +1977,35 @@ where
         }
 
         if is_multi_part {
-            // Multi-part logic: @part: lines are measure 0, each \\ block is a new measure
-            let is_continuation = trimmed.starts_with("\\\\")
-                || trimmed.contains(" \\\\")
-                || (trimmed.contains("\\\\")
-                    && (trimmed.contains("@tempo:")
-                        || trimmed.contains("@time:")
-                        || trimmed.contains("@key:")));
+            // Multi-part logic: @part: lines are measure 0
+            // Subsequent measures are separated by blank lines
+            // Each non-empty line after @part: block is a part line for the current measure
+            let has_music = trimmed
+                .chars()
+                .any(|c| matches!(c, 'A' | 'B' | 'C' | 'D' | 'E' | 'F' | 'G' | '$'));
 
-            if is_continuation {
+            if trimmed.starts_with("@part:") {
+                // Part definition lines are measure 0
+                // measure_index stays at 0
+            } else if trimmed.is_empty() {
+                // Blank line: if we've seen content, the next non-empty line starts a new measure block
+                if seen_first_continuation && prev_was_continuation {
+                    // We were in a measure block, next content is a new measure
+                    prev_was_continuation = false;
+                }
+            } else if has_music {
+                // Non-empty line with music
                 if !seen_first_continuation {
+                    // First content line after @part: blocks
                     seen_first_continuation = true;
                     measure_index = 1;
+                    prev_was_continuation = true;
                 } else if !prev_was_continuation {
+                    // First line of a new measure block (after blank line)
                     measure_index += 1;
+                    prev_was_continuation = true;
                 }
-                prev_was_continuation = true;
-            } else if trimmed.is_empty() {
-                prev_was_continuation = false;
+                // else: continuation of current measure block (another part's line)
             }
 
             // Look for the annotation
@@ -1974,7 +2013,7 @@ where
                 let start = pos + prefix.len();
                 let rest = &line[start..];
 
-                // Extract value (until whitespace or @ or \ or extra terminators)
+                // Extract value (until whitespace or @ or extra terminators)
                 let end = rest
                     .char_indices()
                     .find(|(_, ch)| {
@@ -1982,7 +2021,6 @@ where
                             || *ch == '\t'
                             || *ch == '\n'
                             || *ch == '@'
-                            || *ch == '\\'
                             || extra_terminators.contains(ch)
                     })
                     .map(|(i, _)| i)
@@ -2144,7 +2182,7 @@ pub(crate) fn extract_pickup_measures(source: &str) -> HashSet<usize> {
 /// Extract tempo change annotations from `@tempo:XXX` patterns in source.
 ///
 /// Returns mapping: measure index → Tempo
-/// For multi-part scores, measure 0 is the @part: block, each `\\` block is measure 1, 2, etc.
+/// For multi-part scores, measure 0 is the @part: block, each blank-line-separated block is measure 1, 2, etc.
 pub(crate) fn extract_tempo_changes(source: &str) -> HashMap<usize, Tempo> {
     let parser = Parser::new(vec![]);
     extract_annotations(source, "@tempo:", &[], |s| parser.parse_tempo(s).ok())
@@ -2153,7 +2191,7 @@ pub(crate) fn extract_tempo_changes(source: &str) -> HashMap<usize, Tempo> {
 /// Extract time signature change annotations from `@time:X/Y` patterns in source.
 ///
 /// Returns mapping: measure index → TimeSignature
-/// For multi-part scores, measure 0 is the @part: block, each `\\` block is measure 1, 2, etc.
+/// For multi-part scores, measure 0 is the @part: block, each blank-line-separated block is measure 1, 2, etc.
 pub(crate) fn extract_time_sig_changes(source: &str) -> HashMap<usize, TimeSignature> {
     let parser = Parser::new(vec![]);
     extract_annotations(source, "@time:", &[], |s| parser.parse_time_signature(s).ok())
@@ -3816,15 +3854,15 @@ time-signature: 6/8
 
     #[test]
     fn test_tempo_change_multi_part() {
-        // Multi-part score with tempo change on measure 2 (second \\ block)
+        // Multi-part score with tempo change on measure 2 (second measure block)
         let source = r#"@part:trumpet C D E F
 @part:trombone G A B C
 
-\\ E F G A
-\\ D E F G
+E F G A
+D E F G
 
-@tempo:140 \\ G A B C
-\\ F G A B"#;
+@tempo:140 G A B C
+F G A B"#;
         let score = parse(source).unwrap();
 
         // Should have 2 parts with 3 measures each
@@ -3834,10 +3872,10 @@ time-signature: 6/8
         // Measure 0 (from @part:): no tempo change
         assert!(score.parts[0].measures[0].tempo_change.is_none());
 
-        // Measure 1 (first \\): no tempo change
+        // Measure 1 (first block): no tempo change
         assert!(score.parts[0].measures[1].tempo_change.is_none());
 
-        // Measure 2 (second \\ with @tempo:140): has tempo change
+        // Measure 2 (second block with @tempo:140): has tempo change
         assert!(score.parts[0].measures[2].tempo_change.is_some());
         assert_eq!(score.parts[0].measures[2].tempo_change.as_ref().unwrap().bpm, 140);
     }
@@ -3848,11 +3886,11 @@ time-signature: 6/8
         let source = r#"@part:trumpet C D E F
 @part:trombone G A B C
 
-\\ E F G A
-\\ D E F G
+E F G A
+D E F G
 
-@time:3/4 \\ G A B
-\\ F G A"#;
+@time:3/4 G A B
+F G A"#;
         let score = parse(source).unwrap();
 
         // Measure 2 should have time signature change
@@ -3919,7 +3957,7 @@ time-signature: 6/8
 
     #[test]
     fn test_multi_part_with_continuations() {
-        let source = "@part:trumpet C D E F\n@part:trombone G A B C\n\n\\\\ E F G A\n\\\\ B C D E";
+        let source = "@part:trumpet C D E F\n@part:trombone G A B C\n\nE F G A\nB C D E";
         let score = parse(source).unwrap();
 
         assert!(score.is_multi_part());

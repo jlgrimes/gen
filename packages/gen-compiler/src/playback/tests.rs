@@ -950,8 +950,8 @@ time-signature: 4/4
 @part:trumpet C C C C
 @part:trombone G G G G
 
-\\ D E F G
-\\ A B ^C ^D
+D E F G
+A B ^C ^D
 "#;
     let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
@@ -1107,11 +1107,11 @@ fn test_star_wars_osmd_keys() {
     let source = r#"@part:trumpet   ^^C-^^C/ $/ $p
 @part:trombone  Bb* [Bb Bb Bb Bb]/// Bb* [Bb Bb Bb Bb]///
 
-\\ $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
-\\ [Bb F ^Eb]3/ [^F Eb Bb]3/ [Bb F ^Eb]3/ [^F Eb Bb]3/
+$/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
+[Bb F ^Eb]3/ [^F Eb Bb]3/ [Bb F ^Eb]3/ [^F Eb Bb]3/
 
-\\ [^G ^F ^C]3/ [^C G ^F]3/ [^G ^C ^C]3/ [G G G]3/
-\\ [^Eb Bb ^F]3/ ^Ab-^Ab/ $/ [F F F]3/
+[^G ^F ^C]3/ [^C G ^F]3/ [^G ^C ^C]3/ [G G G]3/
+[^Eb Bb ^F]3/ ^Ab-^Ab/ $/ [F F F]3/
 ---
 title: Star Wars
 time-signature: 4/4

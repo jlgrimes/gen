@@ -61,10 +61,12 @@ function updateUrl(score: string | null, instrumentId: string | null) {
 // (removed MobileTab type - using overlay instead)
 
 // Clef options
-type Clef = 'treble' | 'bass' | 'tab';
+type Clef = 'treble' | 'bass' | 'alto' | 'tenor' | 'tab';
 
 const CLEF_OPTIONS: { label: string; value: Clef }[] = [
   { label: 'Treble', value: 'treble' },
+  { label: 'Alto', value: 'alto' },
+  { label: 'Tenor', value: 'tenor' },
   { label: 'Bass', value: 'bass' },
   { label: 'TAB', value: 'tab' },
 ];
@@ -140,6 +142,36 @@ const INSTRUMENT_PRESETS: InstrumentPreset[] = [
     octaveShift: -1,
     clef: 'bass',
   },
+  // String instruments
+  {
+    id: 'violin',
+    label: 'Violin',
+    transposeIndex: 0,
+    octaveShift: 0,
+    clef: 'treble',
+  },
+  {
+    id: 'viola',
+    label: 'Viola',
+    transposeIndex: 0,
+    octaveShift: 0,
+    clef: 'alto',
+  },
+  {
+    id: 'cello',
+    label: 'Cello',
+    transposeIndex: 0,
+    octaveShift: -1,
+    clef: 'bass',
+  },
+  {
+    id: 'double-bass',
+    label: 'Double Bass',
+    transposeIndex: 0,
+    octaveShift: -1,
+    clef: 'bass',
+  },
+  // Wind instruments
   {
     id: 'flute',
     label: 'C Flute/Piccolo',
@@ -183,6 +215,10 @@ const INSTRUMENT_PRESETS: InstrumentPreset[] = [
 const INSTRUMENT_TO_SOUNDFONT: Record<string, string> = {
   concert: 'acoustic_grand_piano',
   bass: 'acoustic_grand_piano',
+  violin: 'violin',
+  viola: 'viola',
+  cello: 'cello',
+  'double-bass': 'contrabass',
   flute: 'flute',
   bb: 'trumpet', // For Bb Trumpet/Clarinet/Tenor Sax, default to trumpet
   eb: 'alto_sax', // For Eb Alto/Baritone Sax

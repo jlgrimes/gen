@@ -105,12 +105,18 @@ pub type MeasureAccidentalState = HashMap<(NoteName, Octave), Accidental>;
 ///
 /// Determines which staff lines are used for note placement.
 /// Treble clef is standard for most instruments; bass clef is for lower-pitched instruments.
+/// Alto clef (C clef on line 3) is used for viola.
+/// Tenor clef (C clef on line 4) is used for cello, bassoon, and trombone in high register.
 /// Tab clef is for guitar tablature with string/fret notation.
 #[derive(Clone, Copy, Default, PartialEq)]
 pub enum Clef {
     #[default]
     Treble,
     Bass,
+    /// Alto clef - C clef centered on middle line (line 3)
+    Alto,
+    /// Tenor clef - C clef centered on 4th line (line 4)
+    Tenor,
     /// Guitar tablature - notes displayed as fret numbers on string lines
     Tab,
 }
@@ -490,7 +496,8 @@ fn to_musicxml_multi_part(score: &Score, display_pitch: DisplayPitch) -> String 
         let part_clef = match part.instrument.clef() {
             crate::ast::Clef::Treble => Clef::Treble,
             crate::ast::Clef::Bass => Clef::Bass,
-            crate::ast::Clef::Alto => Clef::Treble, // TODO: Add Alto clef support to musicxml Clef enum
+            crate::ast::Clef::Alto => Clef::Alto,
+            crate::ast::Clef::Tenor => Clef::Tenor,
         };
 
         // No transposition in MusicXML - display exactly what's in the AST
@@ -911,6 +918,14 @@ fn write_measure<W: std::io::Write>(
             }
             Clef::Bass => {
                 write_text_element(writer, "sign", "F");
+                write_text_element(writer, "line", "4");
+            }
+            Clef::Alto => {
+                write_text_element(writer, "sign", "C");
+                write_text_element(writer, "line", "3");
+            }
+            Clef::Tenor => {
+                write_text_element(writer, "sign", "C");
                 write_text_element(writer, "line", "4");
             }
             Clef::Tab => {
@@ -1344,13 +1359,19 @@ fn write_chord_group<W: std::io::Write>(
                 .unwrap();
         }
 
-        // Accidental (only show when explicitly specified, not for sticky or key signature)
+        // Accidental - use final_alter (post-transposition) to determine what to display
+        // When transposed, the accidental needs to reflect the transposed pitch, not the original
         if should_display_accidental {
-            match note.accidental {
-                Accidental::Sharp => write_text_element(writer, "accidental", "sharp"),
-                Accidental::Flat => write_text_element(writer, "accidental", "flat"),
-                Accidental::ForceNatural => write_text_element(writer, "accidental", "natural"),
-                Accidental::Natural => {}
+            match final_alter {
+                1 => write_text_element(writer, "accidental", "sharp"),
+                -1 => write_text_element(writer, "accidental", "flat"),
+                0 => {
+                    // Only show natural if explicitly forced in original
+                    if note.accidental == Accidental::ForceNatural {
+                        write_text_element(writer, "accidental", "natural");
+                    }
+                }
+                _ => {}
             }
         }
 
@@ -1694,13 +1715,18 @@ fn write_note<W: std::io::Write>(
     }
 
     // Accidental display (skip for TAB since we show frets instead)
-    // Only show accidental when explicitly specified, not for sticky or key signature
+    // Use final_alter (post-transposition) to determine what to display
     if clef != Clef::Tab && should_display_accidental {
-        match note.accidental {
-            Accidental::Sharp => write_text_element(writer, "accidental", "sharp"),
-            Accidental::Flat => write_text_element(writer, "accidental", "flat"),
-            Accidental::ForceNatural => write_text_element(writer, "accidental", "natural"),
-            Accidental::Natural => {}
+        match final_alter {
+            1 => write_text_element(writer, "accidental", "sharp"),
+            -1 => write_text_element(writer, "accidental", "flat"),
+            0 => {
+                // Only show natural if explicitly forced in original
+                if note.accidental == Accidental::ForceNatural {
+                    write_text_element(writer, "accidental", "natural");
+                }
+            }
+            _ => {}
         }
     }
 
@@ -2010,14 +2036,19 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
                 .unwrap();
         }
 
-        // Accidental
+        // Accidental - use final_alter (post-transposition) to determine what to display
         if should_display_accidental {
-            let acc_str = match note.accidental {
-                Accidental::Sharp => "sharp",
-                Accidental::Flat => "flat",
-                Accidental::Natural | Accidental::ForceNatural => "natural",
-            };
-            write_text_element(writer, "accidental", acc_str);
+            match final_alter {
+                1 => write_text_element(writer, "accidental", "sharp"),
+                -1 => write_text_element(writer, "accidental", "flat"),
+                0 => {
+                    // Only show natural if explicitly forced in original
+                    if note.accidental == Accidental::ForceNatural {
+                        write_text_element(writer, "accidental", "natural");
+                    }
+                }
+                _ => {}
+            }
         }
 
         // Time modification for tuplets

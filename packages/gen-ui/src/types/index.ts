@@ -11,7 +11,7 @@ export interface ModPoints {
 }
 
 export interface CompileOptions {
-  clef: 'treble' | 'bass' | 'tab';
+  clef: 'treble' | 'bass' | 'alto' | 'tenor' | 'tab';
   octaveShift: number;
   instrumentGroup?: InstrumentGroup;
   transposeKey?: 'C' | 'Bb' | 'Eb' | 'F';  // Which key to transpose to (C = concert pitch)

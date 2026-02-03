@@ -930,6 +930,7 @@ pub enum Clef {
     Treble,
     Bass,
     Alto,
+    Tenor,
 }
 
 impl Clef {
@@ -938,7 +939,7 @@ impl Clef {
         match self {
             Clef::Treble => "G",
             Clef::Bass => "F",
-            Clef::Alto => "C",
+            Clef::Alto | Clef::Tenor => "C",
         }
     }
 
@@ -948,6 +949,7 @@ impl Clef {
             Clef::Treble => 2,
             Clef::Bass => 4,
             Clef::Alto => 3,
+            Clef::Tenor => 4,
         }
     }
 }
@@ -1114,7 +1116,7 @@ impl Instrument {
     pub fn octave_shift(&self) -> i8 {
         match self.clef() {
             Clef::Bass => -1,
-            Clef::Alto => 0,
+            Clef::Alto | Clef::Tenor => 0,
             Clef::Treble => {
                 // Flute/piccolo often written an octave higher
                 match self {

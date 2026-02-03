@@ -107,7 +107,6 @@ pub enum Token {
 
     // Multi-part support
     PartDef(String),   // @part:instrument - defines a part with instrument name
-    PartContinue,      // \\ - continues to next measure for all parts
     VoiceContinue,     // && - adds a voice layer to the previous measure
 }
 
@@ -310,44 +309,38 @@ impl<'a> Lexer<'a> {
                 '\\' => {
                     self.advance();
 
-                    // Check for \\ (part continuation marker)
-                    if let Some(&'\\') = self.peek() {
-                        self.advance();
-                        Token::PartContinue
-                    } else {
-                        // Check for dynamic marking: \pp, \p, \mp, \mf, \f, \ff (prefix notation)
-                        let start_pos = self.position;
+                    // Check for dynamic marking: \pp, \p, \mp, \mf, \f, \ff (prefix notation)
+                    let start_pos = self.position;
 
-                        // Collect dynamic letters (p, m, f)
-                        while let Some(&ch) = self.peek() {
-                            if ch == 'p' || ch == 'm' || ch == 'f' {
-                                self.advance();
-                            } else {
-                                break;
-                            }
+                    // Collect dynamic letters (p, m, f)
+                    while let Some(&ch) = self.peek() {
+                        if ch == 'p' || ch == 'm' || ch == 'f' {
+                            self.advance();
+                        } else {
+                            break;
                         }
+                    }
 
-                        let dynamic_str = &self.input[start_pos..self.position];
+                    let dynamic_str = &self.input[start_pos..self.position];
 
-                        // Validate dynamic marking
-                        match dynamic_str {
-                            "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff" => {
-                                Token::Dynamic(dynamic_str.to_string())
-                            }
-                            "" => {
-                                return Err(GenError::ParseError {
-                                    line,
-                                    column,
-                                    message: "Single backslash '\\' is not valid. Use '\\\\' for part continuation or '\\mf' for dynamics.".to_string(),
-                                });
-                            }
-                            _ => {
-                                return Err(GenError::ParseError {
-                                    line,
-                                    column,
-                                    message: format!("Invalid dynamic marking '\\{}'. Valid options: \\ppp, \\pp, \\p, \\mp, \\mf, \\f, \\ff, \\fff", dynamic_str),
-                                });
-                            }
+                    // Validate dynamic marking
+                    match dynamic_str {
+                        "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff" => {
+                            Token::Dynamic(dynamic_str.to_string())
+                        }
+                        "" => {
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: "Single backslash '\\' is not valid. Use '\\mf' for dynamics.".to_string(),
+                            });
+                        }
+                        _ => {
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: format!("Invalid dynamic marking '\\{}'. Valid options: \\ppp, \\pp, \\p, \\mp, \\mf, \\f, \\ff, \\fff", dynamic_str),
+                            });
                         }
                     }
                 }
@@ -918,27 +911,9 @@ mod tests {
     }
 
     #[test]
-    fn test_part_continue() {
-        let mut lexer = Lexer::new("\\\\ C D E");
-        let tokens = lexer.tokenize().unwrap();
-        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
-        assert_eq!(
-            token_types,
-            vec![
-                &Token::PartContinue,
-                &Token::Whitespace,
-                &Token::NoteC,
-                &Token::Whitespace,
-                &Token::NoteD,
-                &Token::Whitespace,
-                &Token::NoteE,
-            ]
-        );
-    }
-
-    #[test]
     fn test_multi_part_score() {
-        let mut lexer = Lexer::new("@part:trumpet C D\n@part:trombone E F\n\\\\ G A\n\\\\ B C");
+        // Multi-part scores use blank lines to separate measure blocks (no more \\ markers)
+        let mut lexer = Lexer::new("@part:trumpet C D\n@part:trombone E F\n\nG A\nB C");
         let tokens = lexer.tokenize().unwrap();
         let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
         assert_eq!(
@@ -956,14 +931,11 @@ mod tests {
                 &Token::Whitespace,
                 &Token::NoteF,
                 &Token::Newline,
-                &Token::PartContinue,
-                &Token::Whitespace,
+                &Token::Newline,
                 &Token::NoteG,
                 &Token::Whitespace,
                 &Token::NoteA,
                 &Token::Newline,
-                &Token::PartContinue,
-                &Token::Whitespace,
                 &Token::NoteB,
                 &Token::Whitespace,
                 &Token::NoteC,
@@ -973,7 +945,7 @@ mod tests {
 
     #[test]
     fn test_invalid_single_backslash() {
-        // Single backslash (not followed by another backslash for \\)
+        // Single backslash is only valid for dynamics
         let mut lexer = Lexer::new("\\ C D");
         let result = lexer.tokenize();
         assert!(result.is_err());

@@ -10,127 +10,127 @@
 @part:trombone  Bb* [B B B B]/// B* [B B B B]///
 @part:tuba      __Bb-__B/ $/ $p
 
-\\ $o
-\\ $p* [Ab A A]3/
-\\ $p* [Eb E E]3/
-\\ $p* [C C C]3/
-\\ $o
-\\ F* ^C/ ^F ^[Eb E E]3/
-\\ F* (F ^C)/ (F ^C) [(Bb F) (B F) (B F)]3/
-\\ $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
-\\ $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
-\\ [Bb F ^Eb]3/ [^F ^E B]3/ [B F ^E]3/ ^F/ [B B B]3//
-\\ $o
+$o
+$p* [Ab A A]3/
+$p* [Eb E E]3/
+$p* [C C C]3/
+$o
+F* ^C/ ^F ^[Eb E E]3/
+F* (F ^C)/ (F ^C) [(Bb F) (B F) (B F)]3/
+$/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
+$/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
+[Bb F ^Eb]3/ [^F ^E B]3/ [B F ^E]3/ ^F/ [B B B]3//
+$o
 
-\\ $p $ [~[(_A A) (_Bb Bb) (C ^C) (Db ^Db) (Eb ^Eb) (F ^F) (G ^G) (A ^A)]///
-\\ F [F F F]3/ F/ $/ [~[B% ^C ^D ^Eb ^F ^G ^A ^B]///
-\\ Eb [E E E]3/ E/ $/ [~[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
-\\ _Bb [C C C]3/ C/ $/ [~[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
-\\  $p* [~[_B C D Eb F G A B]///
-\\ [^F ^F ^F]3/ ^F ^C [^C ^C ^C]3/
+$p $ [~[(_A A) (_Bb Bb) (C ^C) (Db ^Db) (Eb ^Eb) (F ^F) (G ^G) (A ^A)]///
+F [F F F]3/ F/ $/ [~[B% ^C ^D ^Eb ^F ^G ^A ^B]///
+Eb [E E E]3/ E/ $/ [~[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
+_Bb [C C C]3/ C/ $/ [~[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
+ $p* [~[_B C D Eb F G A B]///
+[^F ^F ^F]3/ ^F ^C [^C ^C ^C]3/
 && ^C [^C ^C ^C]3/ ^C G
-\\ Bb [B B B]3/ B E%
+Bb [B B B]3/ B E%
 && [F F F]3/ F $ [C C C]3/
-\\ [^G ^F ^C]3/ [^C G ^F]3/ [^G ^C// ^C// ^C]3/ [G G G]3/
-\\ [^G ^F ^C]3/ [^C G ^F]3/ [^G ^C// ^C// ^C]3/ [G G G]3/
-\\ [^Eb Bb ^F]3/ ^Ab-^A/ $/ [F F F]3/
-\\ [Eb _Bb F]3/ Ab-A/ $/ [_F _F _F]3/
+[^G ^F ^C]3/ [^C G ^F]3/ [^G ^C// ^C// ^C]3/ [G G G]3/
+[^G ^F ^C]3/ [^C G ^F]3/ [^G ^C// ^C// ^C]3/ [G G G]3/
+[^Eb Bb ^F]3/ ^Ab-^A/ $/ [F F F]3/
+[Eb _Bb F]3/ Ab-A/ $/ [_F _F _F]3/
 
-@time:2/2 @tempo:108p \\ (^Bb Bb)o~]
-\\ ^Bbo~]
-\\ ^Bbo~]
-\\ ^C/~] $/ $ $p
-\\ C/~] $/ $ $p
-\\ (^F F)/ $/ $ $p
-\\ F/ $/ $ $p
-\\ \ff ^Co
-\\ \ff ^Co
-\\ [$ $ (Bb F)/ (B F)/]3 (B F)p
-\\ [$ $ __Bb/ __B/]3 __Bp
+@time:2/2 @tempo:108p (^Bb Bb)o~]
+^Bbo~]
+^Bbo~]
+^C/~] $/ $ $p
+C/~] $/ $ $p
+(^F F)/ $/ $ $p
+F/ $/ $ $p
+\ff ^Co
+\ff ^Co
+[$ $ (Bb F)/ (B F)/]3 (B F)p
+[$ $ __Bb/ __B/]3 __Bp
 
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ ^Go
-\\ ^Go
-\\ $o
-\\ $o
+$o
+$o
+$o
+$o
+$o
+$o
+$o
+^Go
+^Go
+$o
+$o
 
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ [^F ^E ^D]3 ^^Cp-
-\\ [^F ^E ^D]3 ^^Cp-
-\\ $o
-\\ $o
+$o
+$o
+$o
+$o
+$o
+$o
+$o
+[^F ^E ^D]3 ^^Cp-
+[^F ^E ^D]3 ^^Cp-
+$o
+$o
 
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ ^^Cp ^Gp
-\\ ^^Cp ^Gp
-\\ $o
-\\ $o
+$o
+$o
+$o
+$o
+$o
+$o
+$o
+^^Cp ^Gp
+^^Cp ^Gp
+$o
+$o
 
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ [^F ^E ^D]3 ^^Cp-
-\\ [^F ^E ^D]3 ^^Cp-
-\\ $o
-\\ $o
+$o
+$o
+$o
+$o
+$o
+$o
+$o
+[^F ^E ^D]3 ^^Cp-
+[^F ^E ^D]3 ^^Cp-
+$o
+$o
 
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ ^^Cp ^Gp
-\\ ^^Cp ^Gp
-\\ $o
-\\ $o
+$o
+$o
+$o
+$o
+$o
+$o
+$o
+^^Cp ^Gp
+^^Cp ^Gp
+$o
+$o
 
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ [(^F% ^D) (^E ^C#) (^F% ^D)]3 (^D B%)p-
-\\ [Bb A Bb]3 Gp-
-\\ $o
-\\ $o
+$o
+$o
+$o
+$o
+$o
+$o
+$o
+[(^F% ^D) (^E ^C#) (^F% ^D)]3 (^D B%)p-
+[Bb A Bb]3 Gp-
+$o
+$o
 
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ $o
-\\ (^D B)p-(^D B)/ $/ [G G G]3/
-\\ Gp-G/ $/ [G G G]3/
-\\ $o
-\\ $o
+$o
+$o
+$o
+$o
+$o
+$o
+$o
+(^D B)p-(^D B)/ $/ [G G G]3/
+Gp-G/ $/ [G G G]3/
+$o
+$o
 ---
 title: Star Wars
 time-signature: 4/4
