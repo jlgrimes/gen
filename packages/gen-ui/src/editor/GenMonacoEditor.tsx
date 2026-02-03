@@ -1,14 +1,63 @@
 import { useEffect, useRef } from 'react';
 import * as monaco from 'monaco-editor';
-import { registerGenLanguage } from 'gen-lang-support/monarch';
+import { Registry } from 'monaco-textmate';
+import { wireTmGrammars } from 'monaco-editor-textmate';
+import { loadWASM } from 'vscode-oniguruma';
 import type { CompileError, InstrumentGroup } from '../types';
 
-// Register Gen language once
-let languageRegistered = false;
-function ensureLanguageRegistered() {
-  if (languageRegistered) return;
-  registerGenLanguage(monaco);
-  languageRegistered = true;
+// Import grammar as raw JSON
+import genGrammar from '../../../../grammar/gen.tmLanguage.json';
+
+// Track initialization state
+let textmateInitialized = false;
+let initPromise: Promise<void> | null = null;
+
+async function initializeTextmate() {
+  if (textmateInitialized) return;
+  if (initPromise) return initPromise;
+
+  initPromise = (async () => {
+    // Load oniguruma WASM
+    const onigWasm = await fetch(
+      new URL('vscode-oniguruma/release/onig.wasm', import.meta.url)
+    ).then((res) => res.arrayBuffer());
+
+    await loadWASM(onigWasm);
+
+    // Register the Gen language
+    monaco.languages.register({
+      id: 'gen',
+      extensions: ['.gen'],
+      aliases: ['Gen', 'gen'],
+    });
+
+    // Create a registry for TextMate grammars
+    const registry = new Registry({
+      getGrammarDefinition: async (scopeName: string) => {
+        if (scopeName === 'source.gen') {
+          return {
+            format: 'json' as const,
+            content: genGrammar as unknown as object,
+          };
+        }
+        // Return empty grammar for unknown scopes
+        return {
+          format: 'json' as const,
+          content: {},
+        };
+      },
+    });
+
+    // Wire up the grammar to Monaco
+    const grammars = new Map<string, string>();
+    grammars.set('gen', 'source.gen');
+
+    await wireTmGrammars(monaco, registry, grammars);
+
+    textmateInitialized = true;
+  })();
+
+  return initPromise;
 }
 
 interface GenMonacoEditorProps {
@@ -39,49 +88,58 @@ export function GenMonacoEditor({
   useEffect(() => {
     if (!containerRef.current) return;
 
-    ensureLanguageRegistered();
+    let disposed = false;
 
-    const editor = monaco.editor.create(containerRef.current, {
-      value,
-      language: 'gen',
-      theme: 'vs',
-      fontSize: 14,
-      fontFamily: "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace",
-      lineNumbers: 'on',
-      minimap: { enabled: false },
-      scrollBeyondLastLine: false,
-      automaticLayout: true,
-      wordWrap: 'off',
-      lineHeight: 20,
-      padding: { top: 12, bottom: 12 },
-      renderLineHighlight: 'line',
-      selectionHighlight: true,
-      occurrencesHighlight: 'off',
-      folding: false,
-      glyphMargin: false,
-      lineDecorationsWidth: 12,
-      lineNumbersMinChars: 3,
-      overviewRulerBorder: false,
-      scrollbar: {
-        verticalScrollbarSize: 10,
-        horizontalScrollbarSize: 10,
-      },
-      contextmenu: false, // Use native browser context menu for paste
-    });
+    (async () => {
+      await initializeTextmate();
 
-    editorRef.current = editor;
+      if (disposed || !containerRef.current) return;
 
-    // Listen for changes
-    editor.onDidChangeModelContent(() => {
-      if (isInternalChange.current) return;
-      const newValue = editor.getValue();
-      valueRef.current = newValue;
-      onChange(newValue);
-    });
+      const editor = monaco.editor.create(containerRef.current, {
+        value,
+        language: 'gen',
+        theme: 'vs',
+        fontSize: 14,
+        fontFamily: "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace",
+        lineNumbers: 'on',
+        minimap: { enabled: false },
+        scrollBeyondLastLine: false,
+        automaticLayout: true,
+        wordWrap: 'off',
+        lineHeight: 20,
+        padding: { top: 12, bottom: 12 },
+        renderLineHighlight: 'line',
+        selectionHighlight: true,
+        occurrencesHighlight: 'off',
+        folding: false,
+        glyphMargin: false,
+        lineDecorationsWidth: 12,
+        lineNumbersMinChars: 3,
+        overviewRulerBorder: false,
+        scrollbar: {
+          verticalScrollbarSize: 10,
+          horizontalScrollbarSize: 10,
+        },
+        contextmenu: false, // Use native browser context menu for paste
+      });
+
+      editorRef.current = editor;
+
+      // Listen for changes
+      editor.onDidChangeModelContent(() => {
+        if (isInternalChange.current) return;
+        const newValue = editor.getValue();
+        valueRef.current = newValue;
+        onChange(newValue);
+      });
+    })();
 
     return () => {
-      editor.dispose();
-      editorRef.current = null;
+      disposed = true;
+      if (editorRef.current) {
+        editorRef.current.dispose();
+        editorRef.current = null;
+      }
     };
   }, []);
 

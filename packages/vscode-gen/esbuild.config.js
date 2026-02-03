@@ -4,25 +4,25 @@ const path = require('path');
 
 const isWatch = process.argv.includes('--watch');
 
-// Copy shared language files from gen-lang-support
-function copySharedFiles() {
-  const sharedDir = path.join(__dirname, '..', 'gen-lang-support');
+// Copy grammar files from repo root grammar/ directory
+function copyGrammarFiles() {
+  const grammarDir = path.join(__dirname, '..', '..', 'grammar');
 
   // Copy grammar
-  const grammarSrc = path.join(sharedDir, 'syntaxes', 'gen.tmLanguage.json');
+  const grammarSrc = path.join(grammarDir, 'gen.tmLanguage.json');
   const grammarDest = path.join(__dirname, 'syntaxes', 'gen.tmLanguage.json');
   fs.mkdirSync(path.dirname(grammarDest), { recursive: true });
   fs.copyFileSync(grammarSrc, grammarDest);
 
   // Copy language configuration
-  const configSrc = path.join(sharedDir, 'language-configuration.json');
+  const configSrc = path.join(grammarDir, 'language-configuration.json');
   const configDest = path.join(__dirname, 'language-configuration.json');
   fs.copyFileSync(configSrc, configDest);
 
-  console.log('Copied shared language files from gen-lang-support');
+  console.log('Copied grammar files from grammar/');
 }
 
-copySharedFiles();
+copyGrammarFiles();
 
 const config = {
   entryPoints: ['src/extension.ts'],
