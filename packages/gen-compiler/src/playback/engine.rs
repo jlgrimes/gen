@@ -319,6 +319,8 @@ pub fn generate_playback_data(
     // Track pending ties by MIDI note: maps midi_note -> (note index in notes vec, accumulated duration)
     let mut pending_ties: std::collections::HashMap<u8, (usize, f64)> = std::collections::HashMap::new();
     let mut note_index = 0usize;
+    // Track current velocity (persists until next dynamic marking)
+    let mut current_velocity: u8 = 80; // Default to mf
 
     // Calculate conversion factor from time-signature beats to quarter-note beats for OSMD matching
     // For 12/8 (beat_type=8): eighth note = 1 TS beat = 0.5 quarter notes, so multiply by 0.5
@@ -444,6 +446,11 @@ pub fn generate_playback_data(
                         }
                     }
 
+                    // Update velocity if this note has a dynamic marking
+                    if let Some(vel) = note.dynamic.to_velocity() {
+                        current_velocity = vel;
+                    }
+
                     // Update accidental state for this note (sticky accidentals)
                     let pitch_key = (note.name, note.octave);
                     match note.accidental {
@@ -474,6 +481,7 @@ pub fn generate_playback_data(
                             start_time: current_time,
                             swung_start_time,
                             duration,
+                            velocity: current_velocity,
                             note_index,
                             measure_number,
                             beat_in_measure,
@@ -507,6 +515,7 @@ pub fn generate_playback_data(
                             start_time: current_time,
                             swung_start_time,
                             duration,
+                            velocity: current_velocity,
                             note_index,
                             measure_number,
                             beat_in_measure,
@@ -538,7 +547,12 @@ pub fn generate_playback_data(
                     // Rests just advance time, clear any pending ties
                     pending_ties.clear();
                 }
-                Element::Chord { notes: chord_notes, .. } => {
+                Element::Chord { notes: chord_notes, dynamic, .. } => {
+                    // Update velocity if this chord has a dynamic marking
+                    if let Some(vel) = dynamic.to_velocity() {
+                        current_velocity = vel;
+                    }
+
                     // Simultaneous notes - handle ties for each note in the chord
                     let beat_in_measure = current_time - measure_start_time;
                     let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
@@ -572,6 +586,7 @@ pub fn generate_playback_data(
                                 start_time: current_time,
                                 swung_start_time,
                                 duration,
+                                velocity: current_velocity,
                                 note_index,
                                 measure_number,
                                 beat_in_measure,
@@ -601,6 +616,7 @@ pub fn generate_playback_data(
                                 start_time: current_time,
                                 swung_start_time,
                                 duration,
+                                velocity: current_velocity,
                                 note_index,
                                 measure_number,
                                 beat_in_measure,
@@ -666,6 +682,8 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
         let mut current_key = score.metadata.key_signature.clone();
         // Track pending ties by MIDI note: maps midi_note -> (note index in notes vec, accumulated duration)
         let mut pending_ties: std::collections::HashMap<u8, (usize, f64)> = std::collections::HashMap::new();
+        // Track current velocity per part (persists until next dynamic marking)
+        let mut current_velocity: u8 = 80; // Default to mf
 
         // Get the instrument's octave shift for proper playback
         let part_octave_shift = part.instrument.octave_shift();
@@ -794,6 +812,11 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             }
                         }
 
+                        // Update velocity if this note has a dynamic marking
+                        if let Some(vel) = note.dynamic.to_velocity() {
+                            current_velocity = vel;
+                        }
+
                         // Update accidental state for this note (sticky accidentals)
                         let pitch_key = (note.name, note.octave);
                         match note.accidental {
@@ -830,6 +853,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 start_time: current_time,
                                 swung_start_time,
                                 duration,
+                                velocity: current_velocity,
                                 note_index: global_note_index,
                                 measure_number,
                                 beat_in_measure,
@@ -858,6 +882,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 start_time: current_time,
                                 swung_start_time,
                                 duration,
+                                velocity: current_velocity,
                                 note_index: global_note_index,
                                 measure_number,
                                 beat_in_measure,
@@ -886,7 +911,12 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         }
                         pending_ties.clear();
                     }
-                    Element::Chord { notes: chord_notes, .. } => {
+                    Element::Chord { notes: chord_notes, dynamic, .. } => {
+                        // Update velocity if this chord has a dynamic marking
+                        if let Some(vel) = dynamic.to_velocity() {
+                            current_velocity = vel;
+                        }
+
                         // Simultaneous notes for multi-part scores - handle ties for each note
                         let osmd_quarter_time = element_osmd_time * osmd_to_quarter_multiplier;
                         let beat_in_measure = current_time - measure_start_time;
@@ -921,6 +951,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                     start_time: current_time,
                                     swung_start_time,
                                     duration,
+                                    velocity: current_velocity,
                                     note_index: global_note_index,
                                     measure_number,
                                     beat_in_measure,
@@ -949,6 +980,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                     start_time: current_time,
                                     swung_start_time,
                                     duration,
+                                    velocity: current_velocity,
                                     note_index: global_note_index,
                                     measure_number,
                                     beat_in_measure,

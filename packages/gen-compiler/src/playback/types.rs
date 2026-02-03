@@ -56,6 +56,8 @@ pub struct PlaybackNote {
     /// Start time with swing applied (same as start_time for triplets, swung for regular notes)
     pub swung_start_time: f64,
     pub duration: f64,
+    /// MIDI velocity (0-127) derived from dynamic markings. Defaults to 80 (mf).
+    pub velocity: u8,
     pub note_index: usize,
     pub measure_number: usize,
     pub beat_in_measure: f64,

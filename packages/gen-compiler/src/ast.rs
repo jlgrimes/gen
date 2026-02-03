@@ -510,6 +510,22 @@ impl DynamicMarking {
             _ => None,
         }
     }
+
+    /// Convert dynamic marking to MIDI velocity (0-127)
+    /// Returns None for DynamicMarking::None (use current/default velocity)
+    pub fn to_velocity(&self) -> Option<u8> {
+        match self {
+            DynamicMarking::None => None,
+            DynamicMarking::Pianississimo => Some(20),
+            DynamicMarking::Pianissimo => Some(36),
+            DynamicMarking::Piano => Some(52),
+            DynamicMarking::MezzoPiano => Some(68),
+            DynamicMarking::MezzoForte => Some(80),
+            DynamicMarking::Forte => Some(96),
+            DynamicMarking::Fortissimo => Some(112),
+            DynamicMarking::Fortississimo => Some(127),
+        }
+    }
 }
 
 /// Octave relative to middle octave
