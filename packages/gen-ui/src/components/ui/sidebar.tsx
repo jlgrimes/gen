@@ -12,6 +12,11 @@ interface SidebarProps {
   onNewDocument: () => void;
   onImportDocument: () => void;
 
+  // Unsaved new document state
+  hasUnsavedNewDocument?: boolean;
+  isUnsavedNewDocumentActive?: boolean;
+  onUnsavedNewDocumentSelect?: () => void;
+
   // Examples (read-only, from gen-scores)
   examples: ScoreInfo[];
   selectedExample: string | null;
@@ -222,6 +227,9 @@ export function Sidebar({
   onDocumentDelete,
   onNewDocument,
   onImportDocument,
+  hasUnsavedNewDocument,
+  isUnsavedNewDocumentActive,
+  onUnsavedNewDocumentSelect,
   examples,
   selectedExample,
   onExampleSelect,
@@ -299,6 +307,27 @@ export function Sidebar({
               My Documents
             </h3>
             <ul className="space-y-0.5">
+              {/* Unsaved new document - shows at top with dot indicator */}
+              {hasUnsavedNewDocument && (
+                <li>
+                  <button
+                    onClick={() => {
+                      onUnsavedNewDocumentSelect?.();
+                      onClose?.();
+                    }}
+                    className={cn(
+                      "w-full flex items-center gap-2 px-3 py-2.5 text-sm rounded-md text-sidebar-foreground",
+                      isUnsavedNewDocumentActive
+                        ? "bg-sidebar-accent font-medium"
+                        : "hover:bg-sidebar-accent"
+                    )}
+                  >
+                    <File className="h-4 w-4 shrink-0 text-muted-foreground" />
+                    <span className="truncate flex-1 text-left italic">Untitled</span>
+                    <span className="w-2 h-2 rounded-full bg-blue-500" title="Unsaved" />
+                  </button>
+                </li>
+              )}
               {userDocuments.map((doc) => (
                 <DocumentItem
                   key={doc.id}
@@ -309,7 +338,7 @@ export function Sidebar({
                 />
               ))}
             </ul>
-            {userDocuments.length === 0 && (
+            {userDocuments.length === 0 && !hasUnsavedNewDocument && (
               <p className="text-sm text-muted-foreground px-3 py-2">
                 No saved documents
               </p>
@@ -419,6 +448,24 @@ export function Sidebar({
             My Documents
           </h3>
           <ul className="space-y-0.5">
+            {/* Unsaved new document - shows at top with dot indicator */}
+            {hasUnsavedNewDocument && (
+              <li>
+                <button
+                  onClick={onUnsavedNewDocumentSelect}
+                  className={cn(
+                    "w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-sidebar-foreground",
+                    isUnsavedNewDocumentActive
+                      ? "bg-sidebar-accent font-medium"
+                      : "hover:bg-sidebar-accent"
+                  )}
+                >
+                  <File className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <span className="truncate flex-1 text-left italic">Untitled</span>
+                  <span className="w-2 h-2 rounded-full bg-blue-500" title="Unsaved" />
+                </button>
+              </li>
+            )}
             {userDocuments.map((doc) => (
               <DocumentItem
                 key={doc.id}
@@ -429,7 +476,7 @@ export function Sidebar({
               />
             ))}
           </ul>
-          {userDocuments.length === 0 && (
+          {userDocuments.length === 0 && !hasUnsavedNewDocument && (
             <p className="text-sm text-muted-foreground px-3 py-2">
               No saved documents
             </p>

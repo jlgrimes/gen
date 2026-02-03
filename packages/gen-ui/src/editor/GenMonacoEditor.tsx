@@ -7,6 +7,7 @@ import type { CompileError, InstrumentGroup } from '../types';
 
 // Import grammar as raw JSON
 import genGrammar from '../../../../grammar/gen.tmLanguage.json';
+import { registerGenCompletionProvider } from './genCompletionProvider';
 
 // Initialize TextMate grammar at module load time
 const initPromise: Promise<void> = (async () => {
@@ -23,6 +24,9 @@ const initPromise: Promise<void> = (async () => {
     extensions: ['.gen'],
     aliases: ['Gen', 'gen'],
   });
+
+  // Register completion provider for IntelliSense
+  registerGenCompletionProvider(monaco);
 
   // Create a registry for TextMate grammars
   const registry = new Registry({

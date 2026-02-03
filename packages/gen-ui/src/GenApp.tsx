@@ -1108,6 +1108,15 @@ export function GenApp({
   // Auto-focus editor when it's a new/blank document
   const shouldAutoFocus = !currentDocument && !selectedExample;
 
+  // Determine if we have an unsaved new document (not a saved doc, not an example)
+  const hasUnsavedNewDocument = !currentDocument && !selectedExample;
+  const isUnsavedNewDocumentActive = hasUnsavedNewDocument;
+
+  // Handler for clicking the unsaved document in sidebar (no-op since already there)
+  const handleUnsavedNewDocumentSelect = useCallback(() => {
+    // Already on the unsaved document, nothing to do
+  }, []);
+
   // Editor body (only when visible)
   const editorBody = (
     <div className='w-[40%] h-full border-r border-border bg-white overflow-hidden'>
@@ -1331,6 +1340,9 @@ export function GenApp({
             onDocumentDelete={handleDocumentDelete}
             onNewDocument={handleNewDocument}
             onImportDocument={handleImportDocument}
+            hasUnsavedNewDocument={hasUnsavedNewDocument}
+            isUnsavedNewDocumentActive={isUnsavedNewDocumentActive}
+            onUnsavedNewDocumentSelect={handleUnsavedNewDocumentSelect}
             examples={examples}
             selectedExample={selectedExample}
             onExampleSelect={handleExampleSelect}
@@ -1371,6 +1383,9 @@ export function GenApp({
           onDocumentDelete={handleDocumentDelete}
           onNewDocument={handleNewDocument}
           onImportDocument={handleImportDocument}
+          hasUnsavedNewDocument={hasUnsavedNewDocument}
+          isUnsavedNewDocumentActive={isUnsavedNewDocumentActive}
+          onUnsavedNewDocumentSelect={handleUnsavedNewDocumentSelect}
           examples={examples}
           selectedExample={selectedExample}
           onExampleSelect={handleExampleSelect}
