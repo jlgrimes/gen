@@ -121,6 +121,7 @@ pub mod semantic;
 pub mod musicxml;
 pub mod playback;
 pub mod tab;
+pub mod midi;
 
 // Public API
 pub mod api;
@@ -142,4 +143,7 @@ pub use tab::{to_tab, format_tab, Tab, TabNote, TabMeasure, TabPosition, find_be
 
 // Re-export API functions for convenience
 pub use api::{compile, compile_unchecked, compile_with_options, compile_with_mod_points, compile_with_display_pitch, compile_to_tab, compile_to_tab_data, compile_to_ascii_tab};
+
+// Re-export MIDI functions
+pub use midi::{convert_midi_to_gen, MidiError};
 

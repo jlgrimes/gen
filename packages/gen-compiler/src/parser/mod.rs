@@ -530,10 +530,32 @@ impl Parser {
                     }
                 }
 
+                // For subsequent measures, we may have @part: tokens again - consume them
+                // and use them to determine which part/staff this line belongs to
+                let (part_idx, staff_opt) = if let Some(t) = self.current() {
+                    if let Token::PartDef { instrument, staff } = &t.token {
+                        // Consume the PartDef token
+                        let instrument_name = instrument.clone();
+                        let staff_name = staff.clone();
+                        self.advance();
+
+                        // Look up the part index from the instrument name
+                        if let Some(&idx) = part_map.get(&instrument_name) {
+                            let staff_enum = staff_name.as_ref().and_then(|s| Staff::from_str(s));
+                            (idx, staff_enum)
+                        } else {
+                            // Part not found - use line index as fallback
+                            line_to_part_staff[line_idx].clone()
+                        }
+                    } else {
+                        line_to_part_staff[line_idx].clone()
+                    }
+                } else {
+                    line_to_part_staff[line_idx].clone()
+                };
+
                 // Parse the measure content for this line
                 let (measure_opt, _, _) = self.parse_measure(false, None)?;
-
-                let (part_idx, staff_opt) = line_to_part_staff[line_idx].clone();
 
                 if let Some(measure) = measure_opt {
                     parsed_any = true;

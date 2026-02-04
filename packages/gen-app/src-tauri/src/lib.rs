@@ -117,6 +117,29 @@ fn open_external_url(url: &str) -> Result<(), String> {
     open::that(url).map_err(|e| e.to_string())
 }
 
+#[derive(Serialize)]
+#[serde(tag = "status")]
+enum MidiConvertResult {
+    #[serde(rename = "success")]
+    Success { gen_source: String },
+    #[serde(rename = "error")]
+    Error { error: CompileError },
+}
+
+#[command]
+fn convert_midi_to_gen(midi_data: Vec<u8>) -> MidiConvertResult {
+    match gen::convert_midi_to_gen(&midi_data) {
+        Ok(gen_source) => MidiConvertResult::Success { gen_source },
+        Err(e) => MidiConvertResult::Error {
+            error: CompileError {
+                message: e.to_string(),
+                line: None,
+                column: None,
+            },
+        },
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -129,6 +152,7 @@ pub fn run() {
             compile_gen_with_mod_points,
             generate_playback_data,
             open_external_url,
+            convert_midi_to_gen,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

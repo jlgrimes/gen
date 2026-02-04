@@ -107,6 +107,12 @@ export interface UserDocument {
   updatedAt: number;    // Unix timestamp
 }
 
+export interface MidiConvertResult {
+  status: 'success' | 'error';
+  gen_source?: string;
+  error?: CompileError;
+}
+
 export interface StorageAdapter {
   // Document CRUD operations
   listDocuments(): Promise<UserDocument[]>;
@@ -117,4 +123,7 @@ export interface StorageAdapter {
   // File system operations (import/export)
   exportToFile(doc: UserDocument): Promise<void>;
   importFromFile(): Promise<UserDocument | null>;
+
+  // MIDI import (optional - not available on web)
+  importFromMidi?(): Promise<string | null>;
 }

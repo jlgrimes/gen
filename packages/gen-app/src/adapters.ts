@@ -8,6 +8,7 @@ import {
   readTextFile,
   writeTextFile,
   writeFile,
+  readFile,
   remove,
 } from '@tauri-apps/plugin-fs';
 import type {
@@ -20,6 +21,7 @@ import type {
   UrlAdapter,
   StorageAdapter,
   UserDocument,
+  MidiConvertResult,
 } from 'gen-ui';
 
 export const tauriCompiler: CompilerAdapter = {
@@ -159,6 +161,32 @@ export const tauriStorage: StorageAdapter = {
         createdAt: Date.now(),
         updatedAt: Date.now(),
       };
+    }
+    return null;
+  },
+
+  async importFromMidi(): Promise<string | null> {
+    const filePath = await open({
+      filters: [{ name: 'MIDI Files', extensions: ['mid', 'midi'] }],
+      multiple: false,
+    });
+
+    if (filePath && typeof filePath === 'string') {
+      // Read MIDI file as binary
+      const midiData = await readFile(filePath);
+
+      // Convert to Gen using the Rust command
+      const result = await invoke<MidiConvertResult>('convert_midi_to_gen', {
+        midiData: Array.from(midiData),
+      });
+
+      if (result.status === 'success' && result.gen_source) {
+        return result.gen_source;
+      } else {
+        // Could show error to user here
+        console.error('MIDI conversion failed:', result.error?.message);
+        return null;
+      }
     }
     return null;
   },

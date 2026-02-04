@@ -24,6 +24,7 @@ export type {
   UrlAdapter,
   StorageAdapter,
   UserDocument,
+  MidiConvertResult,
 } from './types';
 export {
   fetchRemoteScores,

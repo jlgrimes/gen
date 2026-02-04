@@ -707,6 +707,18 @@ export function GenApp({
     }
   }, [storage]);
 
+  // Import MIDI handler
+  const handleImportMidi = useCallback(async () => {
+    if (!storage?.importFromMidi) return;
+    const genSource = await storage.importFromMidi();
+    if (genSource) {
+      setCurrentDocument(null); // Not saved yet
+      setGenSource(genSource);
+      setSelectedExample(null);
+      setIsDirty(true); // Mark as dirty since it's not saved
+    }
+  }, [storage]);
+
   // Load example handler (from sidebar)
   const handleExampleSelect = useCallback((example: ScoreInfo) => {
     if (isDirty && !confirm('You have unsaved changes. Load example anyway?')) {
@@ -1340,6 +1352,7 @@ export function GenApp({
             onDocumentDelete={handleDocumentDelete}
             onNewDocument={handleNewDocument}
             onImportDocument={handleImportDocument}
+            onImportMidi={storage?.importFromMidi ? handleImportMidi : undefined}
             hasUnsavedNewDocument={hasUnsavedNewDocument}
             isUnsavedNewDocumentActive={isUnsavedNewDocumentActive}
             onUnsavedNewDocumentSelect={handleUnsavedNewDocumentSelect}
@@ -1383,6 +1396,7 @@ export function GenApp({
           onDocumentDelete={handleDocumentDelete}
           onNewDocument={handleNewDocument}
           onImportDocument={handleImportDocument}
+          onImportMidi={storage?.importFromMidi ? handleImportMidi : undefined}
           hasUnsavedNewDocument={hasUnsavedNewDocument}
           isUnsavedNewDocumentActive={isUnsavedNewDocumentActive}
           onUnsavedNewDocumentSelect={handleUnsavedNewDocumentSelect}

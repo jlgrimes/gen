@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { cn } from "@/lib/utils";
-import { File, Music, Folder, ChevronRight, PanelLeftClose, PanelLeft, BookOpen, Plus, Upload, Trash2 } from "lucide-react";
+import { File, Music, Folder, ChevronRight, PanelLeftClose, PanelLeft, BookOpen, Plus, Upload, Trash2, FileMusic } from "lucide-react";
 import type { ScoreInfo, UserDocument } from "../../types";
 
 interface SidebarProps {
@@ -11,6 +11,7 @@ interface SidebarProps {
   onDocumentDelete: (id: string) => void;
   onNewDocument: () => void;
   onImportDocument: () => void;
+  onImportMidi?: () => void;
 
   // Unsaved new document state
   hasUnsavedNewDocument?: boolean;
@@ -227,6 +228,7 @@ export function Sidebar({
   onDocumentDelete,
   onNewDocument,
   onImportDocument,
+  onImportMidi,
   hasUnsavedNewDocument,
   isUnsavedNewDocumentActive,
   onUnsavedNewDocumentSelect,
@@ -298,6 +300,15 @@ export function Sidebar({
           >
             <Upload className="h-4 w-4" />
           </button>
+          {onImportMidi && (
+            <button
+              onClick={onImportMidi}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md hover:bg-sidebar-accent text-sidebar-foreground transition-colors"
+              title="Import MIDI file"
+            >
+              <FileMusic className="h-4 w-4" />
+            </button>
+          )}
         </div>
 
         <div className="flex-1 overflow-auto">
@@ -431,6 +442,15 @@ export function Sidebar({
           >
             <Upload className="h-4 w-4" />
           </button>
+          {onImportMidi && (
+            <button
+              onClick={onImportMidi}
+              className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
+              title="Import MIDI file"
+            >
+              <FileMusic className="h-4 w-4" />
+            </button>
+          )}
           <button
             onClick={onToggleCollapse}
             className="p-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
