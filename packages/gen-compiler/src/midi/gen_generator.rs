@@ -10,6 +10,8 @@ pub struct MidiConvertOptions {
     /// If true, all tracks are combined into a single piano instrument
     /// with treble/bass clef split based on pitch
     pub piano_mode: bool,
+    /// Default title to use if MIDI file doesn't have one (typically the filename)
+    pub default_title: Option<String>,
 }
 
 /// Convert MIDI file bytes to Gen source code
@@ -21,23 +23,23 @@ pub fn convert_midi_to_gen(data: &[u8]) -> Result<String, MidiError> {
 pub fn convert_midi_to_gen_with_options(data: &[u8], options: &MidiConvertOptions) -> Result<String, MidiError> {
     let score = parse_midi(data)?;
     if options.piano_mode {
-        Ok(generate_piano_source(&score))
+        Ok(generate_piano_source(&score, options))
     } else {
-        Ok(generate_gen_source(&score))
+        Ok(generate_gen_source(&score, options))
     }
 }
 
 /// Generate Gen source code from a parsed MIDI score
-fn generate_gen_source(score: &MidiScore) -> String {
+fn generate_gen_source(score: &MidiScore, options: &MidiConvertOptions) -> String {
     let mut output = String::new();
 
     // Generate metadata
     output.push_str("---\n");
-    if let Some(title) = &score.metadata.title {
-        output.push_str(&format!("title: {}\n", title));
-    } else {
-        output.push_str("title: Imported from MIDI\n");
-    }
+    let title = score.metadata.title.as_ref()
+        .or(options.default_title.as_ref())
+        .map(|s| s.as_str())
+        .unwrap_or("Untitled");
+    output.push_str(&format!("title: {}\n", title));
     output.push_str(&format!(
         "time-signature: {}/{}\n",
         score.metadata.time_signature.0, score.metadata.time_signature.1
@@ -64,16 +66,16 @@ fn generate_gen_source(score: &MidiScore) -> String {
 }
 
 /// Generate Gen source code for piano mode (all tracks combined into treble/bass clefs)
-fn generate_piano_source(score: &MidiScore) -> String {
+fn generate_piano_source(score: &MidiScore, options: &MidiConvertOptions) -> String {
     let mut output = String::new();
 
     // Generate metadata
     output.push_str("---\n");
-    if let Some(title) = &score.metadata.title {
-        output.push_str(&format!("title: {}\n", title));
-    } else {
-        output.push_str("title: Imported from MIDI\n");
-    }
+    let title = score.metadata.title.as_ref()
+        .or(options.default_title.as_ref())
+        .map(|s| s.as_str())
+        .unwrap_or("Untitled");
+    output.push_str(&format!("title: {}\n", title));
     output.push_str(&format!(
         "time-signature: {}/{}\n",
         score.metadata.time_signature.0, score.metadata.time_signature.1
@@ -136,13 +138,13 @@ fn generate_piano_source(score: &MidiScore) -> String {
     // Output with @part:piano syntax
     // First measure with both parts
     output.push_str(&format!("@part:piano {}\n", treble_measures[0]));
-    output.push_str(&format!("\\\\ @clef:bass {}\n", bass_measures[0]));
+    output.push_str(&format!("@clef:bass {}\n", bass_measures[0]));
 
     // Subsequent measures
     for measure_idx in 1..num_measures {
         output.push('\n');
         output.push_str(&format!("{}\n", treble_measures[measure_idx]));
-        output.push_str(&format!("\\\\ {}\n", bass_measures[measure_idx]));
+        output.push_str(&format!("{}\n", bass_measures[measure_idx]));
     }
 
     output
@@ -185,23 +187,19 @@ fn generate_multi_part(tracks: &[MidiTrack], tpq: u16, ticks_per_measure: u64, m
         output.push_str(&format!("@part:{} {}\n", instrument_name, measure_content));
     }
 
-    // Output subsequent measures with continuation lines
+    // Output subsequent measures (no \\ prefix needed)
     for measure_idx in 1..num_measures {
         output.push('\n'); // Blank line between measures
         for track_idx in 0..tracks.len() {
             let measure_content = &track_measures[track_idx][measure_idx];
-            if track_idx == 0 {
-                output.push_str(&format!("{}\n", measure_content));
-            } else {
-                output.push_str(&format!("\\\\ {}\n", measure_content));
-            }
+            output.push_str(&format!("{}\n", measure_content));
         }
     }
 
     output
 }
 
-/// Generate a single-part score (simpler, no @part: needed)
+/// Generate a single-part score with @part: declaration
 fn generate_single_part(track: &MidiTrack, tpq: u16, ticks_per_measure: u64, metadata: &MidiMetadata) -> String {
     let max_tick: u64 = track.notes.iter().map(|n| n.end_tick).max().unwrap_or(0);
     let num_measures = ((max_tick + ticks_per_measure - 1) / ticks_per_measure) as usize;
@@ -211,7 +209,18 @@ fn generate_single_part(track: &MidiTrack, tpq: u16, ticks_per_measure: u64, met
     }
 
     let measures = generate_track_measures_with_metadata(track, tpq, ticks_per_measure, num_measures, Some(metadata));
-    measures.join("\n")
+    let instrument_name = get_instrument_name(track);
+
+    // First measure gets @part: prefix
+    let mut output = format!("@part:{} {}", instrument_name, measures[0]);
+
+    // Subsequent measures on new lines
+    for measure in measures.iter().skip(1) {
+        output.push('\n');
+        output.push_str(measure);
+    }
+
+    output
 }
 
 /// Generate measures for a single track
@@ -577,7 +586,22 @@ fn generate_rest_for_duration(ticks: u64, tpq: u16) -> String {
 
     let quantized = ticks_to_duration(ticks, tpq);
     let mut rest = "$".to_string();
-    rest.push_str(&duration_to_gen_suffix(&quantized));
+
+    // Rests can't have tuplet modifiers directly - only use base duration
+    // (tuplet rests would need bracket groups like [$]3)
+    rest.push_str(match quantized.duration {
+        Duration::Whole => "o",
+        Duration::Half => "p",
+        Duration::Quarter => "",
+        Duration::Eighth => "/",
+        Duration::Sixteenth => "//",
+        Duration::ThirtySecond => "///",
+    });
+
+    if quantized.dotted {
+        rest.push('*');
+    }
+
     rest
 }
 
@@ -661,7 +685,7 @@ fn get_instrument_name(track: &MidiTrack) -> String {
     } else if let Some(name) = &track.instrument_name {
         name.clone()
     } else {
-        "treble".to_string()
+        "piano:treble".to_string()
     }
 }
 
@@ -681,10 +705,10 @@ fn instrument_to_gen_name(instrument: &Instrument) -> String {
         Instrument::Guitar => "guitar",
         Instrument::Trumpet => "trumpet",
         Instrument::Clarinet => "clarinet",
-        Instrument::TenorSax => "tenor_sax",
-        Instrument::SopranoSax => "soprano_sax",
-        Instrument::AltoSax => "alto_sax",
-        Instrument::BariSax => "bari_sax",
+        Instrument::TenorSax => "tenor-sax",
+        Instrument::SopranoSax => "soprano-sax",
+        Instrument::AltoSax => "alto-sax",
+        Instrument::BariSax => "bari-sax",
         Instrument::FrenchHorn => "horn",
     }
     .to_string()

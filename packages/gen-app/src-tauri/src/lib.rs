@@ -127,9 +127,17 @@ enum MidiConvertResult {
 }
 
 #[command]
-fn convert_midi_to_gen(midi_data: Vec<u8>, piano_mode: Option<bool>) -> MidiConvertResult {
+fn convert_midi_to_gen(midi_data: Vec<u8>, piano_mode: Option<bool>, filename: Option<String>) -> MidiConvertResult {
     let options = gen::MidiConvertOptions {
         piano_mode: piano_mode.unwrap_or(false),
+        default_title: filename.map(|f| {
+            // Strip .mid/.midi extension to get clean title
+            f.trim_end_matches(".mid")
+                .trim_end_matches(".midi")
+                .trim_end_matches(".MID")
+                .trim_end_matches(".MIDI")
+                .to_string()
+        }),
     };
     match gen::convert_midi_to_gen_with_options(&midi_data, &options) {
         Ok(gen_source) => MidiConvertResult::Success { gen_source },

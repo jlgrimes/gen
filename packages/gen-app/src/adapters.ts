@@ -199,6 +199,7 @@ export const tauriStorage: StorageAdapter = {
     const result = await invoke<MidiConvertResult>('convert_midi_to_gen', {
       midiData: Array.from(data),
       pianoMode: options.mode === 'piano',
+      filename: options.filename ?? null,
     });
 
     if (result.status === 'success' && result.gen_source) {

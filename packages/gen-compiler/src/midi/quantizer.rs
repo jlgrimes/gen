@@ -86,7 +86,8 @@ pub fn ticks_to_duration(ticks: u64, tpq: u16) -> QuantizedDuration {
         (tpq / 8, Duration::ThirtySecond, false, None),
     ];
 
-    // Find closest match
+    // Find closest match, but strongly prefer non-triplet durations
+    // Triplets should only match if the tick count is very close (within 5%)
     let mut best_match = (Duration::Quarter, false, None);
     let mut best_diff = u64::MAX;
 
@@ -96,6 +97,15 @@ pub fn ticks_to_duration(ticks: u64, tpq: u16) -> QuantizedDuration {
         } else {
             target_ticks - ticks
         };
+
+        // For triplets, require a much tighter match (within 5% of target)
+        // This prevents regular notes from being incorrectly quantized as triplets
+        if tuplet.is_some() {
+            let threshold = target_ticks / 20; // 5% tolerance
+            if diff > threshold {
+                continue; // Skip this triplet candidate
+            }
+        }
 
         if diff < best_diff {
             best_diff = diff;

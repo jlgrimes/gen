@@ -200,7 +200,8 @@ export const useDocumentStore = create<DocumentStore>((set, get) => ({
 
     const arrayBuffer = await file.arrayBuffer();
     const data = new Uint8Array(arrayBuffer);
-    const genSource = await storage.convertMidiData(data, options);
+    // Pass filename so it can be used as default title
+    const genSource = await storage.convertMidiData(data, { ...options, filename: file.name });
     if (genSource) {
       set({
         currentDocument: null,

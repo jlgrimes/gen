@@ -118,6 +118,7 @@ export type MidiImportMode = 'multi-track' | 'piano';
 
 export interface MidiImportOptions {
   mode: MidiImportMode;
+  filename?: string;
 }
 
 export interface StorageAdapter {

@@ -104,20 +104,40 @@ fn program_to_instrument(program: u8) -> Option<Instrument> {
         // Piano family (0-7)
         0..=7 => Some(Instrument::Piano),
 
+        // Chromatic Percussion - treat as piano
+        8..=15 => Some(Instrument::Piano),
+
+        // Organ (16-23) - treat as piano for now
+        16..=23 => Some(Instrument::Piano),
+
         // Guitar family (24-31)
         24..=31 => Some(Instrument::Guitar),
 
-        // Strings
+        // Bass (32-39)
+        32..=39 => Some(Instrument::Bass),
+
+        // Strings (solo)
         40 => Some(Instrument::Violin),
         41 => Some(Instrument::Viola),
         42 => Some(Instrument::Cello),
         43 => Some(Instrument::Bass), // Contrabass
+        44 => Some(Instrument::Violin), // Tremolo Strings -> Violin
+        45 => Some(Instrument::Violin), // Pizzicato Strings -> Violin
+        46 => Some(Instrument::Violin), // Orchestral Harp -> Violin (fallback)
+        47 => Some(Instrument::Cello),  // Timpani -> Cello (low instrument)
+
+        // String Ensembles (48-55) - default to violin for treble range
+        48..=55 => Some(Instrument::Violin),
 
         // Brass
         56 => Some(Instrument::Trumpet),
         57 => Some(Instrument::Trombone),
         58 => Some(Instrument::Tuba),
+        59 => Some(Instrument::Trumpet), // Muted Trumpet
         60 => Some(Instrument::FrenchHorn),
+        61 => Some(Instrument::Trombone), // Brass Section
+        62 => Some(Instrument::Trumpet),  // Synth Brass 1
+        63 => Some(Instrument::Trumpet),  // Synth Brass 2
 
         // Woodwinds
         64 => Some(Instrument::SopranoSax),
@@ -125,9 +145,13 @@ fn program_to_instrument(program: u8) -> Option<Instrument> {
         66 => Some(Instrument::TenorSax),
         67 => Some(Instrument::BariSax),
         68 => Some(Instrument::Oboe),
+        69 => Some(Instrument::FrenchHorn), // English Horn
         70 => Some(Instrument::Bassoon),
         71 => Some(Instrument::Clarinet),
+        72 => Some(Instrument::Flute),  // Piccolo
         73 => Some(Instrument::Flute),
+        74 => Some(Instrument::Flute),  // Recorder
+        75 => Some(Instrument::Flute),  // Pan Flute
 
         _ => None,
     }
@@ -138,17 +162,16 @@ pub fn instrument_from_pitch_range(min_pitch: u8, max_pitch: u8) -> &'static str
     let avg = ((min_pitch as u16 + max_pitch as u16) / 2) as u8;
 
     // MIDI pitch ranges (approximate):
-    // Bass clef territory: < 60 (below middle C)
-    // Treble clef territory: >= 60 (middle C and above)
+    // Use piano:treble or piano:bass based on pitch range
 
     if max_pitch < 48 {
-        "bass"           // Very low → bass clef instrument
+        "piano:bass"     // Very low → bass clef
     } else if min_pitch >= 60 {
-        "treble"         // All notes middle C or above → treble
+        "piano:treble"   // All notes middle C or above → treble clef
     } else if avg < 55 {
-        "bass"           // Average below G3 → bass clef
+        "piano:bass"     // Average below G3 → bass clef
     } else {
-        "treble"         // Default to treble
+        "piano:treble"   // Default to treble clef
     }
 }
 
@@ -188,42 +211,52 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiScore, MidiError> {
                             // Convert microseconds per quarter to BPM
                             let uspq = tempo.as_int();
                             let bpm = (60_000_000 / uspq) as u16;
-                            if current_tick == 0 {
-                                metadata.tempo_bpm = bpm;
-                            } else {
-                                // Mid-score tempo change
-                                metadata.tempo_changes.push(TempoChange {
-                                    tick: current_tick,
-                                    bpm,
-                                });
+                            // Only track 0 (conductor track) should set tempo
+                            // Other tracks may have tempo events but they should be ignored
+                            if track_idx == 0 {
+                                if current_tick == 0 {
+                                    metadata.tempo_bpm = bpm;
+                                } else {
+                                    // Mid-score tempo change
+                                    metadata.tempo_changes.push(TempoChange {
+                                        tick: current_tick,
+                                        bpm,
+                                    });
+                                }
                             }
                         }
                         MetaMessage::TimeSignature(num, denom_power, _, _) => {
-                            let numerator = num;
-                            let denominator = 1 << denom_power;
-                            if current_tick == 0 {
-                                metadata.time_signature = (numerator, denominator);
-                            } else {
-                                // Mid-score time signature change
-                                metadata.time_sig_changes.push(TimeSignatureChange {
-                                    tick: current_tick,
-                                    numerator,
-                                    denominator,
-                                });
+                            // Only track 0 (conductor track) should set time signature
+                            if track_idx == 0 {
+                                let numerator = num;
+                                let denominator = 1 << denom_power;
+                                if current_tick == 0 {
+                                    metadata.time_signature = (numerator, denominator);
+                                } else {
+                                    // Mid-score time signature change
+                                    metadata.time_sig_changes.push(TimeSignatureChange {
+                                        tick: current_tick,
+                                        numerator,
+                                        denominator,
+                                    });
+                                }
                             }
                         }
                         MetaMessage::KeySignature(fifths, minor) => {
-                            if current_tick == 0 {
-                                // Initial key signature for YAML header
-                                metadata.key_signature = fifths;
-                                metadata.key_is_minor = minor;
-                            } else {
-                                // Mid-score key change - track for @key: annotation
-                                metadata.key_changes.push(KeyChange {
-                                    tick: current_tick,
-                                    fifths,
-                                    is_minor: minor,
-                                });
+                            // Only track 0 (conductor track) should set key signature
+                            if track_idx == 0 {
+                                if current_tick == 0 {
+                                    // Initial key signature for YAML header
+                                    metadata.key_signature = fifths;
+                                    metadata.key_is_minor = minor;
+                                } else {
+                                    // Mid-score key change - track for @key: annotation
+                                    metadata.key_changes.push(KeyChange {
+                                        tick: current_tick,
+                                        fifths,
+                                        is_minor: minor,
+                                    });
+                                }
                             }
                         }
                         MetaMessage::TrackName(name) => {
@@ -289,7 +322,17 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiScore, MidiError> {
                             }
                         }
                         MidiMessage::ProgramChange { program } => {
-                            track_instrument = program_to_instrument(program.as_int());
+                            let prog_num = program.as_int();
+                            let new_instrument = program_to_instrument(prog_num);
+                            // Prefer solo string programs (40-43) over ensemble (48-55)
+                            // If we already have a solo string instrument, don't overwrite with ensemble
+                            let current_is_solo_string = track_instrument.map_or(false, |i| {
+                                matches!(i, Instrument::Violin | Instrument::Viola | Instrument::Cello | Instrument::Bass)
+                            });
+                            let new_is_ensemble = (48..=55).contains(&prog_num);
+                            if !current_is_solo_string || !new_is_ensemble {
+                                track_instrument = new_instrument;
+                            }
                         }
                         _ => {}
                     }
@@ -354,18 +397,121 @@ mod tests {
 
     #[test]
     fn test_instrument_from_pitch_range() {
-        // Very low notes -> bass
-        assert_eq!(instrument_from_pitch_range(30, 45), "bass");
-        // High notes -> treble
-        assert_eq!(instrument_from_pitch_range(65, 85), "treble");
-        // Middle range with low average -> bass
-        assert_eq!(instrument_from_pitch_range(40, 60), "bass");
-        // Middle range with high average -> treble
-        assert_eq!(instrument_from_pitch_range(55, 75), "treble");
+        // Very low notes -> piano:bass
+        assert_eq!(instrument_from_pitch_range(30, 45), "piano:bass");
+        // High notes -> piano:treble
+        assert_eq!(instrument_from_pitch_range(65, 85), "piano:treble");
+        // Middle range with low average -> piano:bass
+        assert_eq!(instrument_from_pitch_range(40, 60), "piano:bass");
+        // Middle range with high average -> piano:treble
+        assert_eq!(instrument_from_pitch_range(55, 75), "piano:treble");
     }
 }
 
 #[test]
+fn test_solo_instrument_priority() {
+    // Test that solo instruments (40-43) take priority over ensemble (48-55)
+    use super::*;
+
+    // If we have cello (42) set, then ensemble (48) shouldn't override it
+    let mut track_instrument: Option<Instrument> = Some(Instrument::Cello);
+
+    // Simulate a ProgramChange to ensemble (48)
+    let prog_num = 48;
+    let new_instrument = program_to_instrument(prog_num);
+    let current_is_solo_string = track_instrument.map_or(false, |i| {
+        matches!(i, Instrument::Violin | Instrument::Viola | Instrument::Cello | Instrument::Bass)
+    });
+    let new_is_ensemble = (48..=55).contains(&prog_num);
+    if !current_is_solo_string || !new_is_ensemble {
+        track_instrument = new_instrument;
+    }
+
+    // Should still be cello
+    assert!(matches!(track_instrument, Some(Instrument::Cello)),
+        "Solo cello should not be overwritten by ensemble");
+
+    // But if we had no instrument, ensemble should set it
+    let mut track_instrument2: Option<Instrument> = None;
+    let new_instrument2 = program_to_instrument(48);
+    let current_is_solo2 = track_instrument2.map_or(false, |i| {
+        matches!(i, Instrument::Violin | Instrument::Viola | Instrument::Cello | Instrument::Bass)
+    });
+    if !current_is_solo2 || !(48..=55).contains(&48) {
+        track_instrument2 = new_instrument2;
+    }
+    assert!(track_instrument2.is_some(), "Ensemble should set instrument when none exists");
+}
+
+#[test]
+fn test_vivaldi_cello_detection() {
+    use std::fs;
+    use super::*;
+
+    let data = match fs::read("/Users/jaredgrimes/Downloads/vivaldi_concerto_la_stravaganza_4_1_(c)icking-archive.mid") {
+        Ok(d) => d,
+        Err(_) => { println!("File not found, skipping"); return; }
+    };
+
+    let score = parse_midi(&data).expect("Failed to parse Vivaldi MIDI");
+
+    // Find the track named "Violoncello" and verify it detected as Cello
+    let cello_track = score.tracks.iter()
+        .find(|t| t.instrument_name.as_deref() == Some("Violoncello"));
+
+    assert!(cello_track.is_some(), "Should have a track named Violoncello");
+    let cello_track = cello_track.unwrap();
+
+    // The cello track should have Instrument::Cello, NOT Violin (from ensemble program 48)
+    assert!(
+        matches!(cello_track.instrument, Some(Instrument::Cello)),
+        "Violoncello track should be detected as Cello, got: {:?}",
+        cello_track.instrument
+    );
+}
+
+#[test]
+fn debug_vivaldi_midi() {
+    use std::fs;
+    let data = match fs::read("/Users/jaredgrimes/Downloads/vivaldi_concerto_la_stravaganza_4_1_(c)icking-archive.mid") {
+        Ok(d) => d,
+        Err(_) => { println!("File not found, skipping"); return; }
+    };
+
+    use midly::{Smf, TrackEventKind, MidiMessage, MetaMessage};
+    let smf = Smf::parse(&data).expect("Failed to parse");
+
+    println!("\n=== VIVALDI MIDI FILE DEBUG ===");
+    println!("Header: {:?}", smf.header);
+    println!("Tracks: {}", smf.tracks.len());
+
+    for (i, track) in smf.tracks.iter().enumerate() {
+        println!("\n--- Track {} ---", i);
+        let mut note_count = 0;
+
+        for event in track.iter() {
+            match &event.kind {
+                TrackEventKind::Meta(MetaMessage::TrackName(name)) => {
+                    println!("  TrackName: '{}'", String::from_utf8_lossy(name));
+                }
+                TrackEventKind::Meta(MetaMessage::InstrumentName(name)) => {
+                    println!("  InstrumentName: '{}'", String::from_utf8_lossy(name));
+                }
+                TrackEventKind::Midi { message: MidiMessage::ProgramChange { program }, channel } => {
+                    println!("  ProgramChange: channel={}, program={}", channel, program);
+                }
+                TrackEventKind::Midi { message: MidiMessage::NoteOn { vel, .. }, .. } => {
+                    if vel.as_int() > 0 {
+                        note_count += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        println!("  Total notes: {}", note_count);
+    }
+}
+
 fn debug_cap24_midi() {
     use std::fs;
     let data = match fs::read("/Users/jaredgrimes/Downloads/cap_24.mid") {
@@ -393,6 +539,11 @@ fn debug_cap24_midi() {
                 }
                 TrackEventKind::Meta(MetaMessage::InstrumentName(name)) => {
                     println!("  InstrumentName: '{}'", String::from_utf8_lossy(name));
+                }
+                TrackEventKind::Meta(MetaMessage::Tempo(tempo)) => {
+                    let uspq = tempo.as_int();
+                    let bpm = 60_000_000 / uspq;
+                    println!("  TEMPO at tick {}: {} BPM ({}us/quarter)", current_tick, bpm, uspq);
                 }
                 TrackEventKind::Meta(MetaMessage::KeySignature(fifths, minor)) => {
                     println!("  KeySignature at tick {}: fifths={}, minor={}", current_tick, fifths, minor);

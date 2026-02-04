@@ -163,10 +163,16 @@ export function GenApp({
     osmdRenderCount: renderCount,
   });
 
-  // Detect if score is multi-part
+  // Multi-part = more than one unique instrument (hide instrument dropdown)
+  // Single-part scores still show the dropdown even if they have @part: syntax
   const isMultiPart = useMemo(() => {
     if (!currentPlaybackData) return false;
-    return currentPlaybackData.notes.some(n => n.instrument);
+    const instruments = new Set(
+      currentPlaybackData.notes
+        .filter(n => n.instrument)
+        .map(n => n.instrument),
+    );
+    return instruments.size > 1;
   }, [currentPlaybackData]);
 
   // Mod points for editor
