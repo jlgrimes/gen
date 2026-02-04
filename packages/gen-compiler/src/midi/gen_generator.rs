@@ -334,6 +334,49 @@ fn generate_measure(
     (result, last_dynamic_level)
 }
 
+/// Represents a groupable unit for bracket notation
+#[derive(Debug, Clone)]
+struct NoteUnit {
+    pitch_str: String,          // The pitch part (e.g., "C", "^D#")
+    duration: QuantizedDuration,
+    start_tick: u64,
+    end_tick: u64,
+    velocity: u8,
+}
+
+/// A group key for determining which notes can be bracketed together
+#[derive(Debug, Clone, PartialEq)]
+struct GroupKey {
+    duration_suffix: String, // The duration suffix (e.g., "/", "//", "3/")
+    tuplet: Option<u8>,
+}
+
+impl GroupKey {
+    fn from_quantized(q: &QuantizedDuration) -> Self {
+        GroupKey {
+            duration_suffix: duration_to_gen_suffix(q),
+            tuplet: q.tuplet,
+        }
+    }
+
+    /// Check if this group key represents a groupable duration (triplets, eighths, sixteenths)
+    fn is_groupable(&self) -> bool {
+        // Group triplets, eighths, and sixteenths
+        if self.tuplet.is_some() {
+            return true;
+        }
+        // Group eighths ("/") and sixteenths ("//") - but not dotted versions
+        matches!(self.duration_suffix.as_str(), "/" | "//" | "///")
+    }
+
+    /// Get the maximum group size for tuplets (e.g., 3 for triplets)
+    /// Returns None for regular even-metered notes (no limit)
+    fn max_group_size(&self) -> Option<usize> {
+        // Only tuplets have a group size limit
+        self.tuplet.map(|t| t as usize)
+    }
+}
+
 /// Generate a single voice's content for a measure
 /// Returns (measure_string, last_dynamic_level) so dynamics can persist across measures
 fn generate_voice_measure(
@@ -363,39 +406,78 @@ fn generate_voice_measure(
         return (generate_rest_for_duration(ticks_per_measure, tpq), last_dynamic_level);
     }
 
+    // First pass: convert elements to NoteUnits with quantized durations
+    let mut note_units: Vec<NoteUnit> = Vec::new();
     for (idx, element) in elements_in_measure.iter().enumerate() {
         let elem_start = element.start_tick();
         let mut elem_end = element.end_tick().min(measure_end);
 
-        // Handle zero-duration notes (grace notes / articulation markers)
-        // Extend their duration to fill the gap to the next note or use a minimum duration
+        // Handle zero-duration notes
         if elem_end <= elem_start {
-            // Look at next element to determine duration
             if let Some(next_elem) = elements_in_measure.get(idx + 1) {
                 elem_end = next_elem.start_tick().min(measure_end);
             } else {
-                // No next element - extend to measure end or use eighth note
                 elem_end = (elem_start + tpq as u64 / 2).min(measure_end);
             }
-            // If still zero duration, skip this note
             if elem_end <= elem_start {
                 continue;
             }
         }
 
+        let duration_ticks = elem_end - elem_start;
+        let quantized = ticks_to_duration(duration_ticks, tpq);
+
+        match element {
+            ChordOrNote::Note(note) => {
+                note_units.push(NoteUnit {
+                    pitch_str: midi_to_gen_pitch(note.pitch),
+                    duration: quantized,
+                    start_tick: elem_start,
+                    end_tick: elem_end,
+                    velocity: note.velocity,
+                });
+            }
+            ChordOrNote::Chord(notes) => {
+                // For chords, create a chord string
+                let mut chord_str = String::from("(");
+                for (i, note) in notes.iter().enumerate() {
+                    if i > 0 {
+                        chord_str.push(' ');
+                    }
+                    chord_str.push_str(&midi_to_gen_pitch(note.pitch));
+                }
+                chord_str.push(')');
+                note_units.push(NoteUnit {
+                    pitch_str: chord_str,
+                    duration: quantized,
+                    start_tick: elem_start,
+                    end_tick: elem_end,
+                    velocity: element.velocity(),
+                });
+            }
+        }
+    }
+
+    // Second pass: group consecutive notes with same groupable duration
+    let grouped = group_consecutive_notes(note_units);
+
+    // Third pass: output the grouped notes
+    for group in grouped {
+        let group_start = group.first().map(|n| n.start_tick).unwrap_or(measure_start);
+
         // Fill gap with rests if needed
-        if elem_start > current_tick {
-            let gap = elem_start - current_tick;
+        if group_start > current_tick {
+            let gap = group_start - current_tick;
             if !output.is_empty() {
                 output.push(' ');
             }
             output.push_str(&generate_rest_for_duration(gap, tpq));
+            current_tick = group_start;
         }
 
-        // Add dynamic only if it CHANGES from the previous dynamic
-        let velocity = element.velocity();
+        // Handle dynamics for first note in group
+        let velocity = group.first().map(|n| n.velocity).unwrap_or(80);
         let current_dynamic_level = velocity_to_dynamic_level(velocity);
-
         if last_dynamic_level.is_none() || current_dynamic_level != last_dynamic_level.unwrap() {
             let dynamic = velocity_to_dynamic(velocity);
             if !output.is_empty() {
@@ -407,29 +489,28 @@ fn generate_voice_measure(
             output.push(' ');
         }
 
-        // Generate the note/chord
-        let duration_ticks = elem_end - elem_start;
-        let quantized = ticks_to_duration(duration_ticks, tpq);
-
-        match element {
-            ChordOrNote::Note(note) => {
-                output.push_str(&midi_to_gen_note(note.pitch, &quantized));
-            }
-            ChordOrNote::Chord(notes) => {
-                output.push('(');
-                for (i, note) in notes.iter().enumerate() {
-                    if i > 0 {
-                        output.push(' ');
-                    }
-                    // Notes in chord don't get individual durations
-                    output.push_str(&midi_to_gen_pitch(note.pitch));
+        // Output the group
+        if group.len() == 1 {
+            // Single note - output normally
+            let note = &group[0];
+            output.push_str(&note.pitch_str);
+            output.push_str(&duration_to_gen_suffix(&note.duration));
+            current_tick = note.end_tick;
+        } else {
+            // Multiple notes - use bracket notation
+            let first = &group[0];
+            output.push('[');
+            for (i, note) in group.iter().enumerate() {
+                if i > 0 {
+                    output.push(' ');
                 }
-                output.push(')');
-                output.push_str(&duration_to_gen_suffix(&quantized));
+                output.push_str(&note.pitch_str);
             }
+            output.push(']');
+            // Add the shared suffix (tuplet marker + duration)
+            output.push_str(&duration_to_gen_suffix(&first.duration));
+            current_tick = group.last().map(|n| n.end_tick).unwrap_or(current_tick);
         }
-
-        current_tick = elem_end;
     }
 
     // Fill remaining time with rests
@@ -442,6 +523,76 @@ fn generate_voice_measure(
     }
 
     (output, last_dynamic_level)
+}
+
+/// Group consecutive notes that have the same groupable duration type
+/// For triplets, groups are capped at 3x the single triplet duration
+/// For regular even-metered notes (eighths, sixteenths), no limit - group all consecutive
+fn group_consecutive_notes(notes: Vec<NoteUnit>) -> Vec<Vec<NoteUnit>> {
+    let mut groups: Vec<Vec<NoteUnit>> = Vec::new();
+    let mut current_group: Vec<NoteUnit> = Vec::new();
+    let mut current_key: Option<GroupKey> = None;
+    let mut group_start_tick: Option<u64> = None;
+
+    for note in notes {
+        let key = GroupKey::from_quantized(&note.duration);
+
+        if key.is_groupable() {
+            // This is a groupable note (e.g., triplet, eighth, sixteenth)
+            let should_start_new_group = if current_key.as_ref() == Some(&key) {
+                // Same type - check if we need to cap (only for tuplets like triplets)
+                if let Some(group_size) = key.max_group_size() {
+                    // Triplets: cap at 3x single note duration
+                    if let Some(start) = group_start_tick {
+                        let single_duration = note.end_tick - note.start_tick;
+                        let max_group_duration = single_duration * group_size as u64;
+                        note.end_tick - start > max_group_duration
+                    } else {
+                        false
+                    }
+                } else {
+                    // No limit for regular even-metered notes
+                    false
+                }
+            } else {
+                // Different type
+                true
+            };
+
+            if should_start_new_group {
+                // Flush current group and start new
+                if !current_group.is_empty() {
+                    groups.push(current_group);
+                }
+                current_group = vec![note.clone()];
+                group_start_tick = Some(note.start_tick);
+                current_key = Some(key);
+            } else {
+                // Add to current group
+                if current_group.is_empty() {
+                    group_start_tick = Some(note.start_tick);
+                    current_key = Some(key);
+                }
+                current_group.push(note);
+            }
+        } else {
+            // Not groupable - flush any current group and add as single
+            if !current_group.is_empty() {
+                groups.push(current_group);
+                current_group = Vec::new();
+                current_key = None;
+                group_start_tick = None;
+            }
+            groups.push(vec![note]);
+        }
+    }
+
+    // Flush remaining group
+    if !current_group.is_empty() {
+        groups.push(current_group);
+    }
+
+    groups
 }
 
 /// Generate rest(s) to fill a duration
@@ -501,23 +652,30 @@ fn midi_to_gen_pitch(pitch: u8) -> String {
 }
 
 /// Convert quantized duration to Gen suffix
+/// For bracket groups, this includes the tuplet marker (e.g., "3/")
+/// The tuplet marker goes before the duration suffix
 fn duration_to_gen_suffix(quantized: &QuantizedDuration) -> String {
-    let mut suffix = match quantized.duration {
+    let mut suffix = String::new();
+
+    // Add tuplet marker if present (e.g., "3" for triplet)
+    // This is used when outputting bracket group suffixes like [C D E]3/
+    if let Some(tuplet) = quantized.tuplet {
+        suffix.push_str(&tuplet.to_string());
+    }
+
+    // Add duration suffix
+    suffix.push_str(match quantized.duration {
         Duration::Whole => "o",
         Duration::Half => "p",
         Duration::Quarter => "",
         Duration::Eighth => "/",
         Duration::Sixteenth => "//",
         Duration::ThirtySecond => "///",
-    }
-    .to_string();
+    });
 
     if quantized.dotted {
         suffix.push('*');
     }
-
-    // Tuplets are handled differently in Gen (bracket groups)
-    // For now we'll output the closest standard duration
 
     suffix
 }
@@ -665,5 +823,177 @@ mod tests {
             tuplet: None,
         };
         assert_eq!(duration_to_gen_suffix(&eighth), "/");
+    }
+
+    #[test]
+    fn test_triplet_duration_suffix() {
+        // Eighth note triplet: 3/
+        let eighth_triplet = QuantizedDuration {
+            duration: Duration::Eighth,
+            dotted: false,
+            tuplet: Some(3),
+        };
+        assert_eq!(duration_to_gen_suffix(&eighth_triplet), "3/");
+
+        // Quarter note triplet: 3 (no duration suffix for quarter)
+        let quarter_triplet = QuantizedDuration {
+            duration: Duration::Quarter,
+            dotted: false,
+            tuplet: Some(3),
+        };
+        assert_eq!(duration_to_gen_suffix(&quarter_triplet), "3");
+
+        // Sixteenth note triplet: 3//
+        let sixteenth_triplet = QuantizedDuration {
+            duration: Duration::Sixteenth,
+            dotted: false,
+            tuplet: Some(3),
+        };
+        assert_eq!(duration_to_gen_suffix(&sixteenth_triplet), "3//");
+    }
+
+    #[test]
+    fn test_triplet_grouping() {
+        // Test that consecutive triplets are grouped based on duration (3x single triplet)
+        let triplet_duration = QuantizedDuration {
+            duration: Duration::Eighth,
+            dotted: false,
+            tuplet: Some(3),
+        };
+
+        // 6 triplet notes spanning 960 ticks total
+        // Each triplet is 160 ticks, max group duration is 3*160=480
+        // So we should get 2 groups
+        let notes = vec![
+            NoteUnit {
+                pitch_str: "C".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 0,
+                end_tick: 160,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "D".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 160,
+                end_tick: 320,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "E".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 320,
+                end_tick: 480,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "F".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 480,
+                end_tick: 640,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "G".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 640,
+                end_tick: 800,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "A".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 800,
+                end_tick: 960,
+                velocity: 80,
+            },
+        ];
+
+        let grouped = group_consecutive_notes(notes);
+
+        // Should be two groups (based on duration cap)
+        assert_eq!(grouped.len(), 2);
+        assert_eq!(grouped[0].len(), 3);
+        assert_eq!(grouped[1].len(), 3);
+    }
+
+    #[test]
+    fn test_sixteenth_grouping() {
+        // Test that sixteenths are grouped together (no limit for even-metered notes)
+        let sixteenth_duration = QuantizedDuration {
+            duration: Duration::Sixteenth,
+            dotted: false,
+            tuplet: None,
+        };
+
+        // 8 sixteenth notes - should all be in one group (no limit)
+        let notes: Vec<NoteUnit> = (0..8).map(|i| {
+            NoteUnit {
+                pitch_str: "C".to_string(),
+                duration: sixteenth_duration.clone(),
+                start_tick: i * 120,
+                end_tick: (i + 1) * 120,
+                velocity: 80,
+            }
+        }).collect();
+
+        let grouped = group_consecutive_notes(notes);
+
+        // Should be one group of all 8 sixteenths
+        assert_eq!(grouped.len(), 1);
+        assert_eq!(grouped[0].len(), 8);
+    }
+
+    #[test]
+    fn test_mixed_grouping() {
+        // Test mixed durations - eighths are now also grouped
+        let quarter_duration = QuantizedDuration {
+            duration: Duration::Quarter,
+            dotted: false,
+            tuplet: None,
+        };
+        let triplet_duration = QuantizedDuration {
+            duration: Duration::Eighth,
+            dotted: false,
+            tuplet: Some(3),
+        };
+
+        let notes = vec![
+            NoteUnit {
+                pitch_str: "C".to_string(),
+                duration: quarter_duration.clone(),
+                start_tick: 0,
+                end_tick: 480,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "D".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 480,
+                end_tick: 640,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "E".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 640,
+                end_tick: 800,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "F".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 800,
+                end_tick: 960,
+                velocity: 80,
+            },
+        ];
+
+        let grouped = group_consecutive_notes(notes);
+
+        // Should be: [C] (single quarter - not groupable), [D E F] (triplet group)
+        assert_eq!(grouped.len(), 2);
+        assert_eq!(grouped[0].len(), 1); // Single quarter
+        assert_eq!(grouped[1].len(), 3); // Triplet group
     }
 }
