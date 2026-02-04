@@ -2679,6 +2679,30 @@ time-signature: 6/8
     }
 
     #[test]
+    fn test_common_time() {
+        let source = r#"---
+time-signature: c
+---
+C D E F"#;
+        let score = parse(source).unwrap();
+        assert_eq!(score.metadata.time_signature.beats, 4);
+        assert_eq!(score.metadata.time_signature.beat_type, 4);
+        assert_eq!(score.metadata.time_signature.symbol, TimeSignatureSymbol::Common);
+    }
+
+    #[test]
+    fn test_cut_time() {
+        let source = r#"---
+time-signature: c|
+---
+Cp Cp"#;
+        let score = parse(source).unwrap();
+        assert_eq!(score.metadata.time_signature.beats, 2);
+        assert_eq!(score.metadata.time_signature.beat_type, 2);
+        assert_eq!(score.metadata.time_signature.symbol, TimeSignatureSymbol::Cut);
+    }
+
+    #[test]
     fn test_rhythm_modifiers() {
         // New syntax: rhythm AFTER note, 'p' for half note
         let score = parse("C/ Dp Eo").unwrap();

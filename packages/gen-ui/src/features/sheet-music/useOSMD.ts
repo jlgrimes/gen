@@ -74,9 +74,10 @@ export function useOSMD({ containerRef, compiler }: UseOSMDOptions): UseOSMDRetu
             pageBackgroundColor: '#FFFFFF',
             drawingParameters: 'default',
           });
-          // Enable chord symbol rendering
+          // Enable chord symbol and pedal rendering
           if (osmdRef.current.EngravingRules) {
             osmdRef.current.EngravingRules.RenderChordSymbols = true;
+            osmdRef.current.EngravingRules.RenderPedals = true;
           }
         }
 

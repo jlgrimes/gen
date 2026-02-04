@@ -1177,9 +1177,13 @@ fn write_measure<W: std::io::Write>(
             .write_event(Event::End(BytesEnd::new("key")))
             .unwrap();
 
-        writer
-            .write_event(Event::Start(BytesStart::new("time")))
-            .unwrap();
+        let mut time_elem = BytesStart::new("time");
+        match time_signature.symbol {
+            TimeSignatureSymbol::Common => time_elem.push_attribute(("symbol", "common")),
+            TimeSignatureSymbol::Cut => time_elem.push_attribute(("symbol", "cut")),
+            TimeSignatureSymbol::Normal => {}
+        }
+        writer.write_event(Event::Start(time_elem)).unwrap();
         write_text_element(writer, "beats", &time_signature.beats.to_string());
         write_text_element(writer, "beat-type", &time_signature.beat_type.to_string());
         writer
@@ -1484,12 +1488,12 @@ fn write_element<W: std::io::Write>(
         Element::Note(note) => {
             // Write pedal start direction if this note starts a pedal
             if note.pedal_start {
-                write_pedal_direction(writer, "start");
+                write_pedal_direction(writer, "start", None);
             }
             let result = write_note(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi, accidental_state, voice);
             // Write pedal stop direction if this note ends a pedal
             if note.pedal_stop {
-                write_pedal_direction(writer, "stop");
+                write_pedal_direction(writer, "stop", None);
             }
             result
         }
@@ -1521,7 +1525,7 @@ fn write_element<W: std::io::Write>(
         } => {
             // Write pedal start direction if this chord starts a pedal
             if *pedal_start {
-                write_pedal_direction(writer, "start");
+                write_pedal_direction(writer, "start", None);
             }
             // Write harmony before chord if chord symbol exists
             if let Some(ref chord_ann) = chord_annotation {
@@ -1530,7 +1534,7 @@ fn write_element<W: std::io::Write>(
             write_chord_group_with_dynamic(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic);
             // Write pedal stop direction if this chord ends a pedal
             if *pedal_stop {
-                write_pedal_direction(writer, "stop");
+                write_pedal_direction(writer, "stop", None);
             }
             prev_tab_position // Chords don't track tab position for now
         }
@@ -1556,13 +1560,14 @@ fn write_element_with_staff<W: std::io::Write>(
     match element {
         Element::Note(note) => {
             // Write pedal start direction if this note starts a pedal
+            // For grand staff, pedal goes on staff 2 (bass clef)
             if note.pedal_start {
-                write_pedal_direction(writer, "start");
+                write_pedal_direction(writer, "start", Some(2));
             }
             let result = write_note_with_staff(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi, accidental_state, voice, staff);
             // Write pedal stop direction if this note ends a pedal
             if note.pedal_stop {
-                write_pedal_direction(writer, "stop");
+                write_pedal_direction(writer, "stop", Some(2));
             }
             result
         }
@@ -1593,8 +1598,9 @@ fn write_element_with_staff<W: std::io::Write>(
             dynamic,
         } => {
             // Write pedal start direction if this chord starts a pedal
+            // For grand staff, pedal goes on staff 2 (bass clef)
             if *pedal_start {
-                write_pedal_direction(writer, "start");
+                write_pedal_direction(writer, "start", Some(2));
             }
             // Write harmony before chord if chord symbol exists
             if let Some(ref chord_ann) = chord_annotation {
@@ -1603,7 +1609,7 @@ fn write_element_with_staff<W: std::io::Write>(
             write_chord_group_with_staff(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic, staff);
             // Write pedal stop direction if this chord ends a pedal
             if *pedal_stop {
-                write_pedal_direction(writer, "stop");
+                write_pedal_direction(writer, "stop", Some(2));
             }
             prev_tab_position
         }
@@ -2154,7 +2160,8 @@ fn write_dynamic_direction<W: std::io::Write>(writer: &mut Writer<W>, dyn_tag: &
 
 /// Write a pedal marking as a direction element
 /// pedal_type: "start" for pedal down (Ped.), "stop" for pedal up (*)
-fn write_pedal_direction<W: std::io::Write>(writer: &mut Writer<W>, pedal_type: &str) {
+/// staff: Optional staff number (use Some(2) for bass clef in grand staff)
+fn write_pedal_direction<W: std::io::Write>(writer: &mut Writer<W>, pedal_type: &str, staff: Option<u8>) {
     let mut direction = BytesStart::new("direction");
     direction.push_attribute(("placement", "below"));
     writer.write_event(Event::Start(direction)).unwrap();
@@ -2164,13 +2171,29 @@ fn write_pedal_direction<W: std::io::Write>(writer: &mut Writer<W>, pedal_type: 
         .unwrap();
 
     let mut pedal = BytesStart::new("pedal");
-    pedal.push_attribute(("type", pedal_type));
     pedal.push_attribute(("line", "no"));
+    pedal.push_attribute(("type", pedal_type));
+    pedal.push_attribute(("default-y", "-80"));
+    pedal.push_attribute(("halign", "left"));
     writer.write_event(Event::Empty(pedal)).unwrap();
 
     writer
         .write_event(Event::End(BytesEnd::new("direction-type")))
         .unwrap();
+
+    // Add staff element if specified (for grand staff, pedal goes on staff 2)
+    if let Some(staff_num) = staff {
+        write_text_element(writer, "staff", &staff_num.to_string());
+    }
+
+    // Add sound element for playback
+    let mut sound = BytesStart::new("sound");
+    if pedal_type == "start" {
+        sound.push_attribute(("damper-pedal", "yes"));
+    } else {
+        sound.push_attribute(("damper-pedal", "no"));
+    }
+    writer.write_event(Event::Empty(sound)).unwrap();
 
     writer
         .write_event(Event::End(BytesEnd::new("direction")))
