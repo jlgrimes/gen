@@ -342,20 +342,49 @@ impl Parser {
                     let staff = staff_enum.unwrap();
 
                     if let Some(&part_idx) = part_map.get(&instrument_name) {
-                        // Add to existing part's staff
-                        if let Some(measure) = measure_opt {
-                            if let Some(existing_measure) = parts[part_idx].measures.last_mut() {
-                                match staff {
-                                    Staff::Treble => {
-                                        existing_measure.treble_elements = Some(measure.elements);
-                                    }
-                                    Staff::Bass => {
+                        // Part already exists - this is either the bass staff of measure 1,
+                        // or the treble staff of measure 2+
+                        match staff {
+                            Staff::Treble => {
+                                // Seeing treble for an existing part means we've hit a new measure
+                                // We need to "un-parse" this line - but we already advanced.
+                                // Instead, let's break and let the subsequent measures loop handle it.
+                                // But first we need to not add to the part_map etc.
+                                // Actually, we should check BEFORE parsing the measure.
+                                // For now, break out of the initial loop - the subsequent loop will re-parse.
+                                // But we already consumed the PartDef token and parsed the measure.
+                                // We need to add this as measure 2 instead of overwriting measure 1.
+                                // Let's create a new measure for this.
+                                if let Some(measure) = measure_opt {
+                                    let mut new_measure = Measure {
+                                        elements: vec![],
+                                        voices: vec![],
+                                        repeat_start: false,
+                                        repeat_end: false,
+                                        ending: None,
+                                        key_change: key_changes.get(&1).cloned(), // Measure index 1
+                                        tempo_change: tempo_changes.get(&1).cloned(),
+                                        time_sig_change: time_sig_changes.get(&1).cloned(),
+                                        is_pickup: pickup_measures.contains(&1),
+                                        treble_elements: Some(measure.elements),
+                                        bass_elements: None,
+                                        treble_voices: vec![],
+                                        bass_voices: vec![],
+                                    };
+                                    parts[part_idx].measures.push(new_measure);
+                                }
+                                line_to_part_staff.push((part_idx, Some(staff)));
+                            }
+                            Staff::Bass => {
+                                // Add bass to existing part's last measure
+                                if let Some(measure) = measure_opt {
+                                    if let Some(existing_measure) = parts[part_idx].measures.last_mut() {
                                         existing_measure.bass_elements = Some(measure.elements);
                                     }
                                 }
+                                line_to_part_staff.push((part_idx, Some(staff)));
                             }
                         }
-                        line_to_part_staff.push((part_idx, Some(staff)));
                     } else {
                         // Create new grand staff part
                         let mut new_measure = Measure {
@@ -427,7 +456,47 @@ impl Parser {
                 }
 
                 // Check for voice continuation lines (&&) for this part's first measure
-                self.skip_whitespace_and_newlines();
+                // Skip to next line, but stop if we see a blank line (measure boundary)
+                // First skip whitespace on current line
+                while let Some(t) = self.current() {
+                    if t.token == Token::Whitespace {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                // Skip one newline if present
+                let mut saw_newline = false;
+                if let Some(t) = self.current() {
+                    if t.token == Token::Newline {
+                        self.advance();
+                        saw_newline = true;
+                    }
+                }
+                // Skip whitespace after newline
+                while let Some(t) = self.current() {
+                    if t.token == Token::Whitespace {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                // Check if next token is another newline (blank line = measure boundary)
+                let at_measure_boundary = if saw_newline {
+                    if let Some(t) = self.current() {
+                        t.token == Token::Newline
+                    } else {
+                        true // end of file
+                    }
+                } else {
+                    false
+                };
+
+                // Only continue parsing part definitions if we're not at a measure boundary
+                if at_measure_boundary {
+                    break;
+                }
+
                 while let Some(t) = self.current() {
                     if t.token == Token::VoiceContinue {
                         self.advance(); // consume &&
@@ -654,6 +723,13 @@ impl Parser {
                         }
                     } else {
                         break;
+                    }
+                }
+
+                // Skip newline to get to the next part line
+                if let Some(t) = self.current() {
+                    if t.token == Token::Newline {
+                        self.advance();
                     }
                 }
 
@@ -4375,6 +4451,59 @@ time-signature: 4/4
             assert!(*slur_stop);
         } else {
             panic!("Expected chord element");
+        }
+    }
+
+    #[test]
+    fn test_piano_grand_staff_multi_measure() {
+        let source = r#"@part:piano:treble ^C E G ^C
+@part:piano:bass _C G E C
+
+@part:piano:treble ^D F A ^D
+@part:piano:bass _D A F D
+
+---
+title: Piano Test
+time-signature: 4/4
+---"#;
+
+        let score = parse(source).unwrap();
+
+        // Should have 1 part (piano)
+        assert_eq!(score.parts.len(), 1, "Should have 1 piano part");
+
+        let piano = &score.parts[0];
+        assert_eq!(piano.staves, 2, "Piano should have 2 staves");
+
+        // Should have 2 measures
+        assert_eq!(piano.measures.len(), 2, "Piano should have 2 measures, got {}", piano.measures.len());
+
+        // Measure 1: C E G C
+        let m1 = &piano.measures[0];
+        assert!(m1.treble_elements.is_some(), "Measure 1 should have treble elements");
+        assert!(m1.bass_elements.is_some(), "Measure 1 should have bass elements");
+
+        let treble1 = m1.treble_elements.as_ref().unwrap();
+        assert_eq!(treble1.len(), 4, "Treble 1 should have 4 elements");
+
+        if let Element::Note(n) = &treble1[0] {
+            assert_eq!(n.name, NoteName::C, "First note of treble should be C");
+        } else {
+            panic!("Expected note");
+        }
+
+        // Measure 2: D F A D
+        let m2 = &piano.measures[1];
+        assert!(m2.treble_elements.is_some(), "Measure 2 should have treble elements");
+        assert!(m2.bass_elements.is_some(), "Measure 2 should have bass elements");
+
+        let treble2 = m2.treble_elements.as_ref().unwrap();
+        assert_eq!(treble2.len(), 4, "Treble 2 should have 4 elements");
+
+        if let Element::Note(n) = &treble2[0] {
+            assert_eq!(n.name, NoteName::D, "First note of treble 2 should be D");
+        } else {
+            panic!("Expected note");
         }
     }
 }

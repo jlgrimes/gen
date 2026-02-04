@@ -30,7 +30,8 @@
     "soundfont-player": "^0.12.0",
     "svg2pdf.js": "^2.7.0",
     "tailwind-merge": "^3.4.0",
-    "vscode-oniguruma": "^1.7.0"
+    "vscode-oniguruma": "^1.7.0",
+    "zustand": "^5.0.11"
   },
   "peerDependencies": {
     "react": "^18.2.0",

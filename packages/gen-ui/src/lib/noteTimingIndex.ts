@@ -11,7 +11,6 @@ interface IndexedNote {
  */
 export class NoteTimingIndex {
   private notesByStartTime: IndexedNote[];
-  private activeNotesCache: Map<number, Set<PlaybackNote>>;
 
   constructor(notes: PlaybackNote[]) {
     // Sort notes by start time for binary search
@@ -21,8 +20,6 @@ export class NoteTimingIndex {
         endTime: note.startTime + note.duration,
       }))
       .sort((a, b) => a.note.startTime - b.note.startTime);
-
-    this.activeNotesCache = new Map();
   }
 
   /**
@@ -30,12 +27,6 @@ export class NoteTimingIndex {
    * A note is active if: startTime <= beatPosition < endTime
    */
   getActiveNotes(beatPosition: number): PlaybackNote[] {
-    // Check cache first
-    const cached = this.activeNotesCache.get(beatPosition);
-    if (cached) {
-      return Array.from(cached);
-    }
-
     const activeNotes: PlaybackNote[] = [];
 
     // Binary search to find the first note that could be active
@@ -71,26 +62,6 @@ export class NoteTimingIndex {
       activeNotes.push(note);
     }
 
-    // Cache the result
-    this.activeNotesCache.set(beatPosition, new Set(activeNotes));
-
     return activeNotes;
-  }
-
-  /**
-   * Pre-compute active notes for specific timestamps.
-   * Useful for optimizing repeated queries at known positions.
-   */
-  precomputeForTimestamps(timestamps: number[]): void {
-    for (const timestamp of timestamps) {
-      this.getActiveNotes(timestamp);
-    }
-  }
-
-  /**
-   * Clear the cache. Call this if you need to free memory.
-   */
-  clearCache(): void {
-    this.activeNotesCache.clear();
   }
 }
