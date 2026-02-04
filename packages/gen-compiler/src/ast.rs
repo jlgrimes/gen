@@ -892,7 +892,7 @@ pub enum Ending {
 /// A single measure containing musical elements
 #[derive(Debug, Clone)]
 pub struct Measure {
-    pub elements: Vec<Element>,       // Voice 1 (primary voice)
+    pub elements: Vec<Element>,       // Voice 1 (primary voice) - for single-staff instruments
     pub voices: Vec<Vec<Element>>,    // Additional voices (voice 2, 3, etc.) - empty for single-voice measures
     pub repeat_start: bool,           // ||: at the beginning of the measure
     pub repeat_end: bool,             // :|| at the end of the measure
@@ -901,6 +901,11 @@ pub struct Measure {
     pub tempo_change: Option<Tempo>,  // @tempo: annotation - changes tempo from this point forward
     pub time_sig_change: Option<TimeSignature>, // @time: annotation - changes time signature from this point forward
     pub is_pickup: bool,              // @pickup annotation - skip duration validation for this measure
+    // Grand staff support (piano)
+    pub treble_elements: Option<Vec<Element>>,   // Staff 1 elements (treble clef) - None for single-staff
+    pub bass_elements: Option<Vec<Element>>,     // Staff 2 elements (bass clef) - None for single-staff
+    pub treble_voices: Vec<Vec<Element>>,        // Additional voices for treble staff
+    pub bass_voices: Vec<Vec<Element>>,          // Additional voices for bass staff
 }
 
 /// Instrument groups for mod points and transposition
@@ -919,6 +924,40 @@ impl InstrumentGroup {
             "eb" => Some(InstrumentGroup::Eb),
             "bb" => Some(InstrumentGroup::Bb),
             _ => None,
+        }
+    }
+}
+
+/// Staff designation for grand staff instruments (piano)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Staff {
+    Treble, // Staff 1 - upper staff (right hand for piano)
+    Bass,   // Staff 2 - lower staff (left hand for piano)
+}
+
+impl Staff {
+    /// Parse staff name from string
+    pub fn from_str(s: &str) -> Option<Self> {
+        match s.to_lowercase().as_str() {
+            "treble" => Some(Staff::Treble),
+            "bass" => Some(Staff::Bass),
+            _ => None,
+        }
+    }
+
+    /// MusicXML staff number (1-indexed)
+    pub fn number(&self) -> u8 {
+        match self {
+            Staff::Treble => 1,
+            Staff::Bass => 2,
+        }
+    }
+
+    /// Get the clef for this staff
+    pub fn clef(&self) -> Clef {
+        match self {
+            Staff::Treble => Clef::Treble,
+            Staff::Bass => Clef::Bass,
         }
     }
 }
@@ -1127,6 +1166,12 @@ impl Instrument {
         }
     }
 
+    /// Whether this instrument uses a grand staff (multiple staves in one part)
+    pub fn is_grand_staff(&self) -> bool {
+        matches!(self, Instrument::Piano)
+        // Could extend for organ, harp, etc. in the future
+    }
+
     /// String ID for playback, matching soundfont-player instrument names
     pub fn soundfont_id(&self) -> &'static str {
         match self {
@@ -1157,6 +1202,7 @@ impl Instrument {
 pub struct Part {
     pub instrument: Instrument,
     pub measures: Vec<Measure>,
+    pub staves: u8,  // Number of staves: 1 for most instruments, 2 for piano (grand staff)
 }
 
 /// Mod points - per-line octave shifts for instrument groups

@@ -106,7 +106,10 @@ pub enum Token {
     MetadataContent(String),
 
     // Multi-part support
-    PartDef(String),   // @part:instrument - defines a part with instrument name
+    PartDef {
+        instrument: String,
+        staff: Option<String>,  // For grand staff: "treble" or "bass"
+    },
     VoiceContinue,     // && - adds a voice layer to the previous measure
 }
 
@@ -556,20 +559,48 @@ impl<'a> Lexer<'a> {
                     }
                     let annotation = &self.input[start_pos..self.position];
 
-                    // Check if this is a part definition (@part:instrument)
+                    // Check if this is a part definition (@part:instrument or @part:instrument:staff)
                     if annotation.starts_with("part:") {
-                        let instrument_name = &annotation[5..];
-                        if instrument_name.is_empty() {
+                        let rest = &annotation[5..];
+                        if rest.is_empty() {
                             return Err(GenError::ParseError {
                                 line,
                                 column,
                                 message: "Part definition '@part:' requires an instrument name".to_string(),
                             });
                         }
+
+                        // Check for staff qualifier (e.g., piano:treble, piano:bass)
+                        let (instrument_name, staff) = if let Some(colon_pos) = rest.find(':') {
+                            let instr = &rest[..colon_pos];
+                            let staff_str = &rest[colon_pos + 1..];
+                            if staff_str.is_empty() {
+                                return Err(GenError::ParseError {
+                                    line,
+                                    column,
+                                    message: format!("Staff qualifier missing after '@part:{}:'", instr),
+                                });
+                            }
+                            // Validate staff name
+                            if staff_str != "treble" && staff_str != "bass" {
+                                return Err(GenError::ParseError {
+                                    line,
+                                    column,
+                                    message: format!("Invalid staff '{}'. Expected 'treble' or 'bass'", staff_str),
+                                });
+                            }
+                            (instr.to_string(), Some(staff_str.to_string()))
+                        } else {
+                            (rest.to_string(), None)
+                        };
+
                         seen_part_on_line = true; // Mark that we've seen @part: on this line
-                        // Emit PartDef token with instrument name
+                        // Emit PartDef token with instrument name and optional staff
                         tokens.push(LocatedToken {
-                            token: Token::PartDef(instrument_name.to_string()),
+                            token: Token::PartDef {
+                                instrument: instrument_name,
+                                staff,
+                            },
                             line,
                             column,
                         });
@@ -935,7 +966,10 @@ mod tests {
         assert_eq!(
             token_types,
             vec![
-                &Token::PartDef("trumpet".to_string()),
+                &Token::PartDef {
+                    instrument: "trumpet".to_string(),
+                    staff: None,
+                },
                 &Token::Whitespace,
                 &Token::NoteC,
                 &Token::Whitespace,
@@ -947,6 +981,66 @@ mod tests {
     }
 
     #[test]
+    fn test_part_definition_with_staff() {
+        let mut lexer = Lexer::new("@part:piano:treble C D E");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::PartDef {
+                    instrument: "piano".to_string(),
+                    staff: Some("treble".to_string()),
+                },
+                &Token::Whitespace,
+                &Token::NoteC,
+                &Token::Whitespace,
+                &Token::NoteD,
+                &Token::Whitespace,
+                &Token::NoteE,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_part_definition_bass_staff() {
+        let mut lexer = Lexer::new("@part:piano:bass _C _G _E _C");
+        let tokens = lexer.tokenize().unwrap();
+        assert!(matches!(
+            &tokens[0].token,
+            Token::PartDef { instrument, staff } if instrument == "piano" && staff == &Some("bass".to_string())
+        ));
+    }
+
+    #[test]
+    fn test_invalid_staff_name() {
+        let mut lexer = Lexer::new("@part:piano:alto C D E");
+        let result = lexer.tokenize();
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        match err {
+            GenError::ParseError { message, .. } => {
+                assert!(message.contains("Invalid staff"));
+            }
+            _ => panic!("Expected ParseError"),
+        }
+    }
+
+    #[test]
+    fn test_empty_staff_name() {
+        let mut lexer = Lexer::new("@part:piano: C D E");
+        let result = lexer.tokenize();
+        assert!(result.is_err());
+        let err = result.unwrap_err();
+        match err {
+            GenError::ParseError { message, .. } => {
+                assert!(message.contains("Staff qualifier missing"));
+            }
+            _ => panic!("Expected ParseError"),
+        }
+    }
+
+    #[test]
     fn test_multi_part_score() {
         // Multi-part scores use blank lines to separate measure blocks (no more \\ markers)
         let mut lexer = Lexer::new("@part:trumpet C D\n@part:trombone E F\n\nG A\nB C");
@@ -955,13 +1049,19 @@ mod tests {
         assert_eq!(
             token_types,
             vec![
-                &Token::PartDef("trumpet".to_string()),
+                &Token::PartDef {
+                    instrument: "trumpet".to_string(),
+                    staff: None,
+                },
                 &Token::Whitespace,
                 &Token::NoteC,
                 &Token::Whitespace,
                 &Token::NoteD,
                 &Token::Newline,
-                &Token::PartDef("trombone".to_string()),
+                &Token::PartDef {
+                    instrument: "trombone".to_string(),
+                    staff: None,
+                },
                 &Token::Whitespace,
                 &Token::NoteE,
                 &Token::Whitespace,

@@ -204,7 +204,7 @@ impl Parser {
 
     /// Check if the token stream contains multi-part markers
     fn is_multi_part(&self) -> bool {
-        self.tokens.iter().any(|t| matches!(t.token, Token::PartDef(_)))
+        self.tokens.iter().any(|t| matches!(t.token, Token::PartDef { .. }))
     }
 
     /// Parse the music content into a Score (metadata already extracted)
@@ -306,15 +306,19 @@ impl Parser {
     /// each line corresponds to a part in the order they were defined.
     fn parse_multi_part_music(&mut self, metadata: Metadata, mod_points: ModPoints, line_to_measure: HashMap<usize, usize>, key_changes: HashMap<usize, KeySignature>, tempo_changes: HashMap<usize, Tempo>, time_sig_changes: HashMap<usize, TimeSignature>, pickup_measures: HashSet<usize>) -> Result<Score, GenError> {
         let mut parts: Vec<Part> = Vec::new();
-        let mut part_indices: Vec<usize> = Vec::new(); // Maps line position to part index
+        // Maps (instrument_name, staff_name) to part index - for handling grand staff
+        let mut part_map: HashMap<String, usize> = HashMap::new();
+        // Track which lines correspond to which (part_index, staff) for subsequent measures
+        let mut line_to_part_staff: Vec<(usize, Option<Staff>)> = Vec::new();
         let mut current_measure_num: usize;
 
         self.skip_whitespace_and_newlines();
 
         // First, parse all @part: definitions for measure 1
         while let Some(t) = self.current() {
-            if let Token::PartDef(instrument_name) = &t.token {
-                let instrument_name = instrument_name.clone();
+            if let Token::PartDef { instrument, staff } = &t.token {
+                let instrument_name = instrument.clone();
+                let staff_name = staff.clone();
                 let line = t.line;
                 self.advance(); // consume PartDef token
 
@@ -327,30 +331,100 @@ impl Parser {
                     }
                 })?;
 
-                // Parse the measure content for this part
+                // Parse the measure content for this part/staff
                 let (measure_opt, _, _) = self.parse_measure(false, None)?;
 
-                let mut part = Part {
-                    instrument,
-                    measures: if let Some(mut measure) = measure_opt {
-                        // Apply key/tempo/time changes to measure 0 (the @part: line measures)
-                        if let Some(key_sig) = key_changes.get(&0) {
-                            measure.key_change = Some(key_sig.clone());
+                // Check if this is a grand staff instrument with a staff qualifier
+                let staff_enum = staff_name.as_ref().and_then(|s| Staff::from_str(s));
+
+                // For grand staff instruments, check if we already have this instrument
+                if instrument.is_grand_staff() && staff_enum.is_some() {
+                    let staff = staff_enum.unwrap();
+
+                    if let Some(&part_idx) = part_map.get(&instrument_name) {
+                        // Add to existing part's staff
+                        if let Some(measure) = measure_opt {
+                            if let Some(existing_measure) = parts[part_idx].measures.last_mut() {
+                                match staff {
+                                    Staff::Treble => {
+                                        existing_measure.treble_elements = Some(measure.elements);
+                                    }
+                                    Staff::Bass => {
+                                        existing_measure.bass_elements = Some(measure.elements);
+                                    }
+                                }
+                            }
                         }
-                        if let Some(tempo) = tempo_changes.get(&0) {
-                            measure.tempo_change = Some(tempo.clone());
-                        }
-                        if let Some(time_sig) = time_sig_changes.get(&0) {
-                            measure.time_sig_change = Some(time_sig.clone());
-                        }
-                        if pickup_measures.contains(&0) {
-                            measure.is_pickup = true;
-                        }
-                        vec![measure]
+                        line_to_part_staff.push((part_idx, Some(staff)));
                     } else {
-                        vec![]
-                    },
-                };
+                        // Create new grand staff part
+                        let mut new_measure = Measure {
+                            elements: vec![],
+                            voices: vec![],
+                            repeat_start: false,
+                            repeat_end: false,
+                            ending: None,
+                            key_change: key_changes.get(&0).cloned(),
+                            tempo_change: tempo_changes.get(&0).cloned(),
+                            time_sig_change: time_sig_changes.get(&0).cloned(),
+                            is_pickup: pickup_measures.contains(&0),
+                            treble_elements: None,
+                            bass_elements: None,
+                            treble_voices: vec![],
+                            bass_voices: vec![],
+                        };
+
+                        // Store elements in appropriate staff
+                        if let Some(measure) = measure_opt {
+                            match staff {
+                                Staff::Treble => {
+                                    new_measure.treble_elements = Some(measure.elements);
+                                }
+                                Staff::Bass => {
+                                    new_measure.bass_elements = Some(measure.elements);
+                                }
+                            }
+                        }
+
+                        let part_idx = parts.len();
+                        part_map.insert(instrument_name.clone(), part_idx);
+                        line_to_part_staff.push((part_idx, Some(staff)));
+
+                        parts.push(Part {
+                            instrument,
+                            measures: vec![new_measure],
+                            staves: 2,
+                        });
+                    }
+                } else {
+                    // Regular single-staff part
+                    let part = Part {
+                        instrument,
+                        measures: if let Some(mut measure) = measure_opt {
+                            // Apply key/tempo/time changes to measure 0
+                            if let Some(key_sig) = key_changes.get(&0) {
+                                measure.key_change = Some(key_sig.clone());
+                            }
+                            if let Some(tempo) = tempo_changes.get(&0) {
+                                measure.tempo_change = Some(tempo.clone());
+                            }
+                            if let Some(time_sig) = time_sig_changes.get(&0) {
+                                measure.time_sig_change = Some(time_sig.clone());
+                            }
+                            if pickup_measures.contains(&0) {
+                                measure.is_pickup = true;
+                            }
+                            vec![measure]
+                        } else {
+                            vec![]
+                        },
+                        staves: 1,
+                    };
+
+                    let part_idx = parts.len();
+                    line_to_part_staff.push((part_idx, None));
+                    parts.push(part);
+                }
 
                 // Check for voice continuation lines (&&) for this part's first measure
                 self.skip_whitespace_and_newlines();
@@ -369,9 +443,24 @@ impl Parser {
                         let (voice_measure_opt, _, _) = self.parse_measure(false, None)?;
 
                         if let Some(voice_measure) = voice_measure_opt {
-                            // Add this voice's elements to this part's first measure
-                            if let Some(first_measure) = part.measures.first_mut() {
-                                first_measure.voices.push(voice_measure.elements);
+                            // Get the part index and staff from the last entry
+                            if let Some(&(part_idx, ref staff_opt)) = line_to_part_staff.last() {
+                                if let Some(first_measure) = parts[part_idx].measures.first_mut() {
+                                    if let Some(staff) = staff_opt {
+                                        // Grand staff - add to appropriate staff's voices
+                                        match staff {
+                                            Staff::Treble => {
+                                                first_measure.treble_voices.push(voice_measure.elements);
+                                            }
+                                            Staff::Bass => {
+                                                first_measure.bass_voices.push(voice_measure.elements);
+                                            }
+                                        }
+                                    } else {
+                                        // Regular part
+                                        first_measure.voices.push(voice_measure.elements);
+                                    }
+                                }
                             }
                         }
                         self.skip_whitespace_and_newlines();
@@ -379,9 +468,6 @@ impl Parser {
                         break;
                     }
                 }
-
-                part_indices.push(parts.len());
-                parts.push(part);
             } else {
                 break;
             }
@@ -398,8 +484,8 @@ impl Parser {
         current_measure_num = 1;
 
         // Now parse subsequent measures - each measure block is separated by blank lines
-        // and contains one line per part (in order)
-        let num_parts = parts.len();
+        // For grand staff parts, we track which lines map to which part/staff
+        let num_lines = line_to_part_staff.len();
 
         while self.current().is_some() {
             // Skip blank lines to find the next measure block
@@ -416,11 +502,14 @@ impl Parser {
                 }
             }
 
-            // Parse one line per part for this measure
-            let mut part_idx = 0;
+            // Track which parts need new measures created this block
+            let mut parts_needing_measure: HashSet<usize> = HashSet::new();
+
+            // Parse one line per entry in line_to_part_staff
+            let mut line_idx = 0;
             let mut parsed_any = false;
 
-            while part_idx < num_parts {
+            while line_idx < num_lines {
                 // Skip whitespace (but not newlines - those separate parts)
                 while let Some(t) = self.current() {
                     if t.token == Token::Whitespace {
@@ -441,34 +530,73 @@ impl Parser {
                     }
                 }
 
-                // Parse the measure content for this part
+                // Parse the measure content for this line
                 let (measure_opt, _, _) = self.parse_measure(false, None)?;
 
-                if let Some(mut measure) = measure_opt {
+                let (part_idx, staff_opt) = line_to_part_staff[line_idx].clone();
+
+                if let Some(measure) = measure_opt {
                     parsed_any = true;
-                    // Apply key change if one exists for this measure
-                    if let Some(key_sig) = key_changes.get(&current_measure_num) {
-                        measure.key_change = Some(key_sig.clone());
+
+                    if let Some(staff) = staff_opt {
+                        // Grand staff - add to appropriate staff
+                        // First, check if we need to create a new measure for this part
+                        if !parts_needing_measure.contains(&part_idx) {
+                            // Create a new measure for this grand staff part
+                            let new_measure = Measure {
+                                elements: vec![],
+                                voices: vec![],
+                                repeat_start: false,
+                                repeat_end: false,
+                                ending: None,
+                                key_change: key_changes.get(&current_measure_num).cloned(),
+                                tempo_change: tempo_changes.get(&current_measure_num).cloned(),
+                                time_sig_change: time_sig_changes.get(&current_measure_num).cloned(),
+                                is_pickup: pickup_measures.contains(&current_measure_num),
+                                treble_elements: None,
+                                bass_elements: None,
+                                treble_voices: vec![],
+                                bass_voices: vec![],
+                            };
+                            parts[part_idx].measures.push(new_measure);
+                            parts_needing_measure.insert(part_idx);
+                        }
+
+                        // Add elements to the appropriate staff
+                        if let Some(last_measure) = parts[part_idx].measures.last_mut() {
+                            match staff {
+                                Staff::Treble => {
+                                    last_measure.treble_elements = Some(measure.elements);
+                                }
+                                Staff::Bass => {
+                                    last_measure.bass_elements = Some(measure.elements);
+                                }
+                            }
+                        }
+                    } else {
+                        // Regular single-staff part
+                        let mut measure = measure;
+                        // Apply key/tempo/time changes
+                        if let Some(key_sig) = key_changes.get(&current_measure_num) {
+                            measure.key_change = Some(key_sig.clone());
+                        }
+                        if let Some(tempo) = tempo_changes.get(&current_measure_num) {
+                            measure.tempo_change = Some(tempo.clone());
+                        }
+                        if let Some(time_sig) = time_sig_changes.get(&current_measure_num) {
+                            measure.time_sig_change = Some(time_sig.clone());
+                        }
+                        if pickup_measures.contains(&current_measure_num) {
+                            measure.is_pickup = true;
+                        }
+                        parts[part_idx].measures.push(measure);
                     }
-                    // Apply tempo change if one exists for this measure
-                    if let Some(tempo) = tempo_changes.get(&current_measure_num) {
-                        measure.tempo_change = Some(tempo.clone());
-                    }
-                    // Apply time signature change if one exists for this measure
-                    if let Some(time_sig) = time_sig_changes.get(&current_measure_num) {
-                        measure.time_sig_change = Some(time_sig.clone());
-                    }
-                    // Apply pickup flag if this measure has @pickup annotation
-                    if pickup_measures.contains(&current_measure_num) {
-                        measure.is_pickup = true;
-                    }
-                    parts[part_idx].measures.push(measure);
                 } else {
                     // Empty line or couldn't parse - stop this measure block
                     break;
                 }
 
-                // Check for voice continuation lines (&&) for this part
+                // Check for voice continuation lines (&&) for this line
                 while let Some(t) = self.current() {
                     if t.token == Token::VoiceContinue {
                         self.advance(); // consume &&
@@ -486,7 +614,20 @@ impl Parser {
                         if let Some(voice_measure) = voice_measure_opt {
                             // Add this voice's elements to the current part's last measure
                             if let Some(last_measure) = parts[part_idx].measures.last_mut() {
-                                last_measure.voices.push(voice_measure.elements);
+                                if let Some(ref staff) = staff_opt {
+                                    // Grand staff - add to appropriate staff's voices
+                                    match staff {
+                                        Staff::Treble => {
+                                            last_measure.treble_voices.push(voice_measure.elements);
+                                        }
+                                        Staff::Bass => {
+                                            last_measure.bass_voices.push(voice_measure.elements);
+                                        }
+                                    }
+                                } else {
+                                    // Regular part
+                                    last_measure.voices.push(voice_measure.elements);
+                                }
                             }
                         }
                     } else {
@@ -494,7 +635,7 @@ impl Parser {
                     }
                 }
 
-                part_idx += 1;
+                line_idx += 1;
             }
 
             // Only increment measure number if we parsed at least one part
@@ -505,8 +646,8 @@ impl Parser {
                 break;
             }
 
-            // If we didn't get all parts, that's an error (unless we're at end of file)
-            if part_idx < num_parts && self.current().is_some() {
+            // If we didn't get all lines, that's an error (unless we're at end of file)
+            if line_idx < num_lines && self.current().is_some() {
                 // Check if we hit metadata - that's okay
                 if let Some(t) = self.current() {
                     if t.token == Token::MetadataStart {
@@ -518,7 +659,7 @@ impl Parser {
                     column: 1,
                     message: format!(
                         "Expected {} lines for measure {}, but only found {}",
-                        num_parts, current_measure_num, part_idx
+                        num_lines, current_measure_num, line_idx
                     ),
                 });
             }
@@ -1077,7 +1218,21 @@ impl Parser {
         if elements.is_empty() && !repeat_start && !repeat_end && ending.is_none() {
             Ok((None, next_note_has_tie_stop, ending))
         } else {
-            Ok((Some(Measure { elements, voices: vec![], repeat_start, repeat_end, ending, key_change: None, tempo_change: None, time_sig_change: None, is_pickup: false }), next_note_has_tie_stop, ending))
+            Ok((Some(Measure {
+                elements,
+                voices: vec![],
+                repeat_start,
+                repeat_end,
+                ending,
+                key_change: None,
+                tempo_change: None,
+                time_sig_change: None,
+                is_pickup: false,
+                treble_elements: None,
+                bass_elements: None,
+                treble_voices: vec![],
+                bass_voices: vec![],
+            }), next_note_has_tie_stop, ending))
         }
     }
 

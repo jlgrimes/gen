@@ -591,6 +591,10 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                                 tempo_change: tempo_change.clone(),
                                 time_sig_change: time_sig_change.clone(),
                                 is_pickup: measure_is_implicit,
+                                treble_elements: None,
+                                bass_elements: None,
+                                treble_voices: vec![],
+                                bass_voices: vec![],
                             };
                             current_part_measures.push(measure);
                             in_measure = false;
@@ -608,6 +612,7 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                                 parts.push(Part {
                                     instrument: gen::Instrument::Piano, // Default
                                     measures: current_part_measures.clone(),
+                                    staves: 1,
                                 });
                             }
                         }

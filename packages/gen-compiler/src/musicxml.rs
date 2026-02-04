@@ -511,6 +511,9 @@ fn to_musicxml_multi_part(score: &Score, display_pitch: DisplayPitch) -> String 
         let mut current_tempo = score.metadata.tempo.clone();
         let mut current_time_signature = score.metadata.time_signature.clone();
 
+        // Check if this is a grand staff part (piano)
+        let is_grand_staff = part.staves == 2;
+
         for (i, measure) in part.measures.iter().enumerate() {
             // Update key signature if this measure has a key change
             if let Some(ref new_key) = measure.key_change {
@@ -564,20 +567,34 @@ fn to_musicxml_multi_part(score: &Score, display_pitch: DisplayPitch) -> String 
             // Get the instrument's octave shift for proper notation display
             let part_octave_shift = part.instrument.octave_shift();
 
-            write_measure(
-                &mut writer,
-                measure,
-                i + 1,
-                &current_time_signature,
-                &current_key_signature,
-                i == 0,
-                part_transposition, // Apply transposition to convert concert pitch to written pitch
-                part_clef,
-                part_octave_shift,
-                is_ending_start,
-                is_ending_stop,
-                tempo_for_measure,
-            );
+            if is_grand_staff {
+                write_grand_staff_measure(
+                    &mut writer,
+                    measure,
+                    i + 1,
+                    &current_time_signature,
+                    &current_key_signature,
+                    i == 0,
+                    is_ending_start,
+                    is_ending_stop,
+                    tempo_for_measure,
+                );
+            } else {
+                write_measure(
+                    &mut writer,
+                    measure,
+                    i + 1,
+                    &current_time_signature,
+                    &current_key_signature,
+                    i == 0,
+                    part_transposition,
+                    part_clef,
+                    part_octave_shift,
+                    is_ending_start,
+                    is_ending_stop,
+                    tempo_for_measure,
+                );
+            }
         }
 
         writer
@@ -779,6 +796,259 @@ fn write_tempo_direction<W: std::io::Write>(
 
     writer
         .write_event(Event::End(BytesEnd::new("direction")))
+        .unwrap();
+}
+
+/// Write a grand staff measure (piano with treble and bass staves)
+fn write_grand_staff_measure<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    measure: &Measure,
+    number: usize,
+    time_signature: &TimeSignature,
+    key_signature: &KeySignature,
+    include_attributes: bool,
+    is_ending_start: bool,
+    is_ending_stop: bool,
+    tempo: Option<&crate::ast::Tempo>,
+) {
+    let mut measure_elem = BytesStart::new("measure");
+    measure_elem.push_attribute(("number", number.to_string().as_str()));
+    writer.write_event(Event::Start(measure_elem)).unwrap();
+
+    // Write left barline (repeat start and/or ending start)
+    if measure.repeat_start || is_ending_start {
+        write_left_barline(writer, measure.repeat_start, if is_ending_start { measure.ending } else { None });
+    }
+
+    // Write attributes for first measure or mid-score changes
+    if include_attributes {
+        writer
+            .write_event(Event::Start(BytesStart::new("attributes")))
+            .unwrap();
+
+        write_text_element(writer, "divisions", &DIVISIONS.to_string());
+
+        // Key signature
+        writer
+            .write_event(Event::Start(BytesStart::new("key")))
+            .unwrap();
+        write_text_element(writer, "fifths", &key_signature.fifths.to_string());
+        let mode_str = match key_signature.mode {
+            crate::ast::Mode::Major => "major",
+            crate::ast::Mode::Minor => "minor",
+        };
+        write_text_element(writer, "mode", mode_str);
+        writer
+            .write_event(Event::End(BytesEnd::new("key")))
+            .unwrap();
+
+        // Time signature
+        writer
+            .write_event(Event::Start(BytesStart::new("time")))
+            .unwrap();
+        write_text_element(writer, "beats", &time_signature.beats.to_string());
+        write_text_element(writer, "beat-type", &time_signature.beat_type.to_string());
+        writer
+            .write_event(Event::End(BytesEnd::new("time")))
+            .unwrap();
+
+        // Number of staves
+        write_text_element(writer, "staves", "2");
+
+        // Treble clef for staff 1
+        let mut clef1 = BytesStart::new("clef");
+        clef1.push_attribute(("number", "1"));
+        writer.write_event(Event::Start(clef1)).unwrap();
+        write_text_element(writer, "sign", "G");
+        write_text_element(writer, "line", "2");
+        writer
+            .write_event(Event::End(BytesEnd::new("clef")))
+            .unwrap();
+
+        // Bass clef for staff 2
+        let mut clef2 = BytesStart::new("clef");
+        clef2.push_attribute(("number", "2"));
+        writer.write_event(Event::Start(clef2)).unwrap();
+        write_text_element(writer, "sign", "F");
+        write_text_element(writer, "line", "4");
+        writer
+            .write_event(Event::End(BytesEnd::new("clef")))
+            .unwrap();
+
+        writer
+            .write_event(Event::End(BytesEnd::new("attributes")))
+            .unwrap();
+
+        // Add tempo marking on first measure
+        if let Some(tempo_info) = tempo {
+            write_tempo_direction(writer, tempo_info, time_signature);
+        }
+    } else if let Some(tempo_info) = tempo {
+        // Tempo change mid-score
+        write_tempo_direction(writer, tempo_info, time_signature);
+    }
+
+    // Track accidentals within this measure
+    let mut accidental_state: MeasureAccidentalState = HashMap::new();
+
+    // Write treble staff (staff 1) elements
+    if let Some(ref treble_elements) = measure.treble_elements {
+        let beam_states = calculate_beam_states(treble_elements, time_signature);
+
+        for (element, beam_state) in treble_elements.iter().zip(beam_states.iter()) {
+            write_element_with_staff(
+                writer,
+                element,
+                *beam_state,
+                0,  // No octave shift for piano
+                key_signature,
+                None,
+                Clef::Treble,
+                None,
+                None,
+                &mut accidental_state,
+                1,  // voice 1
+                Some(1),  // staff 1 (treble)
+            );
+        }
+
+        // Write treble voices
+        for (voice_idx, voice_elements) in measure.treble_voices.iter().enumerate() {
+            let voice_num = (voice_idx + 2) as u8;
+
+            // Calculate total duration for backup
+            let treble_duration: u32 = treble_elements.iter().map(|e| {
+                let (dur, dotted, tuplet) = match e {
+                    Element::Note(n) => (n.duration, n.dotted, n.tuplet),
+                    Element::Rest { duration, dotted, tuplet, .. } => (*duration, *dotted, *tuplet),
+                    Element::Chord { duration, dotted, tuplet, .. } => (*duration, *dotted, *tuplet),
+                };
+                duration_to_divisions_with_tuplet(dur, dotted, tuplet)
+            }).sum();
+
+            if treble_duration > 0 {
+                writer
+                    .write_event(Event::Start(BytesStart::new("backup")))
+                    .unwrap();
+                write_text_element(writer, "duration", &treble_duration.to_string());
+                writer
+                    .write_event(Event::End(BytesEnd::new("backup")))
+                    .unwrap();
+            }
+
+            let voice_beam_states = calculate_beam_states(voice_elements, time_signature);
+            for (element, beam_state) in voice_elements.iter().zip(voice_beam_states.iter()) {
+                write_element_with_staff(
+                    writer,
+                    element,
+                    *beam_state,
+                    0,
+                    key_signature,
+                    None,
+                    Clef::Treble,
+                    None,
+                    None,
+                    &mut accidental_state,
+                    voice_num,
+                    Some(1),
+                );
+            }
+        }
+
+        // Calculate treble duration for backup before bass
+        let treble_duration: u32 = treble_elements.iter().map(|e| {
+            let (dur, dotted, tuplet) = match e {
+                Element::Note(n) => (n.duration, n.dotted, n.tuplet),
+                Element::Rest { duration, dotted, tuplet, .. } => (*duration, *dotted, *tuplet),
+                Element::Chord { duration, dotted, tuplet, .. } => (*duration, *dotted, *tuplet),
+            };
+            duration_to_divisions_with_tuplet(dur, dotted, tuplet)
+        }).sum();
+
+        // Backup to start of measure before writing bass staff
+        if treble_duration > 0 {
+            writer
+                .write_event(Event::Start(BytesStart::new("backup")))
+                .unwrap();
+            write_text_element(writer, "duration", &treble_duration.to_string());
+            writer
+                .write_event(Event::End(BytesEnd::new("backup")))
+                .unwrap();
+        }
+    }
+
+    // Write bass staff (staff 2) elements
+    if let Some(ref bass_elements) = measure.bass_elements {
+        let beam_states = calculate_beam_states(bass_elements, time_signature);
+
+        for (element, beam_state) in bass_elements.iter().zip(beam_states.iter()) {
+            write_element_with_staff(
+                writer,
+                element,
+                *beam_state,
+                0,  // No octave shift for piano
+                key_signature,
+                None,
+                Clef::Bass,
+                None,
+                None,
+                &mut accidental_state,
+                1,  // voice 1 (but on staff 2)
+                Some(2),  // staff 2 (bass)
+            );
+        }
+
+        // Write bass voices
+        for (voice_idx, voice_elements) in measure.bass_voices.iter().enumerate() {
+            let voice_num = (voice_idx + 2) as u8;
+
+            // Calculate total duration for backup
+            let bass_duration: u32 = bass_elements.iter().map(|e| {
+                let (dur, dotted, tuplet) = match e {
+                    Element::Note(n) => (n.duration, n.dotted, n.tuplet),
+                    Element::Rest { duration, dotted, tuplet, .. } => (*duration, *dotted, *tuplet),
+                    Element::Chord { duration, dotted, tuplet, .. } => (*duration, *dotted, *tuplet),
+                };
+                duration_to_divisions_with_tuplet(dur, dotted, tuplet)
+            }).sum();
+
+            if bass_duration > 0 {
+                writer
+                    .write_event(Event::Start(BytesStart::new("backup")))
+                    .unwrap();
+                write_text_element(writer, "duration", &bass_duration.to_string());
+                writer
+                    .write_event(Event::End(BytesEnd::new("backup")))
+                    .unwrap();
+            }
+
+            let voice_beam_states = calculate_beam_states(voice_elements, time_signature);
+            for (element, beam_state) in voice_elements.iter().zip(voice_beam_states.iter()) {
+                write_element_with_staff(
+                    writer,
+                    element,
+                    *beam_state,
+                    0,
+                    key_signature,
+                    None,
+                    Clef::Bass,
+                    None,
+                    None,
+                    &mut accidental_state,
+                    voice_num,
+                    Some(2),
+                );
+            }
+        }
+    }
+
+    // Write right barline
+    if measure.repeat_end || is_ending_stop {
+        write_right_barline(writer, measure.repeat_end, if is_ending_stop { measure.ending } else { None });
+    }
+
+    writer
+        .write_event(Event::End(BytesEnd::new("measure")))
         .unwrap();
 }
 
@@ -1234,6 +1504,58 @@ fn write_element<W: std::io::Write>(
             }
             write_chord_group_with_dynamic(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic);
             prev_tab_position // Chords don't track tab position for now
+        }
+    }
+}
+
+/// Write an element with staff number for grand staff instruments
+/// This is used by write_grand_staff_measure to output staff numbers
+fn write_element_with_staff<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    element: &Element,
+    beam_state: BeamState,
+    octave_shift: i8,
+    key_signature: &KeySignature,
+    transposition: Option<&Transposition>,
+    clef: Clef,
+    prev_tab_position: Option<crate::tab::TabPosition>,
+    next_midi: Option<u8>,
+    accidental_state: &mut MeasureAccidentalState,
+    voice: u8,
+    staff: Option<u8>,
+) -> Option<crate::tab::TabPosition> {
+    match element {
+        Element::Note(note) => write_note_with_staff(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi, accidental_state, voice, staff),
+        Element::Rest {
+            duration,
+            dotted,
+            tuplet,
+            chord,
+            dynamic,
+        } => {
+            // Write harmony before rest if chord symbol exists
+            if let Some(ref chord_ann) = chord {
+                write_harmony(writer, &chord_ann.symbol, transposition);
+            }
+            write_rest_with_staff(writer, *duration, *dotted, *tuplet, voice, *dynamic, staff);
+            prev_tab_position
+        }
+        Element::Chord {
+            notes,
+            duration,
+            dotted,
+            tuplet,
+            chord_annotation,
+            slur_start,
+            slur_stop,
+            dynamic,
+        } => {
+            // Write harmony before chord if chord symbol exists
+            if let Some(ref chord_ann) = chord_annotation {
+                write_harmony(writer, &chord_ann.symbol, transposition);
+            }
+            write_chord_group_with_staff(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic, staff);
+            prev_tab_position
         }
     }
 }
@@ -3725,5 +4047,478 @@ F F# F"#;
         // Should have two backup elements (one before voice 2, one before voice 3)
         let backup_count = xml.matches("<backup>").count();
         assert_eq!(backup_count, 2, "Should have 2 backup elements");
+    }
+}
+
+// ============================================================================
+// Grand Staff Support Functions
+// ============================================================================
+
+/// Write a note with optional staff number for grand staff instruments
+fn write_note_with_staff<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    note: &Note,
+    beam_state: BeamState,
+    octave_shift: i8,
+    key_signature: &KeySignature,
+    transposition: Option<&Transposition>,
+    clef: Clef,
+    prev_tab_position: Option<crate::tab::TabPosition>,
+    next_midi: Option<u8>,
+    accidental_state: &mut MeasureAccidentalState,
+    voice: u8,
+    staff: Option<u8>,
+) -> Option<crate::tab::TabPosition> {
+    // Write harmony BEFORE note element if chord symbol exists
+    if let Some(ref chord_ann) = note.chord {
+        write_harmony(writer, &chord_ann.symbol, transposition);
+    }
+
+    // Write dynamic as direction element BEFORE note
+    if let Some(dyn_tag) = note.dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, dyn_tag);
+    }
+
+    writer
+        .write_event(Event::Start(BytesStart::new("note")))
+        .unwrap();
+
+    // Determine the effective accidental using sticky accidental logic
+    let pitch_key = (note.name, note.octave);
+    let (effective_accidental, should_display_accidental) = match note.accidental {
+        Accidental::Sharp | Accidental::Flat => {
+            accidental_state.insert(pitch_key, note.accidental);
+            (note.accidental, true)
+        }
+        Accidental::ForceNatural => {
+            accidental_state.insert(pitch_key, Accidental::Natural);
+            (Accidental::Natural, true)
+        }
+        Accidental::Natural => {
+            if let Some(&sticky) = accidental_state.get(&pitch_key) {
+                (sticky, false)
+            } else {
+                (key_signature.accidental_for_note(note.name), false)
+            }
+        }
+    };
+
+    // Apply transposition if specified
+    let (final_note_name, final_alter, transpose_octave_adj) = if let Some(trans) = transposition {
+        transpose_pitch(note.name, effective_accidental, trans.diatonic, trans.chromatic)
+    } else {
+        (note.name, effective_accidental.to_alter(), 0)
+    };
+
+    // Pitch
+    writer
+        .write_event(Event::Start(BytesStart::new("pitch")))
+        .unwrap();
+    write_text_element(writer, "step", note_name_to_str(final_note_name));
+    if final_alter != 0 {
+        write_text_element(writer, "alter", &final_alter.to_string());
+    }
+    let base_octave = note.octave.to_base_int();
+    let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
+    write_text_element(writer, "octave", &octave.to_string());
+    writer
+        .write_event(Event::End(BytesEnd::new("pitch")))
+        .unwrap();
+
+    // Duration
+    let divisions = duration_to_divisions_with_tuplet(note.duration, note.dotted, note.tuplet);
+    write_text_element(writer, "duration", &divisions.to_string());
+
+    // Voice number
+    write_text_element(writer, "voice", &voice.to_string());
+
+    // Staff number (for grand staff)
+    if let Some(staff_num) = staff {
+        write_text_element(writer, "staff", &staff_num.to_string());
+    }
+
+    // Ties
+    if note.tie_start {
+        let mut tie = BytesStart::new("tie");
+        tie.push_attribute(("type", "start"));
+        writer.write_event(Event::Empty(tie)).unwrap();
+    }
+    if note.tie_stop {
+        let mut tie = BytesStart::new("tie");
+        tie.push_attribute(("type", "stop"));
+        writer.write_event(Event::Empty(tie)).unwrap();
+    }
+
+    // Type
+    write_text_element(writer, "type", note.duration.musicxml_type());
+
+    // Dot
+    if note.dotted {
+        writer
+            .write_event(Event::Empty(BytesStart::new("dot")))
+            .unwrap();
+    }
+
+    // Time modification for tuplets
+    if let Some(tuplet_info) = note.tuplet {
+        writer
+            .write_event(Event::Start(BytesStart::new("time-modification")))
+            .unwrap();
+        write_text_element(writer, "actual-notes", &tuplet_info.actual_notes.to_string());
+        write_text_element(writer, "normal-notes", &tuplet_info.normal_notes.to_string());
+        writer
+            .write_event(Event::End(BytesEnd::new("time-modification")))
+            .unwrap();
+    }
+
+    // Beam
+    match beam_state {
+        BeamState::Begin => write_beam(writer, "begin"),
+        BeamState::Continue => write_beam(writer, "continue"),
+        BeamState::End => write_beam(writer, "end"),
+        BeamState::None => {}
+    }
+
+    // Accidental display
+    if should_display_accidental {
+        let acc_text = match note.accidental {
+            Accidental::Sharp => "sharp",
+            Accidental::Flat => "flat",
+            Accidental::ForceNatural => "natural",
+            _ => "",
+        };
+        if !acc_text.is_empty() {
+            write_text_element(writer, "accidental", acc_text);
+        }
+    }
+
+    // Notations (slurs, ties, tuplets)
+    let needs_notations = note.slur_start || note.slur_stop || note.tie_start || note.tie_stop
+        || note.tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
+
+    if needs_notations {
+        writer
+            .write_event(Event::Start(BytesStart::new("notations")))
+            .unwrap();
+
+        // Tied
+        if note.tie_start {
+            let mut tied = BytesStart::new("tied");
+            tied.push_attribute(("type", "start"));
+            writer.write_event(Event::Empty(tied)).unwrap();
+        }
+        if note.tie_stop {
+            let mut tied = BytesStart::new("tied");
+            tied.push_attribute(("type", "stop"));
+            writer.write_event(Event::Empty(tied)).unwrap();
+        }
+
+        // Slurs
+        if note.slur_start {
+            let mut slur = BytesStart::new("slur");
+            slur.push_attribute(("type", "start"));
+            slur.push_attribute(("number", "1"));
+            writer.write_event(Event::Empty(slur)).unwrap();
+        }
+        if note.slur_stop {
+            let mut slur = BytesStart::new("slur");
+            slur.push_attribute(("type", "stop"));
+            slur.push_attribute(("number", "1"));
+            writer.write_event(Event::Empty(slur)).unwrap();
+        }
+
+        // Tuplet markers
+        if let Some(tuplet_info) = note.tuplet {
+            if tuplet_info.is_start {
+                let mut tuplet_elem = BytesStart::new("tuplet");
+                tuplet_elem.push_attribute(("type", "start"));
+                tuplet_elem.push_attribute(("bracket", "yes"));
+                writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+            }
+            if tuplet_info.is_stop {
+                let mut tuplet_elem = BytesStart::new("tuplet");
+                tuplet_elem.push_attribute(("type", "stop"));
+                writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+            }
+        }
+
+        writer
+            .write_event(Event::End(BytesEnd::new("notations")))
+            .unwrap();
+    }
+
+    writer
+        .write_event(Event::End(BytesEnd::new("note")))
+        .unwrap();
+
+    prev_tab_position
+}
+
+/// Write a rest with optional staff number for grand staff instruments
+fn write_rest_with_staff<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    duration: Duration,
+    dotted: bool,
+    tuplet: Option<TupletInfo>,
+    voice: u8,
+    dynamic: DynamicMarking,
+    staff: Option<u8>,
+) {
+    // Write dynamic as direction element BEFORE rest
+    if let Some(dyn_tag) = dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, dyn_tag);
+    }
+
+    writer
+        .write_event(Event::Start(BytesStart::new("note")))
+        .unwrap();
+
+    writer
+        .write_event(Event::Empty(BytesStart::new("rest")))
+        .unwrap();
+
+    let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
+    write_text_element(writer, "duration", &divisions.to_string());
+
+    // Voice number
+    write_text_element(writer, "voice", &voice.to_string());
+
+    // Staff number (for grand staff)
+    if let Some(staff_num) = staff {
+        write_text_element(writer, "staff", &staff_num.to_string());
+    }
+
+    write_text_element(writer, "type", duration.musicxml_type());
+
+    if dotted {
+        writer
+            .write_event(Event::Empty(BytesStart::new("dot")))
+            .unwrap();
+    }
+
+    // Time modification for tuplets
+    if let Some(tuplet_info) = tuplet {
+        writer
+            .write_event(Event::Start(BytesStart::new("time-modification")))
+            .unwrap();
+        write_text_element(writer, "actual-notes", &tuplet_info.actual_notes.to_string());
+        write_text_element(writer, "normal-notes", &tuplet_info.normal_notes.to_string());
+        writer
+            .write_event(Event::End(BytesEnd::new("time-modification")))
+            .unwrap();
+    }
+
+    // Notations (tuplet markers)
+    let has_tuplet_notation = tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
+    if has_tuplet_notation {
+        writer
+            .write_event(Event::Start(BytesStart::new("notations")))
+            .unwrap();
+        if let Some(tuplet_info) = tuplet {
+            if tuplet_info.is_start {
+                let mut tuplet_elem = BytesStart::new("tuplet");
+                tuplet_elem.push_attribute(("type", "start"));
+                tuplet_elem.push_attribute(("bracket", "yes"));
+                writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+            }
+            if tuplet_info.is_stop {
+                let mut tuplet_elem = BytesStart::new("tuplet");
+                tuplet_elem.push_attribute(("type", "stop"));
+                writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+            }
+        }
+        writer
+            .write_event(Event::End(BytesEnd::new("notations")))
+            .unwrap();
+    }
+
+    writer
+        .write_event(Event::End(BytesEnd::new("note")))
+        .unwrap();
+}
+
+/// Write a chord group with optional staff number for grand staff instruments
+fn write_chord_group_with_staff<W: std::io::Write>(
+    writer: &mut Writer<W>,
+    notes: &[Note],
+    duration: Duration,
+    dotted: bool,
+    tuplet: Option<TupletInfo>,
+    slur_start: bool,
+    slur_stop: bool,
+    beam_state: BeamState,
+    octave_shift: i8,
+    key_signature: &KeySignature,
+    transposition: Option<&Transposition>,
+    clef: Clef,
+    accidental_state: &mut MeasureAccidentalState,
+    voice: u8,
+    dynamic: DynamicMarking,
+    staff: Option<u8>,
+) {
+    // Write dynamic as direction element BEFORE chord
+    if let Some(dyn_tag) = dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, dyn_tag);
+    }
+
+    for (i, note) in notes.iter().enumerate() {
+        let is_chord_member = i > 0;
+
+        writer
+            .write_event(Event::Start(BytesStart::new("note")))
+            .unwrap();
+
+        // Add <chord/> for all notes except the first
+        if is_chord_member {
+            writer
+                .write_event(Event::Empty(BytesStart::new("chord")))
+                .unwrap();
+        }
+
+        // Determine effective accidental
+        let pitch_key = (note.name, note.octave);
+        let (effective_accidental, should_display_accidental) = match note.accidental {
+            Accidental::Sharp | Accidental::Flat => {
+                accidental_state.insert(pitch_key, note.accidental);
+                (note.accidental, true)
+            }
+            Accidental::ForceNatural => {
+                accidental_state.insert(pitch_key, Accidental::Natural);
+                (Accidental::Natural, true)
+            }
+            Accidental::Natural => {
+                if let Some(&sticky) = accidental_state.get(&pitch_key) {
+                    (sticky, false)
+                } else {
+                    (key_signature.accidental_for_note(note.name), false)
+                }
+            }
+        };
+
+        // Apply transposition
+        let (final_note_name, final_alter, transpose_octave_adj) = if let Some(trans) = transposition {
+            transpose_pitch(note.name, effective_accidental, trans.diatonic, trans.chromatic)
+        } else {
+            (note.name, effective_accidental.to_alter(), 0)
+        };
+
+        // Pitch
+        writer
+            .write_event(Event::Start(BytesStart::new("pitch")))
+            .unwrap();
+        write_text_element(writer, "step", note_name_to_str(final_note_name));
+        if final_alter != 0 {
+            write_text_element(writer, "alter", &final_alter.to_string());
+        }
+        let base_octave = note.octave.to_base_int();
+        let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
+        write_text_element(writer, "octave", &octave.to_string());
+        writer
+            .write_event(Event::End(BytesEnd::new("pitch")))
+            .unwrap();
+
+        // Duration
+        let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
+        write_text_element(writer, "duration", &divisions.to_string());
+
+        // Voice
+        write_text_element(writer, "voice", &voice.to_string());
+
+        // Staff (for grand staff)
+        if let Some(staff_num) = staff {
+            write_text_element(writer, "staff", &staff_num.to_string());
+        }
+
+        // Type
+        write_text_element(writer, "type", duration.musicxml_type());
+
+        // Dot
+        if dotted {
+            writer
+                .write_event(Event::Empty(BytesStart::new("dot")))
+                .unwrap();
+        }
+
+        // Time modification for tuplets
+        if let Some(tuplet_info) = tuplet {
+            writer
+                .write_event(Event::Start(BytesStart::new("time-modification")))
+                .unwrap();
+            write_text_element(writer, "actual-notes", &tuplet_info.actual_notes.to_string());
+            write_text_element(writer, "normal-notes", &tuplet_info.normal_notes.to_string());
+            writer
+                .write_event(Event::End(BytesEnd::new("time-modification")))
+                .unwrap();
+        }
+
+        // Beam (only on first note of chord)
+        if !is_chord_member {
+            match beam_state {
+                BeamState::Begin => write_beam(writer, "begin"),
+                BeamState::Continue => write_beam(writer, "continue"),
+                BeamState::End => write_beam(writer, "end"),
+                BeamState::None => {}
+            }
+        }
+
+        // Accidental display
+        if should_display_accidental {
+            let acc_text = match note.accidental {
+                Accidental::Sharp => "sharp",
+                Accidental::Flat => "flat",
+                Accidental::ForceNatural => "natural",
+                _ => "",
+            };
+            if !acc_text.is_empty() {
+                write_text_element(writer, "accidental", acc_text);
+            }
+        }
+
+        // Notations (slurs, tuplets) - only on first note of chord
+        if !is_chord_member {
+            let needs_notations = slur_start || slur_stop
+                || tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
+
+            if needs_notations {
+                writer
+                    .write_event(Event::Start(BytesStart::new("notations")))
+                    .unwrap();
+
+                if slur_start {
+                    let mut slur = BytesStart::new("slur");
+                    slur.push_attribute(("type", "start"));
+                    slur.push_attribute(("number", "1"));
+                    writer.write_event(Event::Empty(slur)).unwrap();
+                }
+                if slur_stop {
+                    let mut slur = BytesStart::new("slur");
+                    slur.push_attribute(("type", "stop"));
+                    slur.push_attribute(("number", "1"));
+                    writer.write_event(Event::Empty(slur)).unwrap();
+                }
+
+                if let Some(tuplet_info) = tuplet {
+                    if tuplet_info.is_start {
+                        let mut tuplet_elem = BytesStart::new("tuplet");
+                        tuplet_elem.push_attribute(("type", "start"));
+                        tuplet_elem.push_attribute(("bracket", "yes"));
+                        writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+                    }
+                    if tuplet_info.is_stop {
+                        let mut tuplet_elem = BytesStart::new("tuplet");
+                        tuplet_elem.push_attribute(("type", "stop"));
+                        writer.write_event(Event::Empty(tuplet_elem)).unwrap();
+                    }
+                }
+
+                writer
+                    .write_event(Event::End(BytesEnd::new("notations")))
+                    .unwrap();
+            }
+        }
+
+        writer
+            .write_event(Event::End(BytesEnd::new("note")))
+            .unwrap();
     }
 }

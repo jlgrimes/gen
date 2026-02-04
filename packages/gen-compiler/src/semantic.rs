@@ -163,11 +163,57 @@ fn validate_measure_for_part(
     part_number: usize,
     part_name: &str,
 ) -> Result<(), GenError> {
-    let total_duration = calculate_measure_duration(measure);
     let expected_duration = time_signature_duration(time_sig);
-
-    // Allow a small tolerance for floating point comparison
     let tolerance = 0.001;
+
+    // For grand staff measures, validate both staves
+    if measure.treble_elements.is_some() || measure.bass_elements.is_some() {
+        // Validate treble staff
+        if let Some(ref treble_elements) = measure.treble_elements {
+            let treble_duration: f64 = treble_elements.iter().map(|e| element_duration(e)).sum();
+            if (treble_duration - expected_duration).abs() > tolerance {
+                return Err(GenError::SemanticError {
+                    measure: measure_number,
+                    message: format!(
+                        "Part {} ({}) treble staff: Measure {} does not match time signature {}/{}. Expected {} beats, got {} beats.",
+                        part_number,
+                        part_name,
+                        measure_number,
+                        time_sig.beats,
+                        time_sig.beat_type,
+                        expected_duration,
+                        treble_duration
+                    ),
+                });
+            }
+        }
+
+        // Validate bass staff
+        if let Some(ref bass_elements) = measure.bass_elements {
+            let bass_duration: f64 = bass_elements.iter().map(|e| element_duration(e)).sum();
+            if (bass_duration - expected_duration).abs() > tolerance {
+                return Err(GenError::SemanticError {
+                    measure: measure_number,
+                    message: format!(
+                        "Part {} ({}) bass staff: Measure {} does not match time signature {}/{}. Expected {} beats, got {} beats.",
+                        part_number,
+                        part_name,
+                        measure_number,
+                        time_sig.beats,
+                        time_sig.beat_type,
+                        expected_duration,
+                        bass_duration
+                    ),
+                });
+            }
+        }
+
+        return Ok(());
+    }
+
+    // Regular single-staff measure
+    let total_duration = calculate_measure_duration(measure);
+
     if (total_duration - expected_duration).abs() > tolerance {
         return Err(GenError::SemanticError {
             measure: measure_number,
@@ -325,6 +371,12 @@ fn validate_measure(
 
 /// Calculate the total duration of a measure as a fraction of a whole note
 fn calculate_measure_duration(measure: &Measure) -> f64 {
+    // For grand staff measures, use treble_elements (both staves should have same duration)
+    if let Some(ref treble_elements) = measure.treble_elements {
+        return treble_elements.iter().map(|e| element_duration(e)).sum();
+    }
+
+    // Regular single-staff measure
     measure
         .elements
         .iter()
