@@ -1,14 +1,31 @@
 //! Generate Gen source code from parsed MIDI
 
-use super::parser::{MidiError, MidiScore, MidiTrack, parse_midi};
+use super::parser::{MidiError, MidiNoteEvent, MidiScore, MidiTrack, parse_midi};
 use super::quantizer::{ticks_to_duration, QuantizedDuration};
 use super::voice_separator::{separate_voices, ChordOrNote, SeparatedVoices};
 use crate::ast::{Duration, Instrument};
 
+/// Options for MIDI to Gen conversion
+#[derive(Debug, Clone, Default)]
+pub struct MidiConvertOptions {
+    /// If true, all tracks are combined into a single piano instrument
+    /// with treble/bass clef split based on pitch
+    pub piano_mode: bool,
+}
+
 /// Convert MIDI file bytes to Gen source code
 pub fn convert_midi_to_gen(data: &[u8]) -> Result<String, MidiError> {
+    convert_midi_to_gen_with_options(data, &MidiConvertOptions::default())
+}
+
+/// Convert MIDI file bytes to Gen source code with options
+pub fn convert_midi_to_gen_with_options(data: &[u8], options: &MidiConvertOptions) -> Result<String, MidiError> {
     let score = parse_midi(data)?;
-    Ok(generate_gen_source(&score))
+    if options.piano_mode {
+        Ok(generate_piano_source(&score))
+    } else {
+        Ok(generate_gen_source(&score))
+    }
 }
 
 /// Generate Gen source code from a parsed MIDI score
@@ -42,6 +59,91 @@ fn generate_gen_source(score: &MidiScore) -> String {
         output.push_str(&generate_multi_part(&score.tracks, tpq, ticks_per_measure));
     } else if score.tracks.len() == 1 {
         output.push_str(&generate_single_part(&score.tracks[0], tpq, ticks_per_measure));
+    }
+
+    output
+}
+
+/// Generate Gen source code for piano mode (all tracks combined into treble/bass clefs)
+fn generate_piano_source(score: &MidiScore) -> String {
+    let mut output = String::new();
+
+    // Generate metadata
+    output.push_str("---\n");
+    if let Some(title) = &score.metadata.title {
+        output.push_str(&format!("title: {}\n", title));
+    } else {
+        output.push_str("title: Imported from MIDI\n");
+    }
+    output.push_str(&format!(
+        "time-signature: {}/{}\n",
+        score.metadata.time_signature.0, score.metadata.time_signature.1
+    ));
+    output.push_str(&format!(
+        "key-signature: {}\n",
+        key_fifths_to_gen(score.metadata.key_signature, score.metadata.key_is_minor)
+    ));
+    output.push_str(&format!("tempo: {}\n", score.metadata.tempo_bpm));
+    output.push_str("---\n\n");
+
+    let tpq = score.metadata.ticks_per_quarter;
+    let (num, denom) = score.metadata.time_signature;
+    let ticks_per_measure = (tpq as u64 * 4 * num as u64) / denom as u64;
+
+    // Collect all notes from all tracks
+    let mut all_notes: Vec<MidiNoteEvent> = score.tracks
+        .iter()
+        .flat_map(|track| track.notes.iter().cloned())
+        .collect();
+
+    // Sort by start tick
+    all_notes.sort_by_key(|n| n.start_tick);
+
+    // Split notes into treble (pitch >= 60, middle C) and bass (pitch < 60)
+    let treble_notes: Vec<MidiNoteEvent> = all_notes.iter()
+        .filter(|n| n.pitch >= 60)
+        .cloned()
+        .collect();
+    let bass_notes: Vec<MidiNoteEvent> = all_notes.iter()
+        .filter(|n| n.pitch < 60)
+        .cloned()
+        .collect();
+
+    // Create virtual tracks for treble and bass
+    let treble_track = MidiTrack {
+        notes: treble_notes,
+        instrument: Some(Instrument::Piano),
+        instrument_name: Some("treble".to_string()),
+        channel: 0, // Piano typically on channel 0
+    };
+    let bass_track = MidiTrack {
+        notes: bass_notes,
+        instrument: Some(Instrument::Piano),
+        instrument_name: Some("bass".to_string()),
+        channel: 0, // Piano typically on channel 0
+    };
+
+    // Find total duration
+    let max_tick: u64 = all_notes.iter()
+        .map(|n| n.end_tick)
+        .max()
+        .unwrap_or(0);
+    let num_measures = ((max_tick + ticks_per_measure - 1) / ticks_per_measure).max(1) as usize;
+
+    // Generate measures for both clefs
+    let treble_measures = generate_track_measures(&treble_track, tpq, ticks_per_measure, num_measures);
+    let bass_measures = generate_track_measures(&bass_track, tpq, ticks_per_measure, num_measures);
+
+    // Output with @part:piano syntax
+    // First measure with both parts
+    output.push_str(&format!("@part:piano {}\n", treble_measures[0]));
+    output.push_str(&format!("\\\\ @clef:bass {}\n", bass_measures[0]));
+
+    // Subsequent measures
+    for measure_idx in 1..num_measures {
+        output.push('\n');
+        output.push_str(&format!("{}\n", treble_measures[measure_idx]));
+        output.push_str(&format!("\\\\ {}\n", bass_measures[measure_idx]));
     }
 
     output

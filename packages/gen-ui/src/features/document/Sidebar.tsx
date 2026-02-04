@@ -16,6 +16,7 @@ import {
   FileMusic,
 } from 'lucide-react';
 import { useDocumentStore } from './store';
+import { MidiImportDialog, type MidiImportMode } from '@/components/MidiImportDialog';
 import type { ScoreInfo, UserDocument } from './types';
 
 // Props reduced from 17 to 4 - only layout/callback props remain
@@ -244,7 +245,7 @@ export function Sidebar({
     selectDocument,
     deleteDocument,
     importDocument,
-    importMidi,
+    importMidiFromFile,
     selectExample,
     storage,
   } = useDocumentStore();
@@ -254,11 +255,18 @@ export function Sidebar({
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
     () => new Set(),
   );
+  const [midiDialogOpen, setMidiDialogOpen] = useState(false);
 
   // Derived state
   const hasUnsavedNewDocument = !currentDocument && !selectedExample && isDirty;
   const isUnsavedNewDocumentActive = !currentDocument && !selectedExample;
-  const hasMidiImport = !!storage?.importFromMidi;
+  const hasMidiImport = !!storage?.convertMidiData;
+
+  // Handle MIDI import from dialog
+  const handleMidiImport = async (file: File, mode: MidiImportMode) => {
+    await importMidiFromFile(file, { mode });
+    onClose?.();
+  };
 
   // Auto-expand folders containing the selected example
   useEffect(() => {
@@ -308,33 +316,39 @@ export function Sidebar({
   // Drawer variant: no collapse, used inside SideDrawer
   if (variant === 'drawer') {
     return (
-      <div className="h-full flex flex-col">
-        {/* Header with New/Import buttons */}
-        <div className="p-3 border-b border-sidebar-border flex items-center gap-2">
-          <button
-            onClick={handleNewDocument}
-            className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md bg-sidebar-accent hover:bg-sidebar-border text-sidebar-foreground transition-colors"
-          >
-            <Plus className="h-4 w-4" />
-            <span>New</span>
-          </button>
-          <button
-            onClick={importDocument}
-            className="flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md hover:bg-sidebar-accent text-sidebar-foreground transition-colors"
-            title="Import .gen file"
-          >
-            <Upload className="h-4 w-4" />
-          </button>
-          {hasMidiImport && (
+      <>
+        <MidiImportDialog
+          open={midiDialogOpen}
+          onOpenChange={setMidiDialogOpen}
+          onImport={handleMidiImport}
+        />
+        <div className="h-full flex flex-col">
+          {/* Header with New/Import buttons */}
+          <div className="p-3 border-b border-sidebar-border flex items-center gap-2">
             <button
-              onClick={importMidi}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md hover:bg-sidebar-accent text-sidebar-foreground transition-colors"
-              title="Import MIDI file"
+              onClick={handleNewDocument}
+              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md bg-sidebar-accent hover:bg-sidebar-border text-sidebar-foreground transition-colors"
             >
-              <FileMusic className="h-4 w-4" />
+              <Plus className="h-4 w-4" />
+              <span>New</span>
             </button>
-          )}
-        </div>
+            <button
+              onClick={importDocument}
+              className="flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md hover:bg-sidebar-accent text-sidebar-foreground transition-colors"
+              title="Import .gen file"
+            >
+              <Upload className="h-4 w-4" />
+            </button>
+            {hasMidiImport && (
+              <button
+                onClick={() => setMidiDialogOpen(true)}
+                className="flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md hover:bg-sidebar-accent text-sidebar-foreground transition-colors"
+                title="Import MIDI file"
+              >
+                <FileMusic className="h-4 w-4" />
+              </button>
+            )}
+          </div>
 
         <div className="flex-1 overflow-auto">
           {/* My Documents section */}
@@ -427,6 +441,7 @@ export function Sidebar({
           )}
         </div>
       </div>
+      </>
     );
   }
 
@@ -447,48 +462,54 @@ export function Sidebar({
 
   // Fixed variant: expanded state
   return (
-    <div className="w-64 h-full bg-sidebar border-r border-sidebar-border flex flex-col">
-      {/* Header */}
-      <div className="p-3 border-b border-sidebar-border flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Music className="h-4 w-4" />
-          <h2 className="font-semibold text-sm text-sidebar-foreground">
-            Scores
-          </h2>
-        </div>
-        <div className="flex items-center gap-1">
-          <button
-            onClick={handleNewDocument}
-            className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
-            title="New document"
-          >
-            <Plus className="h-4 w-4" />
-          </button>
-          <button
-            onClick={importDocument}
-            className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
-            title="Import .gen file"
-          >
-            <Upload className="h-4 w-4" />
-          </button>
-          {hasMidiImport && (
+    <>
+      <MidiImportDialog
+        open={midiDialogOpen}
+        onOpenChange={setMidiDialogOpen}
+        onImport={handleMidiImport}
+      />
+      <div className="w-64 h-full bg-sidebar border-r border-sidebar-border flex flex-col">
+        {/* Header */}
+        <div className="p-3 border-b border-sidebar-border flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <Music className="h-4 w-4" />
+            <h2 className="font-semibold text-sm text-sidebar-foreground">
+              Scores
+            </h2>
+          </div>
+          <div className="flex items-center gap-1">
             <button
-              onClick={importMidi}
+              onClick={handleNewDocument}
               className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
-              title="Import MIDI file"
+              title="New document"
             >
-              <FileMusic className="h-4 w-4" />
+              <Plus className="h-4 w-4" />
             </button>
-          )}
-          <button
-            onClick={() => setIsCollapsed(true)}
-            className="p-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
-            title="Collapse sidebar"
-          >
-            <PanelLeftClose className="h-4 w-4" />
-          </button>
+            <button
+              onClick={importDocument}
+              className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
+              title="Import .gen file"
+            >
+              <Upload className="h-4 w-4" />
+            </button>
+            {hasMidiImport && (
+              <button
+                onClick={() => setMidiDialogOpen(true)}
+                className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
+                title="Import MIDI file"
+              >
+                <FileMusic className="h-4 w-4" />
+              </button>
+            )}
+            <button
+              onClick={() => setIsCollapsed(true)}
+              className="p-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
+              title="Collapse sidebar"
+            >
+              <PanelLeftClose className="h-4 w-4" />
+            </button>
+          </div>
         </div>
-      </div>
 
       <div className="flex-1 overflow-auto">
         {/* My Documents section */}
@@ -580,5 +601,6 @@ export function Sidebar({
         )}
       </div>
     </div>
+    </>
   );
 }

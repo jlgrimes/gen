@@ -25,7 +25,10 @@ export type {
   StorageAdapter,
   UserDocument,
   MidiConvertResult,
+  MidiImportMode,
+  MidiImportOptions,
 } from './types';
+export { MidiImportDialog } from './components/MidiImportDialog';
 export {
   fetchRemoteScores,
   createRemoteScoresAdapter,

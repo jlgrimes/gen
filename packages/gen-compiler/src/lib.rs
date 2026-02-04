@@ -145,5 +145,5 @@ pub use tab::{to_tab, format_tab, Tab, TabNote, TabMeasure, TabPosition, find_be
 pub use api::{compile, compile_unchecked, compile_with_options, compile_with_mod_points, compile_with_display_pitch, compile_to_tab, compile_to_tab_data, compile_to_ascii_tab};
 
 // Re-export MIDI functions
-pub use midi::{convert_midi_to_gen, MidiError};
+pub use midi::{convert_midi_to_gen, convert_midi_to_gen_with_options, MidiConvertOptions, MidiError};
 

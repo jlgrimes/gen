@@ -93,6 +93,13 @@ export interface ScoresAdapter {
   fetchScores(): Promise<ScoreInfo[]>;
 }
 
+// MIDI import options
+export type MidiImportMode = 'multi-track' | 'piano';
+
+export interface MidiImportOptions {
+  mode: MidiImportMode;
+}
+
 // Storage operations
 export interface StorageAdapter {
   listDocuments(): Promise<UserDocument[]>;
@@ -101,7 +108,11 @@ export interface StorageAdapter {
   deleteDocument(id: string): Promise<void>;
   exportToFile(doc: UserDocument): Promise<void>;
   importFromFile(): Promise<UserDocument | null>;
-  importFromMidi?(): Promise<string | null>;
+  importFromMidi?(options: MidiImportOptions): Promise<string | null>;
+  // Legacy support - file picking handled by Tauri adapter
+  importFromMidiWithPicker?(): Promise<string | null>;
+  // Convert MIDI data directly (for web/file upload)
+  convertMidiData?(data: Uint8Array, options: MidiImportOptions): Promise<string | null>;
 }
 
 // MIDI conversion

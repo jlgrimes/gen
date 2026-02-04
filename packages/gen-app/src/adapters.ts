@@ -22,6 +22,7 @@ import type {
   StorageAdapter,
   UserDocument,
   MidiConvertResult,
+  MidiImportOptions,
 } from 'gen-ui';
 
 export const tauriCompiler: CompilerAdapter = {
@@ -165,7 +166,8 @@ export const tauriStorage: StorageAdapter = {
     return null;
   },
 
-  async importFromMidi(): Promise<string | null> {
+  // Legacy method - uses file picker with default options
+  async importFromMidiWithPicker(): Promise<string | null> {
     const filePath = await open({
       filters: [{ name: 'MIDI Files', extensions: ['mid', 'midi'] }],
       multiple: false,
@@ -178,6 +180,7 @@ export const tauriStorage: StorageAdapter = {
       // Convert to Gen using the Rust command
       const result = await invoke<MidiConvertResult>('convert_midi_to_gen', {
         midiData: Array.from(midiData),
+        pianoMode: false,
       });
 
       if (result.status === 'success' && result.gen_source) {
@@ -189,5 +192,20 @@ export const tauriStorage: StorageAdapter = {
       }
     }
     return null;
+  },
+
+  // Convert MIDI data directly with options
+  async convertMidiData(data: Uint8Array, options: MidiImportOptions): Promise<string | null> {
+    const result = await invoke<MidiConvertResult>('convert_midi_to_gen', {
+      midiData: Array.from(data),
+      pianoMode: options.mode === 'piano',
+    });
+
+    if (result.status === 'success' && result.gen_source) {
+      return result.gen_source;
+    } else {
+      console.error('MIDI conversion failed:', result.error?.message);
+      return null;
+    }
   },
 };

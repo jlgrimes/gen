@@ -16,6 +16,7 @@
     "@codemirror/state": "^6.5.4",
     "@codemirror/view": "^6.39.11",
     "@monaco-editor/react": "^4.7.0",
+    "@radix-ui/react-dialog": "^1.1.2",
     "@radix-ui/react-tabs": "^1.1.2",
     "clsx": "^2.1.1",
     "codemirror": "^6.0.2",

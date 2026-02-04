@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import type { UserDocument, ScoreInfo } from './types';
-import type { StorageAdapter } from '@/adapters/types';
+import type { StorageAdapter, MidiImportOptions } from '@/adapters/types';
 
 interface DocumentState {
   // State
@@ -31,6 +31,7 @@ interface DocumentActions {
   deleteDocument: (id: string) => Promise<void>;
   importDocument: () => Promise<void>;
   importMidi: () => Promise<void>;
+  importMidiFromFile: (file: File, options: MidiImportOptions) => Promise<void>;
 
   // Example operations
   selectExample: (example: ScoreInfo) => boolean;
@@ -176,12 +177,30 @@ export const useDocumentStore = create<DocumentStore>((set, get) => ({
     }
   },
 
-  // Import from MIDI file
+  // Import from MIDI file (legacy - uses file picker)
   importMidi: async () => {
     const { storage } = get();
-    if (!storage?.importFromMidi) return;
+    if (!storage?.importFromMidiWithPicker) return;
 
-    const genSource = await storage.importFromMidi();
+    const genSource = await storage.importFromMidiWithPicker();
+    if (genSource) {
+      set({
+        currentDocument: null,
+        genSource,
+        selectedExample: null,
+        isDirty: true,
+      });
+    }
+  },
+
+  // Import from MIDI file with options (new - uses dialog)
+  importMidiFromFile: async (file: File, options: MidiImportOptions) => {
+    const { storage } = get();
+    if (!storage?.convertMidiData) return;
+
+    const arrayBuffer = await file.arrayBuffer();
+    const data = new Uint8Array(arrayBuffer);
+    const genSource = await storage.convertMidiData(data, options);
     if (genSource) {
       set({
         currentDocument: null,

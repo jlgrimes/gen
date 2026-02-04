@@ -1,0 +1,52 @@
+@pickup G
+||: [^D ^C $ ^C-]/ ^C [G ^D-]/
+^D [^C ^D-]/ ^D [^C F-]/
+F $p*
+$*p G
+[B A $ A-]/ A [B Bb]/
+[A G $ G-]/ A* Ab/
+G* F/ ^C ^C
+^Cp* C
+E [G C-]/ C [D Eb-]/
+1. Eb [G C-]/ C [D E%-]/
+1. Eo-
+1. Ep* G :||
+2. Eb [G C-]/ C [D C-]/
+2. Co
+2. $ C/* D// E G
+^C* ^C/-^Cp
+$/ ^C Bb/ Ab Bb
+^Cp ^C Db-
+Dbo
+Bbp Bb Db-
+Dbo
+Abp Ab C-
+C C/* Db// Eb Ab
+C* C/-Cp
+$/ ^C B/ C Db
+^D%p ^D D-
+Do
+^Dp ^D D-
+Do
+^D ^C# ^C% $/ B/-
+B/* ^D// Bb A B%
+^D/ ^C ^C/-^C [G ^D-]/
+^D [^C ^D-]/ D [^C F-]/
+Fo-
+Fp* G
+B/ A A/-A/ B Bb/
+A/ G G/-G/ A Ab/
+G [$ F]/ ^C ^C
+^Cp* C
+E [G C-]/ C [D Eb-]/
+Eb [G C-]/ C [D E%-]/
+Ep Fp
+Gp Ap
+^C [E A-]/ A [B ^C-]/
+Co-
+Cp* $
+---
+title: Come Fly With Me
+time-signature: 4/4
+swing: /
+---

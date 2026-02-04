@@ -113,6 +113,13 @@ export interface MidiConvertResult {
   error?: CompileError;
 }
 
+// MIDI import options
+export type MidiImportMode = 'multi-track' | 'piano';
+
+export interface MidiImportOptions {
+  mode: MidiImportMode;
+}
+
 export interface StorageAdapter {
   // Document CRUD operations
   listDocuments(): Promise<UserDocument[]>;
@@ -125,5 +132,7 @@ export interface StorageAdapter {
   importFromFile(): Promise<UserDocument | null>;
 
   // MIDI import (optional - not available on web)
-  importFromMidi?(): Promise<string | null>;
+  importFromMidiWithPicker?(): Promise<string | null>;
+  // Convert MIDI data directly (for web/file upload in dialog)
+  convertMidiData?(data: Uint8Array, options: MidiImportOptions): Promise<string | null>;
 }
