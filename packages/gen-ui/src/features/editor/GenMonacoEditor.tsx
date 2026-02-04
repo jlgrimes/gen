@@ -1,0 +1,218 @@
+// GenMonacoEditor - Monaco-based code editor with Gen syntax highlighting
+
+import { useEffect, useRef } from 'react';
+import * as monaco from 'monaco-editor';
+import { Registry } from 'monaco-textmate';
+import { wireTmGrammars } from 'monaco-editor-textmate';
+import { loadWASM } from 'onigasm';
+import type { CompileError, InstrumentGroup } from '@/adapters/types';
+
+// Import grammar as raw JSON
+import genGrammar from '../../../../../grammar/gen.tmLanguage.json';
+import { registerGenCompletionProvider } from './genCompletionProvider';
+
+// Track if WASM is already loaded (onigasm throws if loaded twice)
+let wasmLoaded = false;
+
+// Initialize TextMate grammar at module load time
+const initPromise: Promise<void> = (async () => {
+  try {
+    // Load onigasm WASM (only once)
+    if (!wasmLoaded) {
+      const wasmUrl = new URL('onigasm/lib/onigasm.wasm', import.meta.url).href;
+      await loadWASM(wasmUrl);
+      wasmLoaded = true;
+      console.log('[Gen] WASM loaded');
+    }
+
+    // Register the Gen language
+    monaco.languages.register({
+      id: 'gen',
+      extensions: ['.gen'],
+      aliases: ['Gen', 'gen'],
+    });
+    console.log('[Gen] Language registered');
+
+    // Register completion provider for IntelliSense
+    registerGenCompletionProvider(monaco);
+    console.log('[Gen] Completion provider registered');
+
+    // Create a registry for TextMate grammars
+    const registry = new Registry({
+      getGrammarDefinition: async (scopeName: string) => {
+        if (scopeName === 'source.gen') {
+          return {
+            format: 'json' as const,
+            content: genGrammar as unknown as object,
+          };
+        }
+        return {
+          format: 'json' as const,
+          content: {},
+        };
+      },
+    });
+
+    // Wire up the grammar to Monaco
+    const grammars = new Map<string, string>();
+    grammars.set('gen', 'source.gen');
+
+    await wireTmGrammars(monaco, registry, grammars);
+    console.log('[Gen] TextMate grammars wired up successfully');
+  } catch (err) {
+    console.error('[Gen] Failed to initialize TextMate grammar:', err);
+  }
+})();
+
+interface GenMonacoEditorProps {
+  value: string;
+  onChange: (value: string) => void;
+  error?: CompileError | null;
+  placeholder?: string;
+  instrumentGroup?: InstrumentGroup;
+  modPointsForGroup?: Map<number, number>;
+  onModPointToggle?: (line: number, currentShift: number | null) => void;
+  autoFocus?: boolean;
+}
+
+export function GenMonacoEditor({
+  value,
+  onChange,
+  error,
+  placeholder: _placeholder,
+  instrumentGroup: _instrumentGroup,
+  modPointsForGroup: _modPointsForGroup,
+  onModPointToggle: _onModPointToggle,
+  autoFocus = false,
+}: GenMonacoEditorProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
+  const valueRef = useRef(value);
+  const isInternalChange = useRef(false);
+
+  // Initialize editor
+  useEffect(() => {
+    if (!containerRef.current) return;
+
+    let disposed = false;
+
+    (async () => {
+      await initPromise;
+
+      if (disposed || !containerRef.current) return;
+
+      const editor = monaco.editor.create(containerRef.current, {
+        value,
+        language: 'gen',
+        theme: 'vs',
+        fontSize: 14,
+        fontFamily: "ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Monaco, Consolas, monospace",
+        lineNumbers: 'on',
+        minimap: { enabled: false },
+        scrollBeyondLastLine: false,
+        automaticLayout: true,
+        wordWrap: 'off',
+        lineHeight: 20,
+        padding: { top: 12, bottom: 12 },
+        renderLineHighlight: 'line',
+        selectionHighlight: true,
+        occurrencesHighlight: 'off',
+        folding: false,
+        glyphMargin: false,
+        lineDecorationsWidth: 12,
+        lineNumbersMinChars: 3,
+        overviewRulerBorder: false,
+        scrollbar: {
+          verticalScrollbarSize: 10,
+          horizontalScrollbarSize: 10,
+        },
+        contextmenu: false, // Use native browser context menu for paste
+      });
+
+      editorRef.current = editor;
+
+      // Force re-tokenization now that TextMate is wired up
+      const model = editor.getModel();
+      if (model) {
+        // Trigger re-tokenization by briefly changing and restoring the language
+        monaco.editor.setModelLanguage(model, 'plaintext');
+        monaco.editor.setModelLanguage(model, 'gen');
+      }
+
+      // Listen for changes
+      editor.onDidChangeModelContent(() => {
+        if (isInternalChange.current) return;
+        const newValue = editor.getValue();
+        valueRef.current = newValue;
+        onChange(newValue);
+      });
+
+      // Auto-focus if requested
+      if (autoFocus) {
+        editor.focus();
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      if (editorRef.current) {
+        editorRef.current.dispose();
+        editorRef.current = null;
+      }
+    };
+  }, []);
+
+  // Sync external value changes
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+
+    if (value !== valueRef.current) {
+      valueRef.current = value;
+      isInternalChange.current = true;
+      editor.setValue(value);
+      isInternalChange.current = false;
+    }
+  }, [value]);
+
+  // Update error markers (squiggly underlines)
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+
+    const model = editor.getModel();
+    if (!model) return;
+
+    if (error && error.line !== null) {
+      const line = error.line;
+      const col = error.column ?? 1;
+      const lineCount = model.getLineCount();
+
+      if (line >= 1 && line <= lineCount) {
+        const lineLength = model.getLineLength(line);
+        const startCol = Math.min(col, lineLength + 1);
+        const endCol = lineLength + 1;
+
+        // Set error marker - this shows as squiggly underline
+        monaco.editor.setModelMarkers(model, 'gen', [{
+          severity: monaco.MarkerSeverity.Error,
+          message: error.message,
+          startLineNumber: line,
+          startColumn: startCol,
+          endLineNumber: line,
+          endColumn: endCol,
+        }]);
+      }
+    } else {
+      // Clear markers
+      monaco.editor.setModelMarkers(model, 'gen', []);
+    }
+  }, [error]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="h-full w-full"
+    />
+  );
+}

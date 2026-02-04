@@ -1,7 +1,24 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
 import { OSMDNoteMapper } from './osmdNoteMapper';
-import type { PlaybackData } from '../types';
+import type { PlaybackNote } from '@/adapters/types';
+
+// Helper to create a complete PlaybackNote with default values for required fields
+function createNote(midiNote: number, startTime: number, duration = 1.0): PlaybackNote {
+  return {
+    midiNote,
+    displayMidiNote: midiNote,
+    startTime,
+    swungStartTime: startTime,
+    duration,
+    velocity: 80,
+    noteIndex: 0,
+    measureNumber: 1,
+    beatInMeasure: startTime % 4,
+    osmdTimestamp: startTime,
+    osmdMatchKey: `1_${midiNote}_${startTime.toFixed(3)}`,
+  };
+}
 
 /**
  * Test to understand how triplets are represented in OSMD vs our playback data
@@ -127,12 +144,12 @@ describe('Triplet Highlighting', () => {
     // Expected beats: 0, 1, 1.333, 1.667, 2
     // But with our *4 multiplier, it might be: 0, 4, 5.333, 6.667, 8
 
-    const playbackNotes = [
-      { midiNote: 60, displayMidiNote: 60, startTime: 0.0, duration: 1.0 },     // C
-      { midiNote: 62, displayMidiNote: 62, startTime: 1.0, duration: 0.6667 },  // D
-      { midiNote: 64, displayMidiNote: 64, startTime: 1.6667, duration: 0.6667 }, // E
-      { midiNote: 65, displayMidiNote: 65, startTime: 2.3333, duration: 0.6667 }, // F
-      { midiNote: 67, displayMidiNote: 67, startTime: 3.0, duration: 1.0 },     // G
+    const playbackNotes: PlaybackNote[] = [
+      createNote(60, 0.0, 1.0),     // C
+      createNote(62, 1.0, 0.6667),  // D
+      createNote(64, 1.6667, 0.6667), // E
+      createNote(65, 2.3333, 0.6667), // F
+      createNote(67, 3.0, 1.0),     // G
     ];
 
     console.log('\n=== Testing Playback Notes ===');
@@ -150,8 +167,8 @@ describe('Triplet Highlighting', () => {
     const noteMap = (mapper as any).noteMap;
 
     console.log('\n=== All OSMD Keys (with triplets) ===');
-    const allKeys = Array.from(noteMap.keys()).sort();
-    allKeys.forEach(key => {
+    const allKeys = Array.from(noteMap.keys() as Iterable<string>).sort();
+    allKeys.forEach((key: string) => {
       const [midi, beat] = key.split('_');
       console.log(`  ${key} (MIDI ${midi}, beat ${beat})`);
     });
@@ -192,8 +209,10 @@ describe('Triplet Highlighting', () => {
                 console.log(`      Note: MIDI ${midi}, halfTone=${note.sourceNote.halfTone}`);
 
                 // Check if the note itself has timing info
-                if (note.sourceNote.length) {
-                  console.log(`        Note.length: ${note.sourceNote.length.RealValue}`);
+                // eslint-disable-next-line @typescript-eslint/no-explicit-any
+                const noteLength = (note.sourceNote as any).length;
+                if (noteLength) {
+                  console.log(`        Note.length: ${noteLength.RealValue}`);
                 }
               }
             }

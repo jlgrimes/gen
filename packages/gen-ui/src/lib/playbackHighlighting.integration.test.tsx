@@ -1,15 +1,32 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
 import { OSMDNoteMapper } from './osmdNoteMapper';
 import { NoteTimingIndex } from './noteTimingIndex';
 import { NoteheadColorStrategy } from './highlightStrategy';
 import { PlaybackHighlightController } from './playbackHighlightController';
-import type { PlaybackData, PlaybackNote } from '../types';
+import type { PlaybackData, PlaybackNote } from '@/adapters/types';
 
 /**
  * Integration test for the full note highlighting system
  * Tests: NoteTimingIndex + OSMDNoteMapper + HighlightStrategy + PlaybackHighlightController
  */
+
+// Helper to create a complete PlaybackNote with default values for required fields
+function createNote(midiNote: number, startTime: number, duration = 1.0): PlaybackNote {
+  return {
+    midiNote,
+    displayMidiNote: midiNote,
+    startTime,
+    swungStartTime: startTime,
+    duration,
+    velocity: 80,
+    noteIndex: 0,
+    measureNumber: 1,
+    beatInMeasure: startTime % 4,
+    osmdTimestamp: startTime,
+    osmdMatchKey: `1_${midiNote}_${startTime.toFixed(3)}`,
+  };
+}
 
 const ODE_TO_JOY_MUSICXML = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
@@ -105,10 +122,10 @@ describe('Playback Highlighting Integration', () => {
 
     // The index should contain E4(64), F4(65), G4(67) at beats 0, 1, 2, 3
     const playbackNotes: PlaybackNote[] = [
-      { midiNote: 64, displayMidiNote: 64, startTime: 0.0, duration: 1.0 },
-      { midiNote: 64, displayMidiNote: 64, startTime: 1.0, duration: 1.0 },
-      { midiNote: 65, displayMidiNote: 65, startTime: 2.0, duration: 1.0 },
-      { midiNote: 67, displayMidiNote: 67, startTime: 3.0, duration: 1.0 },
+      createNote(64, 0.0),
+      createNote(64, 1.0),
+      createNote(65, 2.0),
+      createNote(67, 3.0),
     ];
 
     const results = playbackNotes.map(note => ({
@@ -132,10 +149,10 @@ describe('Playback Highlighting Integration', () => {
     const playbackData: PlaybackData = {
       tempo: 120,
       notes: [
-        { midiNote: 64, displayMidiNote: 64, startTime: 0.0, duration: 1.0 },
-        { midiNote: 64, displayMidiNote: 64, startTime: 1.0, duration: 1.0 },
-        { midiNote: 65, displayMidiNote: 65, startTime: 2.0, duration: 1.0 },
-        { midiNote: 67, displayMidiNote: 67, startTime: 3.0, duration: 1.0 },
+        createNote(64, 0.0),
+        createNote(64, 1.0),
+        createNote(65, 2.0),
+        createNote(67, 3.0),
       ],
       chords: [],
     };
@@ -186,10 +203,10 @@ describe('Playback Highlighting Integration', () => {
     const playbackData: PlaybackData = {
       tempo: 120,
       notes: [
-        { midiNote: 64, displayMidiNote: 64, startTime: 0.0, duration: 1.0 }, // E
-        { midiNote: 64, displayMidiNote: 64, startTime: 1.0, duration: 1.0 }, // E
-        { midiNote: 65, displayMidiNote: 65, startTime: 2.0, duration: 1.0 }, // F
-        { midiNote: 67, displayMidiNote: 67, startTime: 3.0, duration: 1.0 }, // G
+        createNote(64, 0.0), // E
+        createNote(64, 1.0), // E
+        createNote(65, 2.0), // F
+        createNote(67, 3.0), // G
       ],
       chords: [],
     };
@@ -220,8 +237,8 @@ describe('Playback Highlighting Integration', () => {
     mapper.buildIndex();
 
     const timingIndex = new NoteTimingIndex([
-      { midiNote: 64, displayMidiNote: 64, startTime: 0.0, duration: 1.0 },
-      { midiNote: 64, displayMidiNote: 64, startTime: 1.0, duration: 1.0 },
+      createNote(64, 0.0),
+      createNote(64, 1.0),
     ]);
 
     // Test each component separately

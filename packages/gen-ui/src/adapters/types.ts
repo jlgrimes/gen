@@ -1,0 +1,112 @@
+// Adapter interfaces for external integrations
+// These are injected into GenApp and passed to features that need them
+
+import type { UserDocument, ScoreInfo } from '@/features/document/types';
+
+// Compilation types
+export type InstrumentGroup = 'eb' | 'bb';
+
+export interface CompileOptions {
+  clef: 'treble' | 'bass' | 'alto' | 'tenor' | 'tab';
+  octaveShift: number;
+  instrumentGroup?: InstrumentGroup;
+  transposeKey?: 'C' | 'Bb' | 'Eb' | 'F';
+  additionalTranspose?: number;
+}
+
+export interface CompileError {
+  message: string;
+  line: number | null;
+  column: number | null;
+}
+
+export interface CompileResult {
+  status: 'success' | 'error';
+  xml?: string;
+  error?: CompileError;
+}
+
+export interface CompilerAdapter {
+  compile(source: string, options: CompileOptions): Promise<CompileResult>;
+}
+
+// File operations
+export interface FileAdapter {
+  savePdf(data: Uint8Array, suggestedName: string): Promise<void>;
+}
+
+// Playback types
+export interface PlaybackNote {
+  midiNote: number;
+  displayMidiNote: number;
+  startTime: number;
+  swungStartTime: number;
+  duration: number;
+  velocity: number;
+  noteIndex: number;
+  measureNumber: number;
+  beatInMeasure: number;
+  osmdTimestamp: number;
+  osmdMatchKey: string;
+  instrument?: string;
+}
+
+export interface PlaybackChord {
+  midiNotes: number[];
+  startTime: number;
+  duration: number;
+  osmdTimestamp: number;
+}
+
+export type SwingType = 'eighth' | 'sixteenth';
+
+export interface TempoChange {
+  beat: number;
+  tempo: number;
+}
+
+export interface PlaybackData {
+  tempo: number;
+  notes: PlaybackNote[];
+  chords: PlaybackChord[];
+  swing?: SwingType;
+  tempoChanges?: TempoChange[];
+}
+
+export interface PlaybackResult {
+  status: 'success' | 'error';
+  data?: PlaybackData;
+  error?: CompileError;
+}
+
+export interface PlaybackAdapter {
+  generatePlaybackData(source: string, options: CompileOptions): Promise<PlaybackResult>;
+}
+
+// URL operations
+export interface UrlAdapter {
+  openExternal(url: string): Promise<void>;
+}
+
+// Remote scores
+export interface ScoresAdapter {
+  fetchScores(): Promise<ScoreInfo[]>;
+}
+
+// Storage operations
+export interface StorageAdapter {
+  listDocuments(): Promise<UserDocument[]>;
+  getDocument(id: string): Promise<UserDocument | null>;
+  saveDocument(doc: UserDocument): Promise<void>;
+  deleteDocument(id: string): Promise<void>;
+  exportToFile(doc: UserDocument): Promise<void>;
+  importFromFile(): Promise<UserDocument | null>;
+  importFromMidi?(): Promise<string | null>;
+}
+
+// MIDI conversion
+export interface MidiConvertResult {
+  status: 'success' | 'error';
+  gen_source?: string;
+  error?: CompileError;
+}

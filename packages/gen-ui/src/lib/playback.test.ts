@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import type { PlaybackData, PlaybackNote } from '../types';
+import type { PlaybackData, PlaybackNote } from '@/adapters/types';
 
 // Mock soundfont-player
 vi.mock('soundfont-player', () => ({
@@ -61,7 +61,7 @@ describe('PlaybackEngine', () => {
     };
 
     vi.stubGlobal('AudioContext', vi.fn(() => mockAudioContext));
-    vi.stubGlobal('requestAnimationFrame', vi.fn((cb) => {
+    vi.stubGlobal('requestAnimationFrame', vi.fn((_cb) => {
       // Don't actually call the callback to prevent infinite loops in tests
       return 1;
     }));
