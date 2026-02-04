@@ -4750,4 +4750,164 @@ $o
             panic!("Expected chord in bass");
         }
     }
+
+    // ===== Pedal Tests =====
+
+    #[test]
+    fn test_simple_pedal() {
+        // <ped> C D E </ped> - three notes with pedal
+        let score = parse("<ped> C D E </ped>").unwrap();
+        let elements = &score.measures[0].elements;
+
+        assert_eq!(elements.len(), 3);
+
+        // First note should have pedal_start
+        if let Element::Note(n) = &elements[0] {
+            assert!(n.pedal_start, "First note should have pedal_start");
+            assert!(!n.pedal_stop, "First note should not have pedal_stop");
+        } else {
+            panic!("Expected note");
+        }
+
+        // Middle note should have neither
+        if let Element::Note(n) = &elements[1] {
+            assert!(!n.pedal_start, "Middle note should not have pedal_start");
+            assert!(!n.pedal_stop, "Middle note should not have pedal_stop");
+        } else {
+            panic!("Expected note");
+        }
+
+        // Last note should have pedal_stop
+        if let Element::Note(n) = &elements[2] {
+            assert!(!n.pedal_start, "Last note should not have pedal_start");
+            assert!(n.pedal_stop, "Last note should have pedal_stop");
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_pedal_two_notes() {
+        // <ped> C D </ped>
+        let score = parse("<ped> C D </ped>").unwrap();
+        let elements = &score.measures[0].elements;
+
+        assert_eq!(elements.len(), 2);
+
+        if let Element::Note(n) = &elements[0] {
+            assert!(n.pedal_start, "First note should have pedal_start");
+            assert!(!n.pedal_stop, "First note should not have pedal_stop");
+        } else {
+            panic!("Expected note");
+        }
+
+        if let Element::Note(n) = &elements[1] {
+            assert!(!n.pedal_start, "Last note should not have pedal_start");
+            assert!(n.pedal_stop, "Last note should have pedal_stop");
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_pedal_on_chords() {
+        // <ped> (C E G) (D F A) </ped>
+        let score = parse("<ped> (C E G) (D F A) </ped>").unwrap();
+        let elements = &score.measures[0].elements;
+
+        assert_eq!(elements.len(), 2);
+
+        // First chord should have pedal_start
+        if let Element::Chord { pedal_start, pedal_stop, .. } = &elements[0] {
+            assert!(*pedal_start, "First chord should have pedal_start");
+            assert!(!*pedal_stop, "First chord should not have pedal_stop");
+        } else {
+            panic!("Expected chord");
+        }
+
+        // Second chord should have pedal_stop
+        if let Element::Chord { pedal_start, pedal_stop, .. } = &elements[1] {
+            assert!(!*pedal_start, "Second chord should not have pedal_start");
+            assert!(*pedal_stop, "Second chord should have pedal_stop");
+        } else {
+            panic!("Expected chord");
+        }
+    }
+
+    #[test]
+    fn test_pedal_and_slur_combined() {
+        // <ped> <~> C D E </~> F </ped>
+        let score = parse("<ped> <~> C D E </~> F </ped>").unwrap();
+        let elements = &score.measures[0].elements;
+
+        assert_eq!(elements.len(), 4);
+
+        // First note: pedal_start AND slur_start
+        if let Element::Note(n) = &elements[0] {
+            assert!(n.pedal_start, "First note should have pedal_start");
+            assert!(n.slur_start, "First note should have slur_start");
+            assert!(!n.pedal_stop, "First note should not have pedal_stop");
+            assert!(!n.slur_stop, "First note should not have slur_stop");
+        } else {
+            panic!("Expected note");
+        }
+
+        // Third note (E): slur_stop only
+        if let Element::Note(n) = &elements[2] {
+            assert!(!n.pedal_start, "Third note should not have pedal_start");
+            assert!(!n.slur_start, "Third note should not have slur_start");
+            assert!(!n.pedal_stop, "Third note should not have pedal_stop");
+            assert!(n.slur_stop, "Third note should have slur_stop");
+        } else {
+            panic!("Expected note");
+        }
+
+        // Fourth note (F): pedal_stop only
+        if let Element::Note(n) = &elements[3] {
+            assert!(!n.pedal_start, "Fourth note should not have pedal_start");
+            assert!(!n.slur_start, "Fourth note should not have slur_start");
+            assert!(n.pedal_stop, "Fourth note should have pedal_stop");
+            assert!(!n.slur_stop, "Fourth note should not have slur_stop");
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_pedal_across_measures() {
+        // Pedal spanning two measures
+        let score = parse("<ped> C D E F\nG A B C </ped>").unwrap();
+
+        assert_eq!(score.measures.len(), 2);
+
+        // First measure, first note: pedal_start
+        let m1 = &score.measures[0].elements;
+        if let Element::Note(n) = &m1[0] {
+            assert!(n.pedal_start, "First note should have pedal_start");
+        } else {
+            panic!("Expected note");
+        }
+
+        // Second measure, last note: pedal_stop
+        let m2 = &score.measures[1].elements;
+        if let Element::Note(n) = &m2[3] {
+            assert!(n.pedal_stop, "Last note should have pedal_stop");
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_unknown_operator_error() {
+        // Unknown operator should produce an error
+        let result = parse("<unknown> C D E </unknown>");
+        assert!(result.is_err(), "Unknown operator should produce error");
+        let err = result.unwrap_err();
+        match err {
+            crate::error::GenError::ParseError { message, .. } => {
+                assert!(message.contains("Unknown operator"), "Error should mention unknown operator: {}", message);
+            }
+            _ => panic!("Expected ParseError"),
+        }
+    }
 }

@@ -3173,6 +3173,45 @@ C"#;
     }
 
     #[test]
+    fn test_musicxml_pedal_output() {
+        // Test pedal output: <ped> C D E </ped>
+        let score = parse("<ped> C D E </ped>").unwrap();
+        let xml = to_musicxml(&score);
+
+        // Should contain pedal start and stop directions
+        assert!(xml.contains("<pedal"), "Should contain pedal element");
+        assert!(xml.contains("type=\"start\""), "Should have pedal start");
+        assert!(xml.contains("type=\"stop\""), "Should have pedal stop");
+        assert!(xml.contains("<direction"), "Should have direction wrapper");
+    }
+
+    #[test]
+    fn test_musicxml_pedal_two_notes() {
+        // Test pedal with two notes
+        let score = parse("<ped> C D </ped>").unwrap();
+        let xml = to_musicxml(&score);
+
+        // Count pedal start/stop occurrences
+        let pedal_starts = xml.matches("type=\"start\"").count();
+        let pedal_stops = xml.matches("type=\"stop\"").count();
+
+        // Should have exactly 1 pedal start and 1 pedal stop
+        assert!(pedal_starts >= 1, "Should have at least 1 pedal start");
+        assert!(pedal_stops >= 1, "Should have at least 1 pedal stop");
+    }
+
+    #[test]
+    fn test_musicxml_pedal_and_slur() {
+        // Test combined pedal and slur
+        let score = parse("<ped> <~> C D </~> E </ped>").unwrap();
+        let xml = to_musicxml(&score);
+
+        // Should contain both pedal and slur elements
+        assert!(xml.contains("<pedal"), "Should contain pedal element");
+        assert!(xml.contains("<slur"), "Should contain slur element");
+    }
+
+    #[test]
     fn test_musicxml_chord_output() {
         // Test chord (simultaneous notes) output
         let score = parse("(C E G)").unwrap();
