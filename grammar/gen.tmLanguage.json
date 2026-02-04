@@ -8,6 +8,7 @@
     { "include": "#chordSymbols" },
     { "include": "#annotations" },
     { "include": "#dynamics" },
+    { "include": "#xmlOperators" },
     { "include": "#repeats" },
     { "include": "#endings" },
     { "include": "#brackets" },
@@ -67,6 +68,28 @@
     "dynamics": {
       "name": "keyword.other.dynamic.gen",
       "match": "\\\\(ppp|pp|p|mp|mf|f|ff|fff)"
+    },
+    "xmlOperators": {
+      "patterns": [
+        {
+          "name": "meta.tag.open.gen",
+          "match": "(<)(~|ped)(>)",
+          "captures": {
+            "1": { "name": "punctuation.definition.tag.begin.gen" },
+            "2": { "name": "entity.name.tag.gen" },
+            "3": { "name": "punctuation.definition.tag.end.gen" }
+          }
+        },
+        {
+          "name": "meta.tag.close.gen",
+          "match": "(<\\/)(~|ped)(>)",
+          "captures": {
+            "1": { "name": "punctuation.definition.tag.begin.gen" },
+            "2": { "name": "entity.name.tag.gen" },
+            "3": { "name": "punctuation.definition.tag.end.gen" }
+          }
+        }
+      ]
     },
     "annotations": {
       "patterns": [
