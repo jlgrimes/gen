@@ -100,6 +100,8 @@ struct NoteContext<'a> {
     velocity: u8,
     swing: Option<SwingType>,
     part_idx: usize,
+    /// Staff index within the part (0 for single-staff or treble, 1 for bass)
+    staff_idx: usize,
     instrument: Option<String>,
 }
 
@@ -124,7 +126,8 @@ fn process_note_with_ties(
 
     let swung_start_time = apply_swing(ctx.current_time, ctx.swing);
     let beat_in_measure = ctx.current_time - ctx.measure_start_time;
-    let osmd_match_key = format!("{}_{:.3}_{:.3}", ctx.part_idx, display_midi, ctx.osmd_quarter_time);
+    // Key format: partIdx_staffIdx_midiNote_timestamp
+    let osmd_match_key = format!("{}_{}_{:.3}_{:.3}", ctx.part_idx, ctx.staff_idx, display_midi, ctx.osmd_quarter_time);
 
     if note.tie_start && !note.tie_stop {
         // Start of a tied group - create note and track it
@@ -576,6 +579,7 @@ pub fn generate_playback_data(
                         velocity: current_velocity,
                         swing,
                         part_idx: 0,
+                        staff_idx: 0,
                         instrument: None,
                     };
                     process_note_with_ties(note, &ctx, &mut note_index, &mut notes, &mut pending_ties);
@@ -612,6 +616,7 @@ pub fn generate_playback_data(
                             velocity: current_velocity,
                             swing,
                             part_idx: 0,
+                            staff_idx: 0,
                             instrument: None,
                         };
                         process_note_with_ties(note, &ctx, &mut note_index, &mut notes, &mut pending_ties);
@@ -691,8 +696,15 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
         let mut osmd_time = 0.0;
         for measure in &part.measures {
             measure_osmd_times.push(osmd_time);
-            for element in &measure.elements {
-                osmd_time += element_osmd_duration(element, &score.metadata.time_signature);
+            // For grand staff, use treble_elements for OSMD timing (both staves have same duration)
+            if let Some(ref treble_elements) = measure.treble_elements {
+                for element in treble_elements {
+                    osmd_time += element_osmd_duration(element, &score.metadata.time_signature);
+                }
+            } else {
+                for element in &measure.elements {
+                    osmd_time += element_osmd_duration(element, &score.metadata.time_signature);
+                }
             }
         }
 
@@ -769,6 +781,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                     velocity: current_velocity,
                                     swing,
                                     part_idx,
+                                    staff_idx: 0,
                                     instrument: Some(instrument_id.clone()),
                                 };
                                 process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
@@ -799,6 +812,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                         velocity: current_velocity,
                                         swing,
                                         part_idx,
+                                        staff_idx: 0,
                                         instrument: Some(instrument_id.clone()),
                                     };
                                     process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
@@ -851,6 +865,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                     velocity: current_velocity,
                                     swing,
                                     part_idx,
+                                    staff_idx: 1, // Second staff (bass)
                                     instrument: Some(instrument_id.clone()),
                                 };
                                 process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
@@ -881,6 +896,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                         velocity: current_velocity,
                                         swing,
                                         part_idx,
+                                        staff_idx: 1, // Second staff (bass)
                                         instrument: Some(instrument_id.clone()),
                                     };
                                     process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
@@ -938,6 +954,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             velocity: current_velocity,
                             swing,
                             part_idx,
+                            staff_idx: 0,
                             instrument: Some(instrument_id.clone()),
                         };
                         process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
@@ -973,6 +990,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 velocity: current_velocity,
                                 swing,
                                 part_idx,
+                                staff_idx: 0,
                                 instrument: Some(instrument_id.clone()),
                             };
                             process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);

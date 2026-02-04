@@ -41,15 +41,32 @@ export class OSMDNoteMapper {
       return;
     }
 
+    // Build a mapping from global staff index to (partIdx, staffIdxWithinPart)
+    // OSMD's MeasureList[measure][staffIdx] uses a global staff index across all parts
+    // We need to map this to our backend's (partIdx, staffIdx) format
+    const staffToPartMap: Array<{ partIdx: number; staffIdx: number }> = [];
+    const sheet = this.osmd.Sheet;
+    if (sheet && sheet.Instruments) {
+      let globalStaffIdx = 0;
+      for (let partIdx = 0; partIdx < sheet.Instruments.length; partIdx++) {
+        const instrument = sheet.Instruments[partIdx];
+        const numStaves = instrument.Staves?.length || 1;
+        for (let staffIdx = 0; staffIdx < numStaves; staffIdx++) {
+          staffToPartMap[globalStaffIdx] = { partIdx, staffIdx };
+          globalStaffIdx++;
+        }
+      }
+    }
+
     // Traverse: MeasureList → GraphicalMeasure → staffEntries → voiceEntries → notes
     // Each note's sourceNote has its own absolute timestamp, which handles all rhythm cases.
-    // For multi-part scores, measureList is an array where each index corresponds to
-    // a staff/part. We include the staffIdx in the key to distinguish notes at the
-    // same pitch and time in different parts.
     for (const measureList of graphicSheet.MeasureList) {
-      for (let staffIdx = 0; staffIdx < measureList.length; staffIdx++) {
-        const measure = measureList[staffIdx];
+      for (let globalStaffIdx = 0; globalStaffIdx < measureList.length; globalStaffIdx++) {
+        const measure = measureList[globalStaffIdx];
         if (!measure) continue;
+
+        // Get partIdx and staffIdx within part from our mapping
+        const mapping = staffToPartMap[globalStaffIdx] || { partIdx: 0, staffIdx: 0 };
 
         for (const staffEntry of measure.staffEntries) {
           for (const voiceEntry of staffEntry.graphicalVoiceEntries) {
@@ -65,8 +82,8 @@ export class OSMDNoteMapper {
                 // including 32nd notes, triplets, etc.
                 const noteTimestamp = note.sourceNote.getAbsoluteTimestamp();
                 const timestamp = noteTimestamp.RealValue * 4; // Convert to quarter note beats
-                // Include staffIdx in key for multi-part score support
-                const key = this.makeKeyWithPart(staffIdx, midiNote, timestamp);
+                // Key format: partIdx_staffIdx_midiNote_timestamp
+                const key = this.makeKey(mapping.partIdx, mapping.staffIdx, midiNote, timestamp);
 
                 // Store in map (handle potential collisions with array)
                 if (!this.noteMap.has(key)) {
@@ -99,26 +116,19 @@ export class OSMDNoteMapper {
       return null;
     }
 
-    // Use Rust's pre-computed osmdMatchKey if available (new approach)
+    // Use Rust's pre-computed osmdMatchKey if available (preferred approach)
     if (playbackNote.osmdMatchKey) {
       return this.findGraphicalNoteByKey(playbackNote.osmdMatchKey);
     }
 
-    // Fallback to old matching logic for backwards compatibility
+    // Fallback: try fuzzy match with tolerance (key format: partIdx_staffIdx_midi_timestamp)
     const displayMidi = playbackNote.midiNote;
 
-    // Try exact match first
-    const exactKey = this.makeKey(displayMidi, playbackNote.startTime);
-    const exactMatches = this.noteMap.get(exactKey);
-    if (exactMatches && exactMatches.length > 0) {
-      return exactMatches[0]; // Return first match
-    }
-
-    // Try fuzzy match with tolerance
     for (const [key, graphicalNotes] of this.noteMap.entries()) {
-      const [midiStr, timestampStr] = key.split('_');
-      const midi = parseInt(midiStr, 10);
-      const timestamp = parseFloat(timestampStr);
+      const parts = key.split('_');
+      if (parts.length !== 4) continue;
+      const midi = parseInt(parts[2], 10);
+      const timestamp = parseFloat(parts[3]);
 
       if (
         midi === displayMidi &&
@@ -149,18 +159,11 @@ export class OSMDNoteMapper {
   }
 
   /**
-   * Creates a composite key for the note map (legacy, for single-part scores).
+   * Creates a composite key for the note map.
+   * Format: "{partIdx}_{staffIdx}_{midiNote}_{timestamp}"
    */
-  private makeKey(midiNote: number, timestamp: number): string {
-    return `${midiNote}_${timestamp.toFixed(3)}`;
-  }
-
-  /**
-   * Creates a composite key including part/staff index (for multi-part scores).
-   * Format: "{partIdx}_{midiNote}_{timestamp}"
-   */
-  private makeKeyWithPart(partIdx: number, midiNote: number, timestamp: number): string {
-    return `${partIdx}_${midiNote}_${timestamp.toFixed(3)}`;
+  private makeKey(partIdx: number, staffIdx: number, midiNote: number, timestamp: number): string {
+    return `${partIdx}_${staffIdx}_${midiNote}_${timestamp.toFixed(3)}`;
   }
 
   /**
