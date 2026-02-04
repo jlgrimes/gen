@@ -260,6 +260,18 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiScore, MidiError> {
                                     });
                                 }
                             } else {
+                                // If there's already an active note for this pitch, close it first
+                                // This handles overlapping notes of the same pitch
+                                if let Some((start_tick, prev_vel)) = active_notes.remove(&(ch, pitch)) {
+                                    notes.push(MidiNoteEvent {
+                                        pitch,
+                                        velocity: prev_vel,
+                                        start_tick,
+                                        end_tick: current_tick,
+                                        channel: ch,
+                                        track: track_idx,
+                                    });
+                                }
                                 active_notes.insert((ch, pitch), (current_tick, velocity));
                             }
                         }
@@ -388,8 +400,19 @@ fn debug_cap24_midi() {
                 TrackEventKind::Midi { message: MidiMessage::ProgramChange { program }, channel } => {
                     println!("  ProgramChange: channel={}, program={}", channel, program);
                 }
-                TrackEventKind::Midi { message: MidiMessage::NoteOn { vel, .. }, .. } if vel.as_int() > 0 => {
-                    note_count += 1;
+                TrackEventKind::Midi { message: MidiMessage::NoteOn { key, vel }, .. } => {
+                    // Show ALL note events in first 250 ticks
+                    if current_tick <= 250 {
+                        println!("  tick {}: NoteOn pitch={} vel={}", current_tick, key.as_int(), vel.as_int());
+                    }
+                    if vel.as_int() > 0 {
+                        note_count += 1;
+                    }
+                }
+                TrackEventKind::Midi { message: MidiMessage::NoteOff { key, .. }, .. } => {
+                    if current_tick <= 250 {
+                        println!("  tick {}: NoteOff pitch={}", current_tick, key.as_int());
+                    }
                 }
                 _ => {}
             }
