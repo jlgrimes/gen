@@ -1,6 +1,6 @@
 //! Generate Gen source code from parsed MIDI
 
-use super::parser::{MidiError, MidiNoteEvent, MidiScore, MidiTrack, parse_midi};
+use super::parser::{MidiError, MidiMetadata, MidiNoteEvent, MidiScore, MidiTrack, parse_midi};
 use super::quantizer::{ticks_to_duration, QuantizedDuration};
 use super::voice_separator::{separate_voices, ChordOrNote, SeparatedVoices};
 use crate::ast::{Duration, Instrument};
@@ -56,9 +56,9 @@ fn generate_gen_source(score: &MidiScore) -> String {
 
     // Check if we have multiple tracks (multi-part score)
     if score.tracks.len() > 1 {
-        output.push_str(&generate_multi_part(&score.tracks, tpq, ticks_per_measure));
+        output.push_str(&generate_multi_part(&score.tracks, tpq, ticks_per_measure, &score.metadata));
     } else if score.tracks.len() == 1 {
-        output.push_str(&generate_single_part(&score.tracks[0], tpq, ticks_per_measure));
+        output.push_str(&generate_single_part(&score.tracks[0], tpq, ticks_per_measure, &score.metadata));
     }
 
     output
@@ -130,8 +130,8 @@ fn generate_piano_source(score: &MidiScore) -> String {
         .unwrap_or(0);
     let num_measures = ((max_tick + ticks_per_measure - 1) / ticks_per_measure).max(1) as usize;
 
-    // Generate measures for both clefs
-    let treble_measures = generate_track_measures(&treble_track, tpq, ticks_per_measure, num_measures);
+    // Generate measures for both clefs - only treble gets metadata annotations
+    let treble_measures = generate_track_measures_with_metadata(&treble_track, tpq, ticks_per_measure, num_measures, Some(&score.metadata));
     let bass_measures = generate_track_measures(&bass_track, tpq, ticks_per_measure, num_measures);
 
     // Output with @part:piano syntax
@@ -150,7 +150,7 @@ fn generate_piano_source(score: &MidiScore) -> String {
 }
 
 /// Generate multi-part score using @part: syntax
-fn generate_multi_part(tracks: &[MidiTrack], tpq: u16, ticks_per_measure: u64) -> String {
+fn generate_multi_part(tracks: &[MidiTrack], tpq: u16, ticks_per_measure: u64, metadata: &MidiMetadata) -> String {
     let mut output = String::new();
 
     // Find the total duration across all tracks
@@ -166,10 +166,17 @@ fn generate_multi_part(tracks: &[MidiTrack], tpq: u16, ticks_per_measure: u64) -
         return output;
     }
 
-    // Generate each track's measures
+    // Generate each track's measures - only first track gets metadata annotations
     let track_measures: Vec<Vec<String>> = tracks
         .iter()
-        .map(|track| generate_track_measures(track, tpq, ticks_per_measure, num_measures))
+        .enumerate()
+        .map(|(i, track)| {
+            if i == 0 {
+                generate_track_measures_with_metadata(track, tpq, ticks_per_measure, num_measures, Some(metadata))
+            } else {
+                generate_track_measures(track, tpq, ticks_per_measure, num_measures)
+            }
+        })
         .collect();
 
     // Output first measure with @part: declarations
@@ -196,7 +203,7 @@ fn generate_multi_part(tracks: &[MidiTrack], tpq: u16, ticks_per_measure: u64) -
 }
 
 /// Generate a single-part score (simpler, no @part: needed)
-fn generate_single_part(track: &MidiTrack, tpq: u16, ticks_per_measure: u64) -> String {
+fn generate_single_part(track: &MidiTrack, tpq: u16, ticks_per_measure: u64, metadata: &MidiMetadata) -> String {
     let max_tick: u64 = track.notes.iter().map(|n| n.end_tick).max().unwrap_or(0);
     let num_measures = ((max_tick + ticks_per_measure - 1) / ticks_per_measure) as usize;
 
@@ -204,7 +211,7 @@ fn generate_single_part(track: &MidiTrack, tpq: u16, ticks_per_measure: u64) -> 
         return String::new();
     }
 
-    let measures = generate_track_measures(track, tpq, ticks_per_measure, num_measures);
+    let measures = generate_track_measures_with_metadata(track, tpq, ticks_per_measure, num_measures, Some(metadata));
     measures.join("\n")
 }
 
@@ -215,45 +222,106 @@ fn generate_track_measures(
     ticks_per_measure: u64,
     num_measures: usize,
 ) -> Vec<String> {
+    generate_track_measures_with_metadata(track, tpq, ticks_per_measure, num_measures, None)
+}
+
+/// Generate measures for a single track with metadata for mid-score changes
+fn generate_track_measures_with_metadata(
+    track: &MidiTrack,
+    tpq: u16,
+    ticks_per_measure: u64,
+    num_measures: usize,
+    metadata: Option<&MidiMetadata>,
+) -> Vec<String> {
     // Separate voices
     let separated = separate_voices(&track.notes, tpq);
 
-    // Generate each measure
+    // Generate each measure, tracking dynamic state across measures
     let mut measures: Vec<String> = Vec::new();
+    let mut last_dynamic_level: Option<u8> = None;
 
     for measure_idx in 0..num_measures {
         let measure_start = measure_idx as u64 * ticks_per_measure;
         let measure_end = measure_start + ticks_per_measure;
 
-        let measure_str = generate_measure(&separated, measure_start, measure_end, tpq, ticks_per_measure);
-        measures.push(measure_str);
+        // Check for mid-score changes at this measure
+        let mut prefix = String::new();
+        if let Some(meta) = metadata {
+            // Check for key changes in this measure
+            for kc in &meta.key_changes {
+                if kc.tick >= measure_start && kc.tick < measure_end {
+                    let key_name = key_fifths_to_gen(kc.fifths, kc.is_minor);
+                    prefix.push_str(&format!("@key:{} ", key_name));
+                }
+            }
+            // Check for tempo changes in this measure
+            for tc in &meta.tempo_changes {
+                if tc.tick >= measure_start && tc.tick < measure_end {
+                    prefix.push_str(&format!("@tempo:{} ", tc.bpm));
+                }
+            }
+            // Check for time signature changes in this measure
+            for tsc in &meta.time_sig_changes {
+                if tsc.tick >= measure_start && tsc.tick < measure_end {
+                    prefix.push_str(&format!("@time:{}/{} ", tsc.numerator, tsc.denominator));
+                }
+            }
+        }
+
+        let (measure_str, new_dynamic) = generate_measure(&separated, measure_start, measure_end, tpq, ticks_per_measure, last_dynamic_level);
+
+        if prefix.is_empty() {
+            measures.push(measure_str);
+        } else {
+            measures.push(format!("{}{}", prefix, measure_str));
+        }
+        last_dynamic_level = new_dynamic;
     }
 
     measures
 }
 
 /// Generate a single measure from separated voices
+/// Returns (measure_string, last_dynamic_level) so dynamics can persist across measures
 fn generate_measure(
     voices: &SeparatedVoices,
     measure_start: u64,
     measure_end: u64,
     tpq: u16,
     ticks_per_measure: u64,
-) -> String {
+    initial_dynamic_level: Option<u8>,
+) -> (String, Option<u8>) {
     if voices.voices.is_empty() {
         // Empty measure - return whole rest
-        return "$o".to_string();
+        return ("$o".to_string(), initial_dynamic_level);
     }
 
     let mut voice_strings: Vec<String> = Vec::new();
+    let mut last_dynamic_level = initial_dynamic_level;
 
-    for voice in &voices.voices {
-        let voice_str = generate_voice_measure(voice, measure_start, measure_end, tpq, ticks_per_measure);
+    for (i, voice) in voices.voices.iter().enumerate() {
+        // Check if this voice has any notes in this measure
+        let has_notes_in_measure = voice.elements.iter().any(|e| {
+            let start = e.start_tick();
+            start >= measure_start && start < measure_end
+        });
+
+        // For secondary voices (i > 0), skip if they have no notes in this measure
+        // They would just be rests, which is redundant with the primary voice
+        if i > 0 && !has_notes_in_measure {
+            continue;
+        }
+
+        let (voice_str, new_dynamic) = generate_voice_measure(voice, measure_start, measure_end, tpq, ticks_per_measure, last_dynamic_level);
         voice_strings.push(voice_str);
+        // Only track dynamic from primary voice
+        if i == 0 {
+            last_dynamic_level = new_dynamic;
+        }
     }
 
     // Join voices with && syntax
-    if voice_strings.len() == 1 {
+    let result = if voice_strings.len() == 1 {
         voice_strings[0].clone()
     } else {
         let mut result = voice_strings[0].clone();
@@ -261,20 +329,24 @@ fn generate_measure(
             result.push_str(&format!("\n&& {}", voice_str));
         }
         result
-    }
+    };
+
+    (result, last_dynamic_level)
 }
 
 /// Generate a single voice's content for a measure
+/// Returns (measure_string, last_dynamic_level) so dynamics can persist across measures
 fn generate_voice_measure(
     voice: &super::voice_separator::Voice,
     measure_start: u64,
     measure_end: u64,
     tpq: u16,
     ticks_per_measure: u64,
-) -> String {
+    initial_dynamic_level: Option<u8>,
+) -> (String, Option<u8>) {
     let mut output = String::new();
     let mut current_tick = measure_start;
-    let mut last_velocity: Option<u8> = None;
+    let mut last_dynamic_level = initial_dynamic_level;
 
     // Filter elements in this measure
     let elements_in_measure: Vec<_> = voice
@@ -288,12 +360,28 @@ fn generate_voice_measure(
 
     if elements_in_measure.is_empty() {
         // Empty voice for this measure - fill with rest
-        return generate_rest_for_duration(ticks_per_measure, tpq);
+        return (generate_rest_for_duration(ticks_per_measure, tpq), last_dynamic_level);
     }
 
-    for element in elements_in_measure {
+    for (idx, element) in elements_in_measure.iter().enumerate() {
         let elem_start = element.start_tick();
-        let elem_end = element.end_tick().min(measure_end);
+        let mut elem_end = element.end_tick().min(measure_end);
+
+        // Handle zero-duration notes (grace notes / articulation markers)
+        // Extend their duration to fill the gap to the next note or use a minimum duration
+        if elem_end <= elem_start {
+            // Look at next element to determine duration
+            if let Some(next_elem) = elements_in_measure.get(idx + 1) {
+                elem_end = next_elem.start_tick().min(measure_end);
+            } else {
+                // No next element - extend to measure end or use eighth note
+                elem_end = (elem_start + tpq as u64 / 2).min(measure_end);
+            }
+            // If still zero duration, skip this note
+            if elem_end <= elem_start {
+                continue;
+            }
+        }
 
         // Fill gap with rests if needed
         if elem_start > current_tick {
@@ -304,15 +392,17 @@ fn generate_voice_measure(
             output.push_str(&generate_rest_for_duration(gap, tpq));
         }
 
-        // Add dynamic if changed
+        // Add dynamic only if it CHANGES from the previous dynamic
         let velocity = element.velocity();
-        if last_velocity.is_none() || velocity_to_dynamic_level(velocity) != velocity_to_dynamic_level(last_velocity.unwrap()) {
+        let current_dynamic_level = velocity_to_dynamic_level(velocity);
+
+        if last_dynamic_level.is_none() || current_dynamic_level != last_dynamic_level.unwrap() {
             let dynamic = velocity_to_dynamic(velocity);
             if !output.is_empty() {
                 output.push(' ');
             }
             output.push_str(dynamic);
-            last_velocity = Some(velocity);
+            last_dynamic_level = Some(current_dynamic_level);
         } else if !output.is_empty() {
             output.push(' ');
         }
@@ -351,7 +441,7 @@ fn generate_voice_measure(
         output.push_str(&generate_rest_for_duration(gap, tpq));
     }
 
-    output
+    (output, last_dynamic_level)
 }
 
 /// Generate rest(s) to fill a duration

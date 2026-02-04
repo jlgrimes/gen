@@ -38,6 +38,29 @@ pub struct MidiTrack {
     pub channel: u8,
 }
 
+/// A key signature change event
+#[derive(Debug, Clone)]
+pub struct KeyChange {
+    pub tick: u64,
+    pub fifths: i8,
+    pub is_minor: bool,
+}
+
+/// A tempo change event
+#[derive(Debug, Clone)]
+pub struct TempoChange {
+    pub tick: u64,
+    pub bpm: u16,
+}
+
+/// A time signature change event
+#[derive(Debug, Clone)]
+pub struct TimeSignatureChange {
+    pub tick: u64,
+    pub numerator: u8,
+    pub denominator: u8,
+}
+
 /// Extracted metadata from MIDI file
 #[derive(Debug, Clone)]
 pub struct MidiMetadata {
@@ -47,6 +70,9 @@ pub struct MidiMetadata {
     pub key_is_minor: bool,          // Whether the key is minor
     pub ticks_per_quarter: u16,      // Resolution
     pub title: Option<String>,       // Track name from meta event
+    pub key_changes: Vec<KeyChange>,           // Mid-score key changes
+    pub tempo_changes: Vec<TempoChange>,       // Mid-score tempo changes
+    pub time_sig_changes: Vec<TimeSignatureChange>, // Mid-score time sig changes
 }
 
 impl Default for MidiMetadata {
@@ -58,6 +84,9 @@ impl Default for MidiMetadata {
             key_is_minor: false,
             ticks_per_quarter: 480,
             title: None,
+            key_changes: Vec::new(),
+            tempo_changes: Vec::new(),
+            time_sig_changes: Vec::new(),
         }
     }
 }
@@ -158,14 +187,44 @@ pub fn parse_midi(data: &[u8]) -> Result<MidiScore, MidiError> {
                         MetaMessage::Tempo(tempo) => {
                             // Convert microseconds per quarter to BPM
                             let uspq = tempo.as_int();
-                            metadata.tempo_bpm = (60_000_000 / uspq) as u16;
+                            let bpm = (60_000_000 / uspq) as u16;
+                            if current_tick == 0 {
+                                metadata.tempo_bpm = bpm;
+                            } else {
+                                // Mid-score tempo change
+                                metadata.tempo_changes.push(TempoChange {
+                                    tick: current_tick,
+                                    bpm,
+                                });
+                            }
                         }
                         MetaMessage::TimeSignature(num, denom_power, _, _) => {
-                            metadata.time_signature = (num, 1 << denom_power);
+                            let numerator = num;
+                            let denominator = 1 << denom_power;
+                            if current_tick == 0 {
+                                metadata.time_signature = (numerator, denominator);
+                            } else {
+                                // Mid-score time signature change
+                                metadata.time_sig_changes.push(TimeSignatureChange {
+                                    tick: current_tick,
+                                    numerator,
+                                    denominator,
+                                });
+                            }
                         }
                         MetaMessage::KeySignature(fifths, minor) => {
-                            metadata.key_signature = fifths;
-                            metadata.key_is_minor = minor;
+                            if current_tick == 0 {
+                                // Initial key signature for YAML header
+                                metadata.key_signature = fifths;
+                                metadata.key_is_minor = minor;
+                            } else {
+                                // Mid-score key change - track for @key: annotation
+                                metadata.key_changes.push(KeyChange {
+                                    tick: current_tick,
+                                    fifths,
+                                    is_minor: minor,
+                                });
+                            }
                         }
                         MetaMessage::TrackName(name) => {
                             if let Ok(s) = std::str::from_utf8(name) {
@@ -292,4 +351,91 @@ mod tests {
         // Middle range with high average -> treble
         assert_eq!(instrument_from_pitch_range(55, 75), "treble");
     }
+}
+
+#[test]
+fn debug_cap24_midi() {
+    use std::fs;
+    let data = match fs::read("/Users/jaredgrimes/Downloads/cap_24.mid") {
+        Ok(d) => d,
+        Err(_) => { println!("File not found, skipping"); return; }
+    };
+
+    use midly::{Smf, TrackEventKind, MidiMessage, MetaMessage};
+    let smf = Smf::parse(&data).expect("Failed to parse");
+
+    println!("\n=== MIDI FILE DEBUG ===");
+    println!("Header: {:?}", smf.header);
+    println!("Tracks: {}", smf.tracks.len());
+
+    for (i, track) in smf.tracks.iter().enumerate() {
+        println!("\n--- Track {} ---", i);
+        let mut note_count = 0;
+        let mut current_tick: u64 = 0;
+
+        for event in track.iter() {
+            current_tick += event.delta.as_int() as u64;
+            match &event.kind {
+                TrackEventKind::Meta(MetaMessage::TrackName(name)) => {
+                    println!("  TrackName: '{}'", String::from_utf8_lossy(name));
+                }
+                TrackEventKind::Meta(MetaMessage::InstrumentName(name)) => {
+                    println!("  InstrumentName: '{}'", String::from_utf8_lossy(name));
+                }
+                TrackEventKind::Meta(MetaMessage::KeySignature(fifths, minor)) => {
+                    println!("  KeySignature at tick {}: fifths={}, minor={}", current_tick, fifths, minor);
+                }
+                TrackEventKind::Midi { message: MidiMessage::ProgramChange { program }, channel } => {
+                    println!("  ProgramChange: channel={}, program={}", channel, program);
+                }
+                TrackEventKind::Midi { message: MidiMessage::NoteOn { vel, .. }, .. } if vel.as_int() > 0 => {
+                    note_count += 1;
+                }
+                _ => {}
+            }
+        }
+        println!("  Total notes: {}", note_count);
+    }
+}
+
+#[test]
+fn test_cap24_conversion() {
+    use std::fs;
+    use crate::midi::convert_midi_to_gen;
+    use crate::midi::voice_separator::separate_voices;
+
+    let data = match fs::read("/Users/jaredgrimes/Downloads/cap_24.mid") {
+        Ok(d) => d,
+        Err(_) => { println!("File not found, skipping"); return; }
+    };
+
+    // Parse and check note counts
+    let score = parse_midi(&data).expect("Parse failed");
+    let tpq = score.metadata.ticks_per_quarter;
+    println!("\n=== MIDI METADATA ===");
+    println!("TPQ: {}", tpq);
+    println!("Time sig: {:?}", score.metadata.time_signature);
+    println!("Key sig: {} (minor: {})", score.metadata.key_signature, score.metadata.key_is_minor);
+    println!("Tempo: {}", score.metadata.tempo_bpm);
+
+    // Show first 20 notes with their exact timing
+    println!("\n=== FIRST 20 NOTES ===");
+    for (i, track) in score.tracks.iter().enumerate() {
+        if track.notes.is_empty() { continue; }
+        println!("Track {}:", i);
+        for (ni, note) in track.notes.iter().take(20).enumerate() {
+            let start_beat = note.start_tick as f64 / tpq as f64;
+            let end_beat = note.end_tick as f64 / tpq as f64;
+            let duration_beat = (note.end_tick - note.start_tick) as f64 / tpq as f64;
+            println!("  Note {}: pitch={}, start={} (beat {:.3}), end={} (beat {:.3}), dur={} (beat {:.3})",
+                ni, note.pitch, note.start_tick, start_beat, note.end_tick, end_beat,
+                note.end_tick - note.start_tick, duration_beat);
+        }
+    }
+
+    let result = convert_midi_to_gen(&data).expect("Conversion failed");
+    println!("\n=== FIRST 500 CHARS OF OUTPUT ===\n{}", &result[..result.len().min(500)]);
+
+    // Verify @key annotation is present (key changes from C to A at measure ~199)
+    assert!(result.contains("@key:A"), "Expected @key:A annotation for mid-score key change");
 }
