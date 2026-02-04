@@ -843,9 +843,13 @@ fn write_grand_staff_measure<W: std::io::Write>(
             .unwrap();
 
         // Time signature
-        writer
-            .write_event(Event::Start(BytesStart::new("time")))
-            .unwrap();
+        let mut time_elem = BytesStart::new("time");
+        match time_signature.symbol {
+            TimeSignatureSymbol::Common => time_elem.push_attribute(("symbol", "common")),
+            TimeSignatureSymbol::Cut => time_elem.push_attribute(("symbol", "cut")),
+            TimeSignatureSymbol::Normal => {}
+        }
+        writer.write_event(Event::Start(time_elem)).unwrap();
         write_text_element(writer, "beats", &time_signature.beats.to_string());
         write_text_element(writer, "beat-type", &time_signature.beat_type.to_string());
         writer
@@ -1118,9 +1122,13 @@ fn write_measure<W: std::io::Write>(
 
         // Time signature change
         if has_mid_score_time_sig_change {
-            writer
-                .write_event(Event::Start(BytesStart::new("time")))
-                .unwrap();
+            let mut time_elem = BytesStart::new("time");
+            match time_signature.symbol {
+                TimeSignatureSymbol::Common => time_elem.push_attribute(("symbol", "common")),
+                TimeSignatureSymbol::Cut => time_elem.push_attribute(("symbol", "cut")),
+                TimeSignatureSymbol::Normal => {}
+            }
+            writer.write_event(Event::Start(time_elem)).unwrap();
             write_text_element(writer, "beats", &time_signature.beats.to_string());
             write_text_element(writer, "beat-type", &time_signature.beat_type.to_string());
             writer
@@ -1473,7 +1481,18 @@ fn write_element<W: std::io::Write>(
     voice: u8,
 ) -> Option<crate::tab::TabPosition> {
     match element {
-        Element::Note(note) => write_note(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi, accidental_state, voice),
+        Element::Note(note) => {
+            // Write pedal start direction if this note starts a pedal
+            if note.pedal_start {
+                write_pedal_direction(writer, "start");
+            }
+            let result = write_note(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi, accidental_state, voice);
+            // Write pedal stop direction if this note ends a pedal
+            if note.pedal_stop {
+                write_pedal_direction(writer, "stop");
+            }
+            result
+        }
         Element::Rest {
             duration,
             dotted,
@@ -1496,13 +1515,23 @@ fn write_element<W: std::io::Write>(
             chord_annotation,
             slur_start,
             slur_stop,
+            pedal_start,
+            pedal_stop,
             dynamic,
         } => {
+            // Write pedal start direction if this chord starts a pedal
+            if *pedal_start {
+                write_pedal_direction(writer, "start");
+            }
             // Write harmony before chord if chord symbol exists
             if let Some(ref chord_ann) = chord_annotation {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
             write_chord_group_with_dynamic(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic);
+            // Write pedal stop direction if this chord ends a pedal
+            if *pedal_stop {
+                write_pedal_direction(writer, "stop");
+            }
             prev_tab_position // Chords don't track tab position for now
         }
     }
@@ -1525,7 +1554,18 @@ fn write_element_with_staff<W: std::io::Write>(
     staff: Option<u8>,
 ) -> Option<crate::tab::TabPosition> {
     match element {
-        Element::Note(note) => write_note_with_staff(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi, accidental_state, voice, staff),
+        Element::Note(note) => {
+            // Write pedal start direction if this note starts a pedal
+            if note.pedal_start {
+                write_pedal_direction(writer, "start");
+            }
+            let result = write_note_with_staff(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi, accidental_state, voice, staff);
+            // Write pedal stop direction if this note ends a pedal
+            if note.pedal_stop {
+                write_pedal_direction(writer, "stop");
+            }
+            result
+        }
         Element::Rest {
             duration,
             dotted,
@@ -1548,13 +1588,23 @@ fn write_element_with_staff<W: std::io::Write>(
             chord_annotation,
             slur_start,
             slur_stop,
+            pedal_start,
+            pedal_stop,
             dynamic,
         } => {
+            // Write pedal start direction if this chord starts a pedal
+            if *pedal_start {
+                write_pedal_direction(writer, "start");
+            }
             // Write harmony before chord if chord symbol exists
             if let Some(ref chord_ann) = chord_annotation {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
             write_chord_group_with_staff(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic, staff);
+            // Write pedal stop direction if this chord ends a pedal
+            if *pedal_stop {
+                write_pedal_direction(writer, "stop");
+            }
             prev_tab_position
         }
     }
@@ -2093,6 +2143,31 @@ fn write_dynamic_direction<W: std::io::Write>(writer: &mut Writer<W>, dyn_tag: &
     writer
         .write_event(Event::End(BytesEnd::new("dynamics")))
         .unwrap();
+    writer
+        .write_event(Event::End(BytesEnd::new("direction-type")))
+        .unwrap();
+
+    writer
+        .write_event(Event::End(BytesEnd::new("direction")))
+        .unwrap();
+}
+
+/// Write a pedal marking as a direction element
+/// pedal_type: "start" for pedal down (Ped.), "stop" for pedal up (*)
+fn write_pedal_direction<W: std::io::Write>(writer: &mut Writer<W>, pedal_type: &str) {
+    let mut direction = BytesStart::new("direction");
+    direction.push_attribute(("placement", "below"));
+    writer.write_event(Event::Start(direction)).unwrap();
+
+    writer
+        .write_event(Event::Start(BytesStart::new("direction-type")))
+        .unwrap();
+
+    let mut pedal = BytesStart::new("pedal");
+    pedal.push_attribute(("type", pedal_type));
+    pedal.push_attribute(("line", "no"));
+    writer.write_event(Event::Empty(pedal)).unwrap();
+
     writer
         .write_event(Event::End(BytesEnd::new("direction-type")))
         .unwrap();
@@ -3037,7 +3112,7 @@ C"#;
     #[test]
     fn test_musicxml_slur_output() {
         // New syntax: [~ C D E ~] for slurred notes
-        let score = parse("[~ C D E~]").unwrap();
+        let score = parse("<~> C D E </~>").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain slur start and stop elements
@@ -3048,7 +3123,7 @@ C"#;
     #[test]
     fn test_musicxml_slur_two_notes() {
         // New syntax: [~ C D ~] for two slurred notes
-        let score = parse("[~ C D~]").unwrap();
+        let score = parse("<~> C D </~>").unwrap();
         let xml = to_musicxml(&score);
 
         // Count slur start/stop occurrences
@@ -3062,7 +3137,7 @@ C"#;
     #[test]
     fn test_musicxml_slur_with_ties() {
         // Slur containing a tie: [~ C-D E ~]
-        let score = parse("[~ C-D E~]").unwrap();
+        let score = parse("<~> C-D E </~>").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain both slur and tie elements

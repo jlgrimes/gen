@@ -710,6 +710,8 @@ mod tests {
             tie_stop: false,
             slur_start: false,
             slur_stop: false,
+            pedal_start: false,
+            pedal_stop: false,
             chord: None,
             dynamic: DynamicMarking::None,
         };
@@ -731,6 +733,8 @@ mod tests {
             tie_stop: false,
             slur_start: false,
             slur_stop: false,
+            pedal_start: false,
+            pedal_stop: false,
             chord: None,
             dynamic: DynamicMarking::None,
         };
@@ -752,6 +756,8 @@ mod tests {
             tie_stop: false,
             slur_start: false,
             slur_stop: false,
+            pedal_start: false,
+            pedal_stop: false,
             chord: None,
             dynamic: DynamicMarking::MezzoForte,
         };

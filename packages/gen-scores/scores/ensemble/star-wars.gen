@@ -22,11 +22,11 @@ $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
 [Bb F ^Eb]3/ [^F ^E B]3/ [B F ^E]3/ ^F/ [B B B]3//
 $o
 
-$p $ [~[(_A A) (_Bb Bb) (C ^C) (Db ^Db) (Eb ^Eb) (F ^F) (G ^G) (A ^A)]///
-F [F F F]3/ F/ $/ [~[B% ^C ^D ^Eb ^F ^G ^A ^B]///
-Eb [E E E]3/ E/ $/ [~[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
-_Bb [C C C]3/ C/ $/ [~[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
- $p* [~[_B C D Eb F G A B]///
+$p $ <~>[(_A A) (_Bb Bb) (C ^C) (Db ^Db) (Eb ^Eb) (F ^F) (G ^G) (A ^A)]///
+F [F F F]3/ F/ $/ <~>[B% ^C ^D ^Eb ^F ^G ^A ^B]///
+Eb [E E E]3/ E/ $/ <~>[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
+_Bb [C C C]3/ C/ $/ <~>[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
+ $p* <~>[_B C D Eb F G A B]///
 [^F ^F ^F]3/ ^F ^C [^C ^C ^C]3/
 && ^C [^C ^C ^C]3/ ^C G
 Bb [B B B]3/ B E%
@@ -36,11 +36,11 @@ Bb [B B B]3/ B E%
 [^Eb Bb ^F]3/ ^Ab-^A/ $/ [F F F]3/
 [Eb _Bb F]3/ Ab-A/ $/ [_F _F _F]3/
 
-@time:2/2 @tempo:108p (^Bb Bb)o~]
-^Bbo~]
-^Bbo~]
-^C/~] $/ $ $p
-C/~] $/ $ $p
+@time:2/2 @tempo:108p (^Bb Bb)o</~>
+^Bbo</~>
+^Bbo</~>
+^C/</~> $/ $ $p
+C/</~> $/ $ $p
 (^F F)/ $/ $ $p
 F/ $/ $ $p
 \ff ^Co

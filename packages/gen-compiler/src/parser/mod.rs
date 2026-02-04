@@ -167,7 +167,8 @@ pub struct Parser {
     chord_annotations: ChordAnnotations,
     measure_octave_modifiers: HashMap<usize, i8>,
     current_measure_index: usize,
-    in_slur: bool,  // Track whether we're inside a slur [~ ... ~]
+    in_slur: bool,  // Track whether we're inside a slur <~> ... </~>
+    in_pedal: bool, // Track whether we're inside a pedal <ped> ... </ped>
 }
 
 impl Parser {
@@ -179,6 +180,7 @@ impl Parser {
             measure_octave_modifiers: HashMap::new(),
             current_measure_index: 0,
             in_slur: false,
+            in_pedal: false,
         }
     }
 
@@ -846,6 +848,25 @@ impl Parser {
     }
 
     fn parse_time_signature(&self, s: &str) -> Result<TimeSignature, GenError> {
+        let trimmed = s.trim().to_lowercase();
+
+        // Check for common time (c) and cut time (c|)
+        if trimmed == "c" {
+            return Ok(TimeSignature {
+                beats: 4,
+                beat_type: 4,
+                symbol: TimeSignatureSymbol::Common,
+            });
+        }
+        if trimmed == "c|" {
+            return Ok(TimeSignature {
+                beats: 2,
+                beat_type: 2,
+                symbol: TimeSignatureSymbol::Cut,
+            });
+        }
+
+        // Standard numeric time signature (e.g., 4/4, 3/4, 6/8)
         let parts: Vec<&str> = s.split('/').collect();
         if parts.len() != 2 {
             return Err(GenError::MetadataError(format!(
@@ -861,7 +882,7 @@ impl Parser {
             .parse()
             .map_err(|_| GenError::MetadataError(format!("Invalid time signature beat type: {}", s)))?;
 
-        Ok(TimeSignature { beats, beat_type })
+        Ok(TimeSignature { beats, beat_type, symbol: TimeSignatureSymbol::Normal })
     }
 
     fn parse_written_notation(&self, s: &str) -> Result<WrittenNotation, GenError> {
@@ -964,8 +985,10 @@ impl Parser {
         let mut repeat_end = false;
         // Endings don't persist across measures - each measure starts fresh
         let mut ending: Option<Ending> = None;
-        // Track if the next element needs slur_start (set to true when we see [~)
+        // Track if the next element needs slur_start (set to true when we see <~>)
         let mut next_element_needs_slur_start = false;
+        // Track if the next element needs pedal_start (set to true when we see <ped>)
+        let mut next_element_needs_pedal_start = false;
 
         // Check for first/second ending at beginning of measure
         if let Some(t) = self.current() {
@@ -1099,12 +1122,20 @@ impl Parser {
                         }
                     }
 
-                    // Apply slur_start if we just saw [~
+                    // Apply slur_start if we just saw <~>
                     if next_element_needs_slur_start {
                         if let Element::Chord { slur_start, .. } = &mut chord_element {
                             *slur_start = true;
                         }
                         next_element_needs_slur_start = false;
+                    }
+
+                    // Apply pedal_start if we just saw <ped>
+                    if next_element_needs_pedal_start {
+                        if let Element::Chord { pedal_start, .. } = &mut chord_element {
+                            *pedal_start = true;
+                        }
+                        next_element_needs_pedal_start = false;
                     }
 
                     // Count the chord as one element for note indexing
@@ -1113,24 +1144,70 @@ impl Parser {
                     continue;
                 }
 
-                if current_t.token == Token::SlurStart {
-                    // [~ marks the start of a slur - the next note gets slur_start
-                    self.advance(); // consume [~
-                    self.in_slur = true;
-                    next_element_needs_slur_start = true;
+                // Handle XML-style operators: <~> for slur start, </~> for slur end, <ped> for pedal start, </ped> for pedal end
+                if let Token::StartOperator(op_name) = &current_t.token {
+                    match op_name.as_str() {
+                        "~" => {
+                            // <~> marks the start of a slur - the next note gets slur_start
+                            self.advance();
+                            self.in_slur = true;
+                            next_element_needs_slur_start = true;
+                        }
+                        "ped" => {
+                            // <ped> marks the start of a pedal - the next note gets pedal_start
+                            self.advance();
+                            self.in_pedal = true;
+                            next_element_needs_pedal_start = true;
+                        }
+                        _ => {
+                            let line = current_t.line;
+                            let column = current_t.column;
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: format!("Unknown operator '<{}>'. Supported operators: <~> (slur), <ped> (pedal)", op_name),
+                            });
+                        }
+                    }
                     continue;
                 }
 
-                if current_t.token == Token::SlurEnd {
-                    // ~] marks the end of a slur - the previous note gets slur_stop
-                    self.advance(); // consume ~]
-                    self.in_slur = false;
-                    // Apply slur_stop to the last element we added
-                    if let Some(last_element) = elements.last_mut() {
-                        match last_element {
-                            Element::Note(note) => note.slur_stop = true,
-                            Element::Chord { slur_stop, .. } => *slur_stop = true,
-                            _ => {}
+                if let Token::EndOperator(op_name) = &current_t.token {
+                    match op_name.as_str() {
+                        "~" => {
+                            // </~> marks the end of a slur - the previous note gets slur_stop
+                            self.advance();
+                            self.in_slur = false;
+                            // Apply slur_stop to the last element we added
+                            if let Some(last_element) = elements.last_mut() {
+                                match last_element {
+                                    Element::Note(note) => note.slur_stop = true,
+                                    Element::Chord { slur_stop, .. } => *slur_stop = true,
+                                    _ => {}
+                                }
+                            }
+                        }
+                        "ped" => {
+                            // </ped> marks the end of a pedal - the previous note gets pedal_stop
+                            self.advance();
+                            self.in_pedal = false;
+                            // Apply pedal_stop to the last element we added
+                            if let Some(last_element) = elements.last_mut() {
+                                match last_element {
+                                    Element::Note(note) => note.pedal_stop = true,
+                                    Element::Chord { pedal_stop, .. } => *pedal_stop = true,
+                                    _ => {}
+                                }
+                            }
+                        }
+                        _ => {
+                            let line = current_t.line;
+                            let column = current_t.column;
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: format!("Unknown operator '</{}>'. Supported operators: </~> (slur end), </ped> (pedal end)", op_name),
+                            });
                         }
                     }
                     continue;
@@ -1215,7 +1292,7 @@ impl Parser {
                         next_note_has_tie_stop = true;
                     }
 
-                    // Apply slur_start to first element if we just saw [~
+                    // Apply slur_start to first element if we just saw <~>
                     if next_element_needs_slur_start {
                         if let Some(first_element) = grouped_elements.first_mut() {
                             match first_element {
@@ -1225,6 +1302,18 @@ impl Parser {
                             }
                         }
                         next_element_needs_slur_start = false;
+                    }
+
+                    // Apply pedal_start to first element if we just saw <ped>
+                    if next_element_needs_pedal_start {
+                        if let Some(first_element) = grouped_elements.first_mut() {
+                            match first_element {
+                                Element::Note(note) => note.pedal_start = true,
+                                Element::Chord { pedal_start, .. } => *pedal_start = true,
+                                _ => {}
+                            }
+                        }
+                        next_element_needs_pedal_start = false;
                     }
 
                     elements.extend(grouped_elements);
@@ -1311,7 +1400,7 @@ impl Parser {
                     }
                 }
 
-                // Apply slur_start if we just saw [~
+                // Apply slur_start if we just saw <~>
                 if next_element_needs_slur_start {
                     match &mut element {
                         Element::Note(note) => note.slur_start = true,
@@ -1319,6 +1408,16 @@ impl Parser {
                         _ => {}
                     }
                     next_element_needs_slur_start = false;
+                }
+
+                // Apply pedal_start if we just saw <ped>
+                if next_element_needs_pedal_start {
+                    match &mut element {
+                        Element::Note(note) => note.pedal_start = true,
+                        Element::Chord { pedal_start, .. } => *pedal_start = true,
+                        _ => {}
+                    }
+                    next_element_needs_pedal_start = false;
                 }
 
                 // Increment note index for both notes and rests
@@ -1495,7 +1594,7 @@ impl Parser {
                             dynamic,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, chord_annotation, slur_start, slur_stop, dynamic, .. } => {
+                    Element::Chord { mut notes, duration, dotted, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic, .. } => {
                         // If chord doesn't have explicit duration, use tuplet's default
                         let final_duration = if duration == Duration::Quarter {
                             tuplet_context.default_duration
@@ -1516,6 +1615,8 @@ impl Parser {
                             chord_annotation,
                             slur_start,
                             slur_stop,
+                            pedal_start,
+                            pedal_stop,
                             dynamic,
                         }
                     }
@@ -1565,7 +1666,7 @@ impl Parser {
                             dynamic,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation, slur_start, slur_stop, dynamic } => {
+                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic } => {
                         // If chord doesn't have explicit duration, use group's rhythm
                         let final_duration = if duration == Duration::Quarter && group_duration != Duration::Quarter {
                             group_duration
@@ -1591,6 +1692,8 @@ impl Parser {
                             chord_annotation,
                             slur_start,
                             slur_stop,
+                            pedal_start,
+                            pedal_stop,
                             dynamic,
                         }
                     }
@@ -1661,6 +1764,8 @@ impl Parser {
                         tie_stop: false,
                         slur_start: false,
                         slur_stop: false,
+                        pedal_start: false,
+                        pedal_stop: false,
                         chord: None,
                         dynamic: DynamicMarking::None,
                     };
@@ -1714,6 +1819,8 @@ impl Parser {
             chord_annotation: None,
             slur_start: false,
             slur_stop: false,
+            pedal_start: false,
+            pedal_stop: false,
             dynamic,
         })
     }
@@ -1767,6 +1874,8 @@ impl Parser {
                     tie_stop: false,
                     slur_start: false,
                     slur_stop: false,
+                    pedal_start: false,
+                    pedal_stop: false,
                     chord: None,
                     dynamic,
                 }))
@@ -2969,7 +3078,7 @@ time-signature: 6/8
     #[test]
     fn test_simple_slur() {
         // [~ C D E ~] - three slurred notes
-        let score = parse("[~ C D E~]").unwrap();
+        let score = parse("<~> C D E </~>").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3);
@@ -3002,7 +3111,7 @@ time-signature: 6/8
     #[test]
     fn test_slur_with_accidentals_and_octaves() {
         // [~ _Bb D F ~] - slur with flat and octave modifier
-        let score = parse("[~ _Bb D F~]").unwrap();
+        let score = parse("<~> _Bb D F </~>").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3);
@@ -3023,7 +3132,7 @@ time-signature: 6/8
     #[test]
     fn test_slur_followed_by_regular_note() {
         // [~ C D E ~] F - slur followed by regular note
-        let score = parse("[~ C D E~] F").unwrap();
+        let score = parse("<~> C D E </~> F").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 4);
@@ -3046,7 +3155,7 @@ time-signature: 6/8
     #[test]
     fn test_slur_two_notes() {
         // [~ C D ~] - two note slur
-        let score = parse("[~ C D~]").unwrap();
+        let score = parse("<~> C D </~>").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 2);
@@ -3065,7 +3174,7 @@ time-signature: 6/8
     #[test]
     fn test_slur_with_rhythm_modifiers() {
         // [~ [C D E]/ ~] - eighth note slur with inner bracket group
-        let score = parse("[~ [C D E]/~]").unwrap();
+        let score = parse("<~> [C D E]/ </~>").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3);
@@ -3087,7 +3196,7 @@ time-signature: 6/8
     #[test]
     fn test_slur_single_measure() {
         // Slur within a single measure
-        let score = parse("[~ C D E F~]").unwrap();
+        let score = parse("<~> C D E F </~>").unwrap();
 
         assert_eq!(score.measures.len(), 1);
         assert_eq!(score.measures[0].elements.len(), 4);
@@ -3109,7 +3218,7 @@ time-signature: 6/8
     fn test_slur_across_measures() {
         // Slur spanning two measures: [~ C D
         //                              E F ~]
-        let score = parse("[~ C D\nE F~]").unwrap();
+        let score = parse("<~> C D\nE F </~>").unwrap();
 
         assert_eq!(score.measures.len(), 2);
         assert_eq!(score.measures[0].elements.len(), 2);
@@ -3313,7 +3422,7 @@ time-signature: 6/8
     #[test]
     fn test_slur_in_rhythm_grouping() {
         // Slurred rhythm grouping: [~ [_G _F# _G G]// ~]
-        let score = parse("[~ [_G _F# _G G]//~]").unwrap();
+        let score = parse("<~> [_G _F# _G G]// </~>").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 4);
@@ -3362,7 +3471,7 @@ time-signature: 6/8
     #[test]
     fn test_slur_in_tuplet() {
         // Slur on tuplet: [~ [C D E]3/ ~]
-        let score = parse("[~ [C D E]3/~]").unwrap();
+        let score = parse("<~> [C D E]3/ </~>").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3);
@@ -4388,7 +4497,7 @@ time-signature: 4/4
     #[test]
     fn test_slur_on_chords() {
         // Slur on chords: [~ (C E) (D F) (E G) ~]
-        let score = parse("[~ (C E) (D F) (E G)~]").unwrap();
+        let score = parse("<~> (C E) (D F) (E G) </~>").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3); // Three chord elements
@@ -4427,7 +4536,7 @@ time-signature: 4/4
     #[test]
     fn test_slur_on_chords_with_rhythm() {
         // Slur on chords with rhythm: [~ (C E)/// (D F)/// ~]
-        let score = parse("[~ (C E)/// (D F)///~]").unwrap();
+        let score = parse("<~> (C E)/// (D F)/// </~>").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 2);
@@ -4454,7 +4563,7 @@ time-signature: 4/4
     #[test]
     fn test_slur_mixed_notes_and_chords() {
         // Slur starting on note, ending on chord: [~ C (D F) ~]
-        let score = parse("[~ C (D F)~]").unwrap();
+        let score = parse("<~> C (D F) </~>").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 2);

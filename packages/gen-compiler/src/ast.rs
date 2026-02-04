@@ -24,6 +24,7 @@
 //!   │     ├── tuplet: Option<TupletInfo>
 //!   │     ├── tie_start/stop: bool
 //!   │     ├── slur_start/stop: bool
+//!   │     ├── pedal_start/stop: bool
 //!   │     └── chord: Option<String>
 //!   └── Rest
 //!         ├── duration: Duration
@@ -72,11 +73,21 @@
 use serde::Deserialize;
 use std::collections::HashMap;
 
+/// Time signature symbol for common/cut time display
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum TimeSignatureSymbol {
+    #[default]
+    Normal,  // Display as numeric fraction (e.g., 4/4)
+    Common,  // Display as C symbol (common time, 4/4)
+    Cut,     // Display as C with vertical line (cut time, 2/2)
+}
+
 /// Time signature (e.g., 4/4, 3/4, 6/8)
 #[derive(Debug, Clone, PartialEq)]
 pub struct TimeSignature {
     pub beats: u8,
     pub beat_type: u8,
+    pub symbol: TimeSignatureSymbol,
 }
 
 impl Default for TimeSignature {
@@ -84,6 +95,7 @@ impl Default for TimeSignature {
         Self {
             beats: 4,
             beat_type: 4,
+            symbol: TimeSignatureSymbol::Normal,
         }
     }
 }
@@ -717,6 +729,8 @@ pub struct Note {
     pub tie_stop: bool,    // This note ends a tie (from the previous note)
     pub slur_start: bool,  // This note starts a slur
     pub slur_stop: bool,   // This note ends a slur
+    pub pedal_start: bool, // This note starts a pedal marking
+    pub pedal_stop: bool,  // This note ends a pedal marking
     pub chord: Option<ChordAnnotation>,  // Optional chord symbol with independent duration
     pub dynamic: DynamicMarking,  // Dynamic marking (pp, p, mp, mf, f, ff)
 }
@@ -843,6 +857,8 @@ impl Note {
             tie_stop: self.tie_stop,
             slur_start: self.slur_start,
             slur_stop: self.slur_stop,
+            pedal_start: self.pedal_start,
+            pedal_stop: self.pedal_stop,
             chord: self.chord.clone(),
             dynamic: self.dynamic,
         }
@@ -863,6 +879,8 @@ pub enum Element {
         chord_annotation: Option<ChordAnnotation>,
         slur_start: bool,
         slur_stop: bool,
+        pedal_start: bool,
+        pedal_stop: bool,
         dynamic: DynamicMarking,
     },
 }

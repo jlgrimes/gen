@@ -5,10 +5,10 @@ $o
 (_G G)o
 
 $o
-[(_C C) G ^C ^E ^C G]6/ [C G ^C ^E ^C G]6/
+<ped><~>[(_C C) G ^C ^E ^C G]6/</~> <~>[C G ^C ^E ^C G]6/</~></ped>
 
 $o
-[C G ^C ^E ^C G]6/ [C G ^C ^E ^C G]6/
+<ped><~>[C G ^C ^E ^C G]6/</~> <~>[C G ^C ^E ^C G]6/</~></ped>
 
 \p [$ G A G]// [F## G ^C ^E]// ^[D C D C]// [B# ^C ^E ^G]//
 [(_C C) G ^C ^E ^C G]6/ [C G ^C ^E ^C G]6/
@@ -21,6 +21,18 @@ $o
 
 ^[B# ^D A G]// ^[F A E D]// [^F ^C B# ^D]// [A G B% A-]//
 [_G D F B# F D]6/ [_G D F B F D]6/
+
+[A G A G]// [F## G ^C ^E]// ^[D C D C]// [B# ^C ^E ^G]//
+[C G ^C ^E ^C G]6/ [C G ^C ^E ^C G]6/
+
+\p [$ G A# G]// [F## G ^C ^E]// ^[D C D C]// [B# ^C ^E ^G]//
+[C G A# ^E A G]6/ [E G A ^C A G]6/
+
+^[D E D C##]// ^[D B% A# G]// ^[F## ^E ^D ^C#]// ^[B A G F]//
+[D G B ^D B G]6/ [D A# ^C ^F## C A]6/
+
+^[A# G B C##]// [^E ^D ^G A#]// [^C# B% ^D F##]// [A G F G]//
+[_G D G B G D]6/ [_G D G B G D]6/ 
 
 
 ---

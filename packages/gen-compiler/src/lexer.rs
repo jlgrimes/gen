@@ -13,7 +13,7 @@
 //! - **Pitch modifiers**: `#` (sharp), `b` (flat), `%` (natural), `^` (up octave), `_` (down octave)
 //! - **Tuplets**: `[`, `]`, numbers (2-9)
 //! - **Ties**: `-` (hyphen)
-//! - **Slurs**: `[~` (start), `~]` (end)
+//! - **Operators**: `<X>` (start), `</X>` (end) - e.g., `<~>` for slur start, `</~>` for slur end
 //! - **Repeats**: `||:` (start), `:||` (end)
 //! - **Endings**: `|1`, `|2` (first/second endings)
 //! - **Structure**: Newline, whitespace, `---` (metadata delimiter)
@@ -87,9 +87,9 @@ pub enum Token {
     LeftParen,      // (
     RightParen,     // )
 
-    // Slurs
-    SlurStart,      // [~
-    SlurEnd,        // ~]
+    // XML-style operators: <X> starts, </X> ends
+    StartOperator(String),   // <X> where X is any content (e.g., <~> for slur, <ped> for pedal)
+    EndOperator(String),     // </X> where X is any content (e.g., </~> for slur end, </ped> for pedal end)
 
     // Repeats
     RepeatStart,    // ||:
@@ -434,30 +434,63 @@ impl<'a> Lexer<'a> {
                 }
                 '[' => {
                     self.advance();
-                    // Check for [~ (slur start)
-                    if let Some(&'~') = self.peek() {
-                        self.advance();
-                        Token::SlurStart
-                    } else {
-                        Token::LeftBracket
-                    }
+                    Token::LeftBracket
                 }
                 ']' => {
                     self.advance();
                     Token::RightBracket
                 }
-                '~' => {
+                '<' => {
                     self.advance();
-                    // Check for ~] (slur end)
-                    if let Some(&']') = self.peek() {
+                    // Parse XML-style operators: <X> or </X>
+                    let is_end = if let Some(&'/') = self.peek() {
+                        self.advance(); // consume the '/'
+                        true
+                    } else {
+                        false
+                    };
+
+                    // Collect the operator name until '>'
+                    let start_pos = self.position;
+                    while let Some(&ch) = self.peek() {
+                        if ch == '>' {
+                            break;
+                        }
+                        if ch == '\n' || ch == ' ' || ch == '\t' {
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: "Unclosed operator - missing '>'".to_string(),
+                            });
+                        }
                         self.advance();
-                        Token::SlurEnd
+                    }
+
+                    let operator_name = self.input[start_pos..self.position].to_string();
+
+                    if operator_name.is_empty() {
+                        return Err(GenError::ParseError {
+                            line,
+                            column,
+                            message: "Empty operator '<>' or '</>'".to_string(),
+                        });
+                    }
+
+                    // Consume the closing '>'
+                    if self.peek() == Some(&'>') {
+                        self.advance();
                     } else {
                         return Err(GenError::ParseError {
                             line,
                             column,
-                            message: "Unexpected '~'. Did you mean '~]' for slur end or '[~' for slur start?".to_string(),
+                            message: "Unclosed operator - missing '>'".to_string(),
                         });
+                    }
+
+                    if is_end {
+                        Token::EndOperator(operator_name)
+                    } else {
+                        Token::StartOperator(operator_name)
                     }
                 }
                 '0'..='9' => {

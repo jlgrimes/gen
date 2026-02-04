@@ -519,6 +519,8 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                                     tie_stop: note_tie_stop,
                                     slur_start: note_slur_start,
                                     slur_stop: note_slur_stop,
+                                    pedal_start: false,
+                                    pedal_stop: false,
                                     chord: None,
                                     dynamic: note_dynamic,
                                 };
@@ -786,6 +788,8 @@ fn create_chord_element(
             chord_annotation: None,
             slur_start,
             slur_stop,
+            pedal_start: false,
+            pedal_stop: false,
             dynamic: first.dynamic,
         })
     } else {

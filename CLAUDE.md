@@ -263,29 +263,50 @@ Groups apply modifiers to multiple notes at once. Octave goes BEFORE the bracket
 Group octave modifiers are applied **after** individual note modifiers:
 - `^[^A B _C]` results in ^^A, ^B, C (middle)
 
-### Slurs
-Slurs (legato) use `[~` to start and `~]` to end:
+### XML-Style Operators
+Gen uses XML-style operators `<X>` and `</X>` for marking ranges in music notation.
+
+#### Slurs
+Slurs (legato) use `<~>` to start and `</~>` to end:
 
 **Syntax:**
 ```
-[~ C D E~]           # Slurred quarter notes
-[~ C/ D/ E/~]        # Slurred eighth notes
-[~ [C D E]3/~]       # Slurred eighth note triplet (nested bracket group)
-[~ [C D E]// F G~]   # Slur containing a rhythm group and individual notes
+<~> C D E </~>           # Slurred quarter notes
+<~> C/ D/ E/ </~>        # Slurred eighth notes
+<~> [C D E]3/ </~>       # Slurred eighth note triplet
+<~> [C D E]// F G </~>   # Slur containing a rhythm group and individual notes
 ```
 
 **Cross-measure slurs:**
 ```
-[~ C D E F           # Slur starts in measure 1
-G A B C~]            # Slur ends in measure 2
+<~> C D E F              # Slur starts in measure 1
+G A B C </~>             # Slur ends in measure 2
 ```
 
 **Key points:**
-- First element after `[~` gets `slur_start`, element before `~]` gets `slur_stop`
-- Can span multiple measures (newlines allowed between `[~` and `~]`)
+- First element after `<~>` gets `slur_start`, element before `</~>` gets `slur_stop`
+- Can span multiple measures
 - Can contain individual notes, chords `()`, and bracket groups `[]`
-- Ties work inside slurs: `[~ C-D E~]` = slur with tie from C to D
-- No space between `~` and `]` in `~]`
+- Ties work inside slurs: `<~> C-D E </~>` = slur with tie from C to D
+
+#### Piano Pedal
+Piano sustain pedal uses `<ped>` to start and `</ped>` to end:
+
+**Syntax:**
+```
+<ped> C D E F </ped>     # Pedal marking over four notes
+<ped> Co </ped>          # Pedal for a whole note
+```
+
+**Combined with slurs:**
+```
+<ped> <~> C D E </~> F </ped>  # Slur inside pedal marking
+```
+
+**Key points:**
+- Produces "Ped." symbol at start and "*" symbol at end in notation
+- Can span multiple measures
+- Can be combined with other operators
 
 ### Simultaneous Notes (Chords)
 Play multiple notes at the same time using parentheses:
