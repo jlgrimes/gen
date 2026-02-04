@@ -44,6 +44,10 @@ export class ChordTimingIndex {
 
     // Scan backwards to find all active chords
     // Start from the last chord that starts at or before beatPosition
+    // Early termination: stop after many consecutive ended chords
+    let consecutiveEnded = 0;
+    const MAX_CONSECUTIVE_ENDED = 50;
+
     for (let i = left - 1; i >= 0; i--) {
       const indexed = this.chordsByStartTime[i];
       const { chord, endTime } = indexed;
@@ -53,12 +57,17 @@ export class ChordTimingIndex {
         break;
       }
 
-      // If chord has ended, skip it
+      // If chord has ended, count it and maybe stop early
       if (endTime <= beatPosition) {
+        consecutiveEnded++;
+        if (consecutiveEnded >= MAX_CONSECUTIVE_ENDED) {
+          break;
+        }
         continue;
       }
 
-      // Chord is active
+      // Chord is active - reset counter
+      consecutiveEnded = 0;
       activeChords.push(chord);
     }
 

@@ -44,21 +44,32 @@ export class NoteTimingIndex {
 
     // Scan backwards to find all active notes
     // Start from the last note that starts at or before beatPosition
+    // Early termination: stop when we've gone back far enough that notes definitely ended
+    // (most notes are shorter than 8 beats, so if we've gone back 8+ beats with no hits, stop)
+    let consecutiveEnded = 0;
+    const MAX_CONSECUTIVE_ENDED = 50; // Stop after 50 consecutive ended notes
+
     for (let i = left - 1; i >= 0; i--) {
       const indexed = this.notesByStartTime[i];
       const { note, endTime } = indexed;
 
-      // If note hasn't started yet, we're done
+      // If note hasn't started yet, we're done (shouldn't happen due to binary search)
       if (note.startTime > beatPosition) {
         break;
       }
 
-      // If note has ended, skip it
+      // If note has ended, count it and maybe stop early
       if (endTime <= beatPosition) {
+        consecutiveEnded++;
+        // Early termination: if we've seen many consecutive ended notes, stop
+        if (consecutiveEnded >= MAX_CONSECUTIVE_ENDED) {
+          break;
+        }
         continue;
       }
 
-      // Note is active
+      // Note is active - reset the consecutive ended counter
+      consecutiveEnded = 0;
       activeNotes.push(note);
     }
 

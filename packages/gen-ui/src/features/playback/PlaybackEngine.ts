@@ -94,6 +94,16 @@ export class PlaybackEngine {
   private totalBeats: number = 0;
   private currentData: PlaybackData | null = null;
 
+  // Progressive scheduling state
+  private nextNoteIndex: number = 0;
+  private nextChordIndex: number = 0;
+  private scheduledUpToSeconds: number = 0;
+
+  // How far ahead to schedule (in seconds)
+  private static readonly SCHEDULE_AHEAD_TIME = 2.0;
+  // How often to check if we need to schedule more (in seconds)
+  private static readonly SCHEDULE_CHECK_INTERVAL = 0.5;
+
   constructor() {
     this.audioContext = new AudioContext();
   }
@@ -224,100 +234,137 @@ export class PlaybackEngine {
       : 0;
     this.totalBeats = Math.max(maxNoteEnd, maxChordEnd, 0);
 
-    // Schedule all melody notes
-    // Add small buffer (50ms) to ensure first note plays
+    // Small buffer to ensure first note plays
     const startBuffer = 0.05;
     if (data.swing) {
       console.log('[Playback] Swing enabled:', data.swing);
     }
 
-    for (const note of data.notes) {
-      // Only use swungStartTime if swing is explicitly enabled in the YAML metadata
+    // Sort notes and chords by start time for progressive scheduling
+    const sortedNotes = [...data.notes].sort((a, b) => {
+      const aStart = data.swing ? a.swungStartTime : a.startTime;
+      const bStart = data.swing ? b.swungStartTime : b.startTime;
+      return aStart - bStart;
+    });
+    const sortedChords = [...(data.chords || [])].sort((a, b) => a.startTime - b.startTime);
+
+    // Initialize progressive scheduling state
+    // Find the starting index based on pausedAt position
+    const startingSeconds = this.pausedAt;
+    this.nextNoteIndex = sortedNotes.findIndex(note => {
       const startBeat = data.swing ? note.swungStartTime : note.startTime;
-      const endBeat = startBeat + note.duration;
-
-      // Convert beats to seconds accounting for tempo changes
       const startSeconds = beatToSeconds(startBeat, data.tempo, tempoChanges);
-      const endSeconds = beatToSeconds(endBeat, data.tempo, tempoChanges);
-      const durationInSeconds = endSeconds - startSeconds;
+      return startSeconds >= startingSeconds;
+    });
+    if (this.nextNoteIndex === -1) this.nextNoteIndex = sortedNotes.length;
 
-      const absoluteTime = this.audioContext.currentTime + startBuffer + startSeconds - this.pausedAt;
+    this.nextChordIndex = sortedChords.findIndex(chord => {
+      const startSeconds = beatToSeconds(chord.startTime, data.tempo, tempoChanges);
+      return startSeconds >= startingSeconds;
+    });
+    if (this.nextChordIndex === -1) this.nextChordIndex = sortedChords.length;
 
-      // Only schedule notes that haven't passed yet
-      if (absoluteTime > this.audioContext.currentTime) {
-        const noteName = midiToNoteName(note.midiNote);
+    this.scheduledUpToSeconds = startingSeconds;
 
-        // Get the correct instrument for this note
-        let instrument: any;
-        if (note.instrument) {
-          // Multi-part: use the note's specific instrument
-          instrument = this.instruments.get(note.instrument);
-          if (!instrument) {
-            console.warn(`[Playback] Instrument not found: ${note.instrument}, using default`);
+    // Function to schedule notes up to a certain time
+    const scheduleUpTo = (targetSeconds: number) => {
+      const currentTime = this.audioContext.currentTime;
+
+      // Schedule notes
+      while (this.nextNoteIndex < sortedNotes.length) {
+        const note = sortedNotes[this.nextNoteIndex];
+        const startBeat = data.swing ? note.swungStartTime : note.startTime;
+        const startSeconds = beatToSeconds(startBeat, data.tempo, tempoChanges);
+
+        if (startSeconds > targetSeconds) break;
+
+        const endBeat = startBeat + note.duration;
+        const endSeconds = beatToSeconds(endBeat, data.tempo, tempoChanges);
+        const durationInSeconds = endSeconds - startSeconds;
+
+        const absoluteTime = this.startTime + startBuffer + startSeconds;
+
+        // Only schedule if not already passed
+        if (absoluteTime > currentTime) {
+          const noteName = midiToNoteName(note.midiNote);
+
+          let instrument: any;
+          if (note.instrument) {
+            instrument = this.instruments.get(note.instrument);
+            if (!instrument) {
+              instrument = this.defaultInstrument || pianoInstrument;
+            }
+          } else {
             instrument = this.defaultInstrument || pianoInstrument;
           }
-        } else {
-          // Single-part: use default instrument
-          instrument = this.defaultInstrument || pianoInstrument;
+
+          const velocity = note.velocity ?? 80;
+          const gain = Math.pow(velocity / 127, 0.7);
+
+          instrument.play(noteName, absoluteTime, { duration: durationInSeconds, gain });
         }
 
-        // Convert velocity (0-127) to gain (0-1)
-        // Use a slight curve to make dynamics more expressive
-        const velocity = note.velocity ?? 80; // Default to mf if not set
-        const gain = Math.pow(velocity / 127, 0.7); // Slight curve for more natural dynamics
+        this.nextNoteIndex++;
+      }
 
-        instrument.play(
-          noteName,
-          absoluteTime,
-          {
-            duration: durationInSeconds,
-            gain
+      // Schedule chords
+      while (this.nextChordIndex < sortedChords.length) {
+        const chord = sortedChords[this.nextChordIndex];
+        const startSeconds = beatToSeconds(chord.startTime, data.tempo, tempoChanges);
+
+        if (startSeconds > targetSeconds) break;
+
+        const endBeat = chord.startTime + chord.duration;
+        const endSeconds = beatToSeconds(endBeat, data.tempo, tempoChanges);
+        const durationInSeconds = endSeconds - startSeconds;
+
+        const absoluteTime = this.startTime + startBuffer + startSeconds;
+
+        if (absoluteTime > currentTime) {
+          for (const midiNote of chord.midiNotes) {
+            const noteName = midiToNoteName(midiNote);
+            pianoInstrument.play(noteName, absoluteTime, { duration: durationInSeconds, gain: 0.6 });
           }
-        );
-      }
-    }
-
-    // Schedule all chord notes (always on piano)
-    for (const chord of data.chords) {
-      const endBeat = chord.startTime + chord.duration;
-
-      // Convert beats to seconds accounting for tempo changes
-      const startSeconds = beatToSeconds(chord.startTime, data.tempo, tempoChanges);
-      const endSeconds = beatToSeconds(endBeat, data.tempo, tempoChanges);
-      const durationInSeconds = endSeconds - startSeconds;
-
-      const absoluteTime = this.audioContext.currentTime + startBuffer + startSeconds - this.pausedAt;
-
-      // Only schedule chords that haven't passed yet
-      if (absoluteTime > this.audioContext.currentTime) {
-        // Play each note in the chord
-        for (const midiNote of chord.midiNotes) {
-          const noteName = midiToNoteName(midiNote);
-          pianoInstrument.play(
-            noteName,
-            absoluteTime,
-            {
-              duration: durationInSeconds,
-              gain: 0.6  // Slightly softer for accompaniment
-            }
-          );
         }
-      }
-    }
 
-    // Progress tracking - need to track elapsed seconds and convert to beats
+        this.nextChordIndex++;
+      }
+
+      this.scheduledUpToSeconds = targetSeconds;
+    };
+
+    // Schedule initial chunk
+    scheduleUpTo(startingSeconds + PlaybackEngine.SCHEDULE_AHEAD_TIME);
+
+    // Progress tracking with progressive scheduling
+    const HIGHLIGHT_THROTTLE_MS = 50;
+    let lastHighlightUpdate = 0;
+    let lastScheduleCheck = 0;
+
     const updateProgress = () => {
       if (this.state !== 'playing') return;
 
       const elapsed = this.audioContext.currentTime - this.startTime;
-      // Subtract the start buffer to sync with audio scheduling
       const adjustedElapsed = Math.max(0, elapsed - startBuffer);
 
       // Convert elapsed seconds to beats accounting for tempo changes
       this.currentBeat = secondsToBeat(adjustedElapsed, data.tempo, tempoChanges);
 
-      if (this.onProgressCallback) {
+      // Progressive scheduling: check if we need to schedule more notes
+      const now = performance.now();
+      if (now - lastScheduleCheck >= PlaybackEngine.SCHEDULE_CHECK_INTERVAL * 1000) {
+        const currentSeconds = adjustedElapsed;
+        const targetSeconds = currentSeconds + PlaybackEngine.SCHEDULE_AHEAD_TIME;
+        if (targetSeconds > this.scheduledUpToSeconds) {
+          scheduleUpTo(targetSeconds);
+        }
+        lastScheduleCheck = now;
+      }
+
+      // Throttle the highlight callback to reduce DOM updates
+      if (this.onProgressCallback && (now - lastHighlightUpdate >= HIGHLIGHT_THROTTLE_MS)) {
         this.onProgressCallback(this.currentBeat);
+        lastHighlightUpdate = now;
       }
 
       if (this.currentBeat < this.totalBeats) {
