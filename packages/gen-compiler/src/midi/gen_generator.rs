@@ -2,7 +2,6 @@
 
 use super::parser::{MidiError, MidiMetadata, MidiNoteEvent, MidiScore, MidiTrack, parse_midi};
 use super::quantizer::{ticks_to_duration, QuantizedDuration};
-use super::voice_separator::{separate_voices, ChordOrNote, SeparatedVoices};
 use crate::ast::{Duration, Instrument};
 
 /// Options for MIDI to Gen conversion
@@ -233,10 +232,8 @@ fn generate_track_measures_with_metadata(
     num_measures: usize,
     metadata: Option<&MidiMetadata>,
 ) -> Vec<String> {
-    // Separate voices
-    let separated = separate_voices(&track.notes, tpq);
-
     // Generate each measure, tracking dynamic state across measures
+    // Note: We don't use voice separation for MIDI import - simultaneous notes become chords
     let mut measures: Vec<String> = Vec::new();
     let mut last_dynamic_level: Option<u8> = None;
 
@@ -268,7 +265,7 @@ fn generate_track_measures_with_metadata(
             }
         }
 
-        let (measure_str, new_dynamic) = generate_measure(&separated, measure_start, measure_end, tpq, ticks_per_measure, last_dynamic_level);
+        let (measure_str, new_dynamic) = generate_measure_simple(&track.notes, measure_start, measure_end, tpq, ticks_per_measure, last_dynamic_level);
 
         if prefix.is_empty() {
             measures.push(measure_str);
@@ -281,57 +278,182 @@ fn generate_track_measures_with_metadata(
     measures
 }
 
-/// Generate a single measure from separated voices
+/// Generate a single measure without voice separation
+/// Groups simultaneous notes into chords based on their start time
 /// Returns (measure_string, last_dynamic_level) so dynamics can persist across measures
-fn generate_measure(
-    voices: &SeparatedVoices,
+fn generate_measure_simple(
+    notes: &[MidiNoteEvent],
     measure_start: u64,
     measure_end: u64,
     tpq: u16,
     ticks_per_measure: u64,
     initial_dynamic_level: Option<u8>,
 ) -> (String, Option<u8>) {
-    if voices.voices.is_empty() {
-        // Empty measure - return whole rest
-        return ("$o".to_string(), initial_dynamic_level);
-    }
-
-    let mut voice_strings: Vec<String> = Vec::new();
+    let mut output = String::new();
+    let mut current_tick = measure_start;
     let mut last_dynamic_level = initial_dynamic_level;
 
-    for (i, voice) in voices.voices.iter().enumerate() {
-        // Check if this voice has any notes in this measure
-        let has_notes_in_measure = voice.elements.iter().any(|e| {
-            let start = e.start_tick();
-            start >= measure_start && start < measure_end
-        });
+    // Filter notes in this measure and sort by start time
+    let mut notes_in_measure: Vec<&MidiNoteEvent> = notes
+        .iter()
+        .filter(|n| n.start_tick >= measure_start && n.start_tick < measure_end)
+        .collect();
+    notes_in_measure.sort_by_key(|n| (n.start_tick, n.pitch));
 
-        // For secondary voices (i > 0), skip if they have no notes in this measure
-        // They would just be rests, which is redundant with the primary voice
-        if i > 0 && !has_notes_in_measure {
+    if notes_in_measure.is_empty() {
+        return (generate_rest_for_duration(ticks_per_measure, tpq), last_dynamic_level);
+    }
+
+    // Group notes by start time (within tolerance) to form chords
+    const SIMULTANEOUS_TOLERANCE: u64 = 10;
+    let mut time_groups: Vec<Vec<&MidiNoteEvent>> = Vec::new();
+    let mut current_group: Vec<&MidiNoteEvent> = Vec::new();
+    let mut current_start: Option<u64> = None;
+
+    for note in &notes_in_measure {
+        match current_start {
+            Some(start) if note.start_tick <= start + SIMULTANEOUS_TOLERANCE => {
+                current_group.push(note);
+            }
+            _ => {
+                if !current_group.is_empty() {
+                    time_groups.push(current_group);
+                }
+                current_group = vec![note];
+                current_start = Some(note.start_tick);
+            }
+        }
+    }
+    if !current_group.is_empty() {
+        time_groups.push(current_group);
+    }
+
+    // Convert time groups to NoteUnits (chords or single notes)
+    let mut note_units: Vec<NoteUnit> = Vec::new();
+
+    for (group_idx, group) in time_groups.iter().enumerate() {
+        let group_start = group.first().map(|n| n.start_tick).unwrap_or(measure_start);
+
+        // Calculate end tick - use the shortest note in the group for the chord duration
+        // Or look at the next group to determine actual duration
+        let min_end = group.iter().map(|n| n.end_tick).min().unwrap_or(measure_end);
+        let next_start = time_groups.get(group_idx + 1)
+            .and_then(|g| g.first())
+            .map(|n| n.start_tick);
+
+        let elem_end = match next_start {
+            Some(ns) if ns < min_end => ns,
+            _ => min_end.min(measure_end),
+        };
+
+        // Handle zero-duration
+        let elem_end = if elem_end <= group_start {
+            (group_start + tpq as u64 / 4).min(measure_end)
+        } else {
+            elem_end
+        };
+
+        if elem_end <= group_start {
             continue;
         }
 
-        let (voice_str, new_dynamic) = generate_voice_measure(voice, measure_start, measure_end, tpq, ticks_per_measure, last_dynamic_level);
-        voice_strings.push(voice_str);
-        // Only track dynamic from primary voice
-        if i == 0 {
-            last_dynamic_level = new_dynamic;
+        let duration_ticks = elem_end - group_start;
+        let quantized = ticks_to_duration(duration_ticks, tpq);
+        let avg_velocity = (group.iter().map(|n| n.velocity as u32).sum::<u32>() / group.len() as u32) as u8;
+
+        if group.len() == 1 {
+            note_units.push(NoteUnit {
+                pitch_str: midi_to_gen_pitch(group[0].pitch),
+                duration: quantized,
+                start_tick: group_start,
+                end_tick: elem_end,
+                velocity: group[0].velocity,
+            });
+        } else {
+            // Multiple notes - create chord
+            let mut chord_str = String::from("(");
+            let mut sorted_group = group.clone();
+            sorted_group.sort_by_key(|n| n.pitch);
+            for (i, note) in sorted_group.iter().enumerate() {
+                if i > 0 {
+                    chord_str.push(' ');
+                }
+                chord_str.push_str(&midi_to_gen_pitch(note.pitch));
+            }
+            chord_str.push(')');
+            note_units.push(NoteUnit {
+                pitch_str: chord_str,
+                duration: quantized,
+                start_tick: group_start,
+                end_tick: elem_end,
+                velocity: avg_velocity,
+            });
         }
     }
 
-    // Join voices with && syntax
-    let result = if voice_strings.len() == 1 {
-        voice_strings[0].clone()
-    } else {
-        let mut result = voice_strings[0].clone();
-        for voice_str in voice_strings.iter().skip(1) {
-            result.push_str(&format!("\n&& {}", voice_str));
-        }
-        result
-    };
+    // Group consecutive notes with same groupable duration
+    let grouped = group_consecutive_notes(note_units);
 
-    (result, last_dynamic_level)
+    // Output the grouped notes
+    for group in grouped {
+        let group_start = group.first().map(|n| n.start_tick).unwrap_or(measure_start);
+
+        // Fill gap with rests if needed
+        if group_start > current_tick {
+            let gap = group_start - current_tick;
+            if !output.is_empty() {
+                output.push(' ');
+            }
+            output.push_str(&generate_rest_for_duration(gap, tpq));
+            current_tick = group_start;
+        }
+
+        // Handle dynamics for first note in group
+        let velocity = group.first().map(|n| n.velocity).unwrap_or(80);
+        let current_dynamic_level = velocity_to_dynamic_level(velocity);
+        if last_dynamic_level.is_none() || current_dynamic_level != last_dynamic_level.unwrap() {
+            let dynamic = velocity_to_dynamic(velocity);
+            if !output.is_empty() {
+                output.push(' ');
+            }
+            output.push_str(dynamic);
+            last_dynamic_level = Some(current_dynamic_level);
+        } else if !output.is_empty() {
+            output.push(' ');
+        }
+
+        // Output the group
+        if group.len() == 1 {
+            let note = &group[0];
+            output.push_str(&note.pitch_str);
+            output.push_str(&duration_to_gen_suffix(&note.duration));
+            current_tick = note.end_tick;
+        } else {
+            // Multiple notes - use bracket notation
+            let first = &group[0];
+            output.push('[');
+            for (i, note) in group.iter().enumerate() {
+                if i > 0 {
+                    output.push(' ');
+                }
+                output.push_str(&note.pitch_str);
+            }
+            output.push(']');
+            output.push_str(&duration_to_gen_suffix(&first.duration));
+            current_tick = group.last().map(|n| n.end_tick).unwrap_or(current_tick);
+        }
+    }
+
+    // Fill remaining time with rests
+    if current_tick < measure_end {
+        let gap = measure_end - current_tick;
+        if !output.is_empty() {
+            output.push(' ');
+        }
+        output.push_str(&generate_rest_for_duration(gap, tpq));
+    }
+
+    (output, last_dynamic_level)
 }
 
 /// Represents a groupable unit for bracket notation
@@ -375,154 +497,6 @@ impl GroupKey {
         // Only tuplets have a group size limit
         self.tuplet.map(|t| t as usize)
     }
-}
-
-/// Generate a single voice's content for a measure
-/// Returns (measure_string, last_dynamic_level) so dynamics can persist across measures
-fn generate_voice_measure(
-    voice: &super::voice_separator::Voice,
-    measure_start: u64,
-    measure_end: u64,
-    tpq: u16,
-    ticks_per_measure: u64,
-    initial_dynamic_level: Option<u8>,
-) -> (String, Option<u8>) {
-    let mut output = String::new();
-    let mut current_tick = measure_start;
-    let mut last_dynamic_level = initial_dynamic_level;
-
-    // Filter elements in this measure
-    let elements_in_measure: Vec<_> = voice
-        .elements
-        .iter()
-        .filter(|e| {
-            let start = e.start_tick();
-            start >= measure_start && start < measure_end
-        })
-        .collect();
-
-    if elements_in_measure.is_empty() {
-        // Empty voice for this measure - fill with rest
-        return (generate_rest_for_duration(ticks_per_measure, tpq), last_dynamic_level);
-    }
-
-    // First pass: convert elements to NoteUnits with quantized durations
-    let mut note_units: Vec<NoteUnit> = Vec::new();
-    for (idx, element) in elements_in_measure.iter().enumerate() {
-        let elem_start = element.start_tick();
-        let mut elem_end = element.end_tick().min(measure_end);
-
-        // Handle zero-duration notes
-        if elem_end <= elem_start {
-            if let Some(next_elem) = elements_in_measure.get(idx + 1) {
-                elem_end = next_elem.start_tick().min(measure_end);
-            } else {
-                elem_end = (elem_start + tpq as u64 / 2).min(measure_end);
-            }
-            if elem_end <= elem_start {
-                continue;
-            }
-        }
-
-        let duration_ticks = elem_end - elem_start;
-        let quantized = ticks_to_duration(duration_ticks, tpq);
-
-        match element {
-            ChordOrNote::Note(note) => {
-                note_units.push(NoteUnit {
-                    pitch_str: midi_to_gen_pitch(note.pitch),
-                    duration: quantized,
-                    start_tick: elem_start,
-                    end_tick: elem_end,
-                    velocity: note.velocity,
-                });
-            }
-            ChordOrNote::Chord(notes) => {
-                // For chords, create a chord string
-                let mut chord_str = String::from("(");
-                for (i, note) in notes.iter().enumerate() {
-                    if i > 0 {
-                        chord_str.push(' ');
-                    }
-                    chord_str.push_str(&midi_to_gen_pitch(note.pitch));
-                }
-                chord_str.push(')');
-                note_units.push(NoteUnit {
-                    pitch_str: chord_str,
-                    duration: quantized,
-                    start_tick: elem_start,
-                    end_tick: elem_end,
-                    velocity: element.velocity(),
-                });
-            }
-        }
-    }
-
-    // Second pass: group consecutive notes with same groupable duration
-    let grouped = group_consecutive_notes(note_units);
-
-    // Third pass: output the grouped notes
-    for group in grouped {
-        let group_start = group.first().map(|n| n.start_tick).unwrap_or(measure_start);
-
-        // Fill gap with rests if needed
-        if group_start > current_tick {
-            let gap = group_start - current_tick;
-            if !output.is_empty() {
-                output.push(' ');
-            }
-            output.push_str(&generate_rest_for_duration(gap, tpq));
-            current_tick = group_start;
-        }
-
-        // Handle dynamics for first note in group
-        let velocity = group.first().map(|n| n.velocity).unwrap_or(80);
-        let current_dynamic_level = velocity_to_dynamic_level(velocity);
-        if last_dynamic_level.is_none() || current_dynamic_level != last_dynamic_level.unwrap() {
-            let dynamic = velocity_to_dynamic(velocity);
-            if !output.is_empty() {
-                output.push(' ');
-            }
-            output.push_str(dynamic);
-            last_dynamic_level = Some(current_dynamic_level);
-        } else if !output.is_empty() {
-            output.push(' ');
-        }
-
-        // Output the group
-        if group.len() == 1 {
-            // Single note - output normally
-            let note = &group[0];
-            output.push_str(&note.pitch_str);
-            output.push_str(&duration_to_gen_suffix(&note.duration));
-            current_tick = note.end_tick;
-        } else {
-            // Multiple notes - use bracket notation
-            let first = &group[0];
-            output.push('[');
-            for (i, note) in group.iter().enumerate() {
-                if i > 0 {
-                    output.push(' ');
-                }
-                output.push_str(&note.pitch_str);
-            }
-            output.push(']');
-            // Add the shared suffix (tuplet marker + duration)
-            output.push_str(&duration_to_gen_suffix(&first.duration));
-            current_tick = group.last().map(|n| n.end_tick).unwrap_or(current_tick);
-        }
-    }
-
-    // Fill remaining time with rests
-    if current_tick < measure_end {
-        let gap = measure_end - current_tick;
-        if !output.is_empty() {
-            output.push(' ');
-        }
-        output.push_str(&generate_rest_for_duration(gap, tpq));
-    }
-
-    (output, last_dynamic_level)
 }
 
 /// Group consecutive notes that have the same groupable duration type
