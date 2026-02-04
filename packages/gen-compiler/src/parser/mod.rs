@@ -311,6 +311,8 @@ impl Parser {
         // Track which lines correspond to which (part_index, staff) for subsequent measures
         let mut line_to_part_staff: Vec<(usize, Option<Staff>)> = Vec::new();
         let mut current_measure_num: usize;
+        // Track pending tie_stop state per (part_index, staff) - for ties across measures
+        let mut pending_tie_stops: HashMap<(usize, Option<Staff>), bool> = HashMap::new();
 
         self.skip_whitespace_and_newlines();
 
@@ -331,11 +333,12 @@ impl Parser {
                     }
                 })?;
 
-                // Parse the measure content for this part/staff
-                let (measure_opt, _, _) = self.parse_measure(false, None)?;
-
-                // Check if this is a grand staff instrument with a staff qualifier
+                // Check if this is a grand staff instrument with a staff qualifier (needed before parsing)
                 let staff_enum = staff_name.as_ref().and_then(|s| Staff::from_str(s));
+
+                // For measure 1, pending_tie_stop is always false (no previous measure)
+                // Parse the measure content for this part/staff
+                let (measure_opt, new_pending_tie_stop, _) = self.parse_measure(false, None)?;
 
                 // For grand staff instruments, check if we already have this instrument
                 if instrument.is_grand_staff() && staff_enum.is_some() {
@@ -374,6 +377,8 @@ impl Parser {
                                     parts[part_idx].measures.push(new_measure);
                                 }
                                 line_to_part_staff.push((part_idx, Some(staff)));
+                                // Store tie state for this part/staff
+                                pending_tie_stops.insert((part_idx, Some(staff)), new_pending_tie_stop);
                             }
                             Staff::Bass => {
                                 // Add bass to existing part's last measure
@@ -383,6 +388,8 @@ impl Parser {
                                     }
                                 }
                                 line_to_part_staff.push((part_idx, Some(staff)));
+                                // Store tie state for this part/staff
+                                pending_tie_stops.insert((part_idx, Some(staff)), new_pending_tie_stop);
                             }
                         }
                     } else {
@@ -418,6 +425,8 @@ impl Parser {
                         let part_idx = parts.len();
                         part_map.insert(instrument_name.clone(), part_idx);
                         line_to_part_staff.push((part_idx, Some(staff)));
+                        // Store tie state for this part/staff
+                        pending_tie_stops.insert((part_idx, Some(staff)), new_pending_tie_stop);
 
                         parts.push(Part {
                             instrument,
@@ -452,6 +461,8 @@ impl Parser {
 
                     let part_idx = parts.len();
                     line_to_part_staff.push((part_idx, None));
+                    // Store tie state for this part (no staff)
+                    pending_tie_stops.insert((part_idx, None), new_pending_tie_stop);
                     parts.push(part);
                 }
 
@@ -623,8 +634,14 @@ impl Parser {
                     line_to_part_staff[line_idx].clone()
                 };
 
+                // Look up pending tie state for this part/staff
+                let pending_tie = pending_tie_stops.get(&(part_idx, staff_opt.clone())).copied().unwrap_or(false);
+
                 // Parse the measure content for this line
-                let (measure_opt, _, _) = self.parse_measure(false, None)?;
+                let (measure_opt, new_pending_tie_stop, _) = self.parse_measure(pending_tie, None)?;
+
+                // Update pending tie state for this part/staff
+                pending_tie_stops.insert((part_idx, staff_opt.clone()), new_pending_tie_stop);
 
                 if let Some(measure) = measure_opt {
                     parsed_any = true;
@@ -1886,13 +1903,21 @@ impl Parser {
     }
 
     /// Parse accidental AFTER the note name
-    /// Examples: # (sharp), b (flat), % (force natural)
+    /// Examples: # (sharp), ## (double sharp), b (flat), bb (double flat), % (force natural)
     fn parse_accidental(&mut self) -> Accidental {
         if let Some(t) = self.current() {
             match &t.token {
+                Token::DoubleSharp => {
+                    self.advance();
+                    Accidental::DoubleSharp
+                }
                 Token::Sharp => {
                     self.advance();
                     Accidental::Sharp
+                }
+                Token::DoubleFlat => {
+                    self.advance();
+                    Accidental::DoubleFlat
                 }
                 Token::Flat => {
                     self.advance();
@@ -4504,6 +4529,92 @@ time-signature: 4/4
             assert_eq!(n.name, NoteName::D, "First note of treble 2 should be D");
         } else {
             panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_multipart_tie_across_measures() {
+        // Test tie across measures in multi-part (piano) score
+        let source = r#"@part:piano:treble  $o
+@part:piano:bass    Go-
+
+$o
+Go
+"#;
+        let score = parse(source).unwrap();
+
+        // Should have 1 part (piano) with 2 measures
+        assert_eq!(score.parts.len(), 1);
+        let piano = &score.parts[0];
+        assert_eq!(piano.measures.len(), 2);
+
+        // Measure 1: bass should have G with tie_start
+        let m1 = &piano.measures[0];
+        let bass1 = m1.bass_elements.as_ref().expect("Measure 1 should have bass elements");
+        assert_eq!(bass1.len(), 1);
+        if let Element::Note(n) = &bass1[0] {
+            assert_eq!(n.name, NoteName::G);
+            assert!(n.tie_start, "Bass note in measure 1 should have tie_start");
+            assert!(!n.tie_stop, "Bass note in measure 1 should not have tie_stop");
+        } else {
+            panic!("Expected note in bass");
+        }
+
+        // Measure 2: bass should have G with tie_stop
+        let m2 = &piano.measures[1];
+        let bass2 = m2.bass_elements.as_ref().expect("Measure 2 should have bass elements");
+        assert_eq!(bass2.len(), 1);
+        if let Element::Note(n) = &bass2[0] {
+            assert_eq!(n.name, NoteName::G);
+            assert!(!n.tie_start, "Bass note in measure 2 should not have tie_start");
+            assert!(n.tie_stop, "Bass note in measure 2 should have tie_stop");
+        } else {
+            panic!("Expected note in bass");
+        }
+    }
+
+    #[test]
+    fn test_multipart_chord_tie_across_measures() {
+        // Test chord tie across measures in multi-part (piano) score
+        let source = r#"@part:piano:treble  $o
+@part:piano:bass    (_G G)o-
+
+$o
+(_G G)o
+"#;
+        let score = parse(source).unwrap();
+
+        // Should have 1 part (piano) with 2 measures
+        assert_eq!(score.parts.len(), 1);
+        let piano = &score.parts[0];
+        assert_eq!(piano.measures.len(), 2);
+
+        // Measure 1: bass should have chord with tie_start on all notes
+        let m1 = &piano.measures[0];
+        let bass1 = m1.bass_elements.as_ref().expect("Measure 1 should have bass elements");
+        assert_eq!(bass1.len(), 1);
+        if let Element::Chord { notes, .. } = &bass1[0] {
+            assert_eq!(notes.len(), 2);
+            for (i, note) in notes.iter().enumerate() {
+                assert!(note.tie_start, "Note {} in chord (measure 1) should have tie_start", i);
+                assert!(!note.tie_stop, "Note {} in chord (measure 1) should not have tie_stop", i);
+            }
+        } else {
+            panic!("Expected chord in bass");
+        }
+
+        // Measure 2: bass should have chord with tie_stop on all notes
+        let m2 = &piano.measures[1];
+        let bass2 = m2.bass_elements.as_ref().expect("Measure 2 should have bass elements");
+        assert_eq!(bass2.len(), 1);
+        if let Element::Chord { notes, .. } = &bass2[0] {
+            assert_eq!(notes.len(), 2);
+            for (i, note) in notes.iter().enumerate() {
+                assert!(!note.tie_start, "Note {} in chord (measure 2) should not have tie_start", i);
+                assert!(note.tie_stop, "Note {} in chord (measure 2) should have tie_stop", i);
+            }
+        } else {
+            panic!("Expected chord in bass");
         }
     }
 }

@@ -986,7 +986,7 @@ fn write_grand_staff_measure<W: std::io::Write>(
                 writer,
                 element,
                 *beam_state,
-                0,  // No octave shift for piano
+                -1,  // Bass clef octave shift (notes interpreted one octave down)
                 key_signature,
                 None,
                 Clef::Bass,
@@ -1028,7 +1028,7 @@ fn write_grand_staff_measure<W: std::io::Write>(
                     writer,
                     element,
                     *beam_state,
-                    0,
+                    -1,  // Bass clef octave shift
                     key_signature,
                     None,
                     Clef::Bass,
@@ -1598,7 +1598,7 @@ fn write_chord_group<W: std::io::Write>(
         let pitch_key = (note.name, note.octave);
         let (effective_accidental, should_display_accidental) = match note.accidental {
             // Explicit accidental: use it, update state, and display it
-            Accidental::Sharp | Accidental::Flat => {
+            Accidental::Sharp | Accidental::Flat | Accidental::DoubleSharp | Accidental::DoubleFlat => {
                 accidental_state.insert(pitch_key, note.accidental);
                 (note.accidental, true)
             }
@@ -1685,8 +1685,10 @@ fn write_chord_group<W: std::io::Write>(
         // When transposed, the accidental needs to reflect the transposed pitch, not the original
         if should_display_accidental {
             match final_alter {
+                2 => write_text_element(writer, "accidental", "double-sharp"),
                 1 => write_text_element(writer, "accidental", "sharp"),
                 -1 => write_text_element(writer, "accidental", "flat"),
+                -2 => write_text_element(writer, "accidental", "flat-flat"),
                 0 => {
                     // Only show natural if explicitly forced in original
                     if note.accidental == Accidental::ForceNatural {
@@ -1840,7 +1842,7 @@ fn write_note<W: std::io::Write>(
     let pitch_key = (note.name, note.octave);
     let (effective_accidental, should_display_accidental) = match note.accidental {
         // Explicit accidental: use it, update state, and display it
-        Accidental::Sharp | Accidental::Flat => {
+        Accidental::Sharp | Accidental::Flat | Accidental::DoubleSharp | Accidental::DoubleFlat => {
             accidental_state.insert(pitch_key, note.accidental);
             (note.accidental, true)
         }
@@ -2040,8 +2042,10 @@ fn write_note<W: std::io::Write>(
     // Use final_alter (post-transposition) to determine what to display
     if clef != Clef::Tab && should_display_accidental {
         match final_alter {
+            2 => write_text_element(writer, "accidental", "double-sharp"),
             1 => write_text_element(writer, "accidental", "sharp"),
             -1 => write_text_element(writer, "accidental", "flat"),
+            -2 => write_text_element(writer, "accidental", "flat-flat"),
             0 => {
                 // Only show natural if explicitly forced in original
                 if note.accidental == Accidental::ForceNatural {
@@ -2289,7 +2293,7 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
         // Determine the effective accidental using sticky accidental logic
         let pitch_key = (note.name, note.octave);
         let (effective_accidental, should_display_accidental) = match note.accidental {
-            Accidental::Sharp | Accidental::Flat => {
+            Accidental::Sharp | Accidental::Flat | Accidental::DoubleSharp | Accidental::DoubleFlat => {
                 accidental_state.insert(pitch_key, note.accidental);
                 (note.accidental, true)
             }
@@ -2361,8 +2365,10 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
         // Accidental - use final_alter (post-transposition) to determine what to display
         if should_display_accidental {
             match final_alter {
+                2 => write_text_element(writer, "accidental", "double-sharp"),
                 1 => write_text_element(writer, "accidental", "sharp"),
                 -1 => write_text_element(writer, "accidental", "flat"),
+                -2 => write_text_element(writer, "accidental", "flat-flat"),
                 0 => {
                     // Only show natural if explicitly forced in original
                     if note.accidental == Accidental::ForceNatural {
@@ -4086,7 +4092,7 @@ fn write_note_with_staff<W: std::io::Write>(
     // Determine the effective accidental using sticky accidental logic
     let pitch_key = (note.name, note.octave);
     let (effective_accidental, should_display_accidental) = match note.accidental {
-        Accidental::Sharp | Accidental::Flat => {
+        Accidental::Sharp | Accidental::Flat | Accidental::DoubleSharp | Accidental::DoubleFlat => {
             accidental_state.insert(pitch_key, note.accidental);
             (note.accidental, true)
         }
@@ -4182,8 +4188,10 @@ fn write_note_with_staff<W: std::io::Write>(
     // Accidental display
     if should_display_accidental {
         let acc_text = match note.accidental {
+            Accidental::DoubleSharp => "double-sharp",
             Accidental::Sharp => "sharp",
             Accidental::Flat => "flat",
+            Accidental::DoubleFlat => "flat-flat",
             Accidental::ForceNatural => "natural",
             _ => "",
         };
@@ -4378,7 +4386,7 @@ fn write_chord_group_with_staff<W: std::io::Write>(
         // Determine effective accidental
         let pitch_key = (note.name, note.octave);
         let (effective_accidental, should_display_accidental) = match note.accidental {
-            Accidental::Sharp | Accidental::Flat => {
+            Accidental::Sharp | Accidental::Flat | Accidental::DoubleSharp | Accidental::DoubleFlat => {
                 accidental_state.insert(pitch_key, note.accidental);
                 (note.accidental, true)
             }
@@ -4429,6 +4437,18 @@ fn write_chord_group_with_staff<W: std::io::Write>(
             write_text_element(writer, "staff", &staff_num.to_string());
         }
 
+        // Ties (for playback - must come before <type>)
+        if note.tie_start {
+            let mut tie = BytesStart::new("tie");
+            tie.push_attribute(("type", "start"));
+            writer.write_event(Event::Empty(tie)).unwrap();
+        }
+        if note.tie_stop {
+            let mut tie = BytesStart::new("tie");
+            tie.push_attribute(("type", "stop"));
+            writer.write_event(Event::Empty(tie)).unwrap();
+        }
+
         // Type
         write_text_element(writer, "type", duration.musicxml_type());
 
@@ -4464,8 +4484,10 @@ fn write_chord_group_with_staff<W: std::io::Write>(
         // Accidental display
         if should_display_accidental {
             let acc_text = match note.accidental {
+                Accidental::DoubleSharp => "double-sharp",
                 Accidental::Sharp => "sharp",
                 Accidental::Flat => "flat",
+                Accidental::DoubleFlat => "flat-flat",
                 Accidental::ForceNatural => "natural",
                 _ => "",
             };
@@ -4474,16 +4496,30 @@ fn write_chord_group_with_staff<W: std::io::Write>(
             }
         }
 
-        // Notations (slurs, tuplets) - only on first note of chord
-        if !is_chord_member {
-            let needs_notations = slur_start || slur_stop
-                || tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
+        // Notations (ties for each note, slurs/tuplets only on first note of chord)
+        let has_tie_notation = note.tie_start || note.tie_stop;
+        let has_slur_notation = !is_chord_member && (slur_start || slur_stop);
+        let has_tuplet_notation = !is_chord_member && tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
 
-            if needs_notations {
-                writer
-                    .write_event(Event::Start(BytesStart::new("notations")))
-                    .unwrap();
+        if has_tie_notation || has_slur_notation || has_tuplet_notation {
+            writer
+                .write_event(Event::Start(BytesStart::new("notations")))
+                .unwrap();
 
+            // Tied notations (for visual display) - on each note that has ties
+            if note.tie_start {
+                let mut tied = BytesStart::new("tied");
+                tied.push_attribute(("type", "start"));
+                writer.write_event(Event::Empty(tied)).unwrap();
+            }
+            if note.tie_stop {
+                let mut tied = BytesStart::new("tied");
+                tied.push_attribute(("type", "stop"));
+                writer.write_event(Event::Empty(tied)).unwrap();
+            }
+
+            // Slurs - only on first note
+            if !is_chord_member {
                 if slur_start {
                     let mut slur = BytesStart::new("slur");
                     slur.push_attribute(("type", "start"));
@@ -4510,11 +4546,11 @@ fn write_chord_group_with_staff<W: std::io::Write>(
                         writer.write_event(Event::Empty(tuplet_elem)).unwrap();
                     }
                 }
-
-                writer
-                    .write_event(Event::End(BytesEnd::new("notations")))
-                    .unwrap();
             }
+
+            writer
+                .write_event(Event::End(BytesEnd::new("notations")))
+                .unwrap();
         }
 
         writer

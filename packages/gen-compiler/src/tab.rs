@@ -431,7 +431,7 @@ pub fn to_tab(score: &Score) -> Tab {
                     // Update accidental state for this note
                     let pitch_key = (note.name, note.octave);
                     match note.accidental {
-                        crate::ast::Accidental::Sharp | crate::ast::Accidental::Flat => {
+                        crate::ast::Accidental::Sharp | crate::ast::Accidental::Flat | crate::ast::Accidental::DoubleSharp | crate::ast::Accidental::DoubleFlat => {
                             accidental_state.insert(pitch_key, note.accidental);
                         }
                         crate::ast::Accidental::ForceNatural => {
@@ -460,7 +460,7 @@ pub fn to_tab(score: &Score) -> Tab {
                             // Update accidental state for each chord note
                             let pitch_key = (n.name, n.octave);
                             match n.accidental {
-                                crate::ast::Accidental::Sharp | crate::ast::Accidental::Flat => {
+                                crate::ast::Accidental::Sharp | crate::ast::Accidental::Flat | crate::ast::Accidental::DoubleSharp | crate::ast::Accidental::DoubleFlat => {
                                     accidental_state.insert(pitch_key, n.accidental);
                                 }
                                 crate::ast::Accidental::ForceNatural => {

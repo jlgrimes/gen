@@ -68,7 +68,9 @@ pub enum Token {
 
     // Pitch modifiers
     Sharp,          // #
+    DoubleSharp,    // ##
     Flat,           // b
+    DoubleFlat,     // bb
     Natural,        // %
     Underscore,     // _
     Caret,          // ^
@@ -400,11 +402,23 @@ impl<'a> Lexer<'a> {
                 }
                 '#' => {
                     self.advance();
-                    Token::Sharp
+                    // Check for ## (double sharp)
+                    if let Some(&'#') = self.peek() {
+                        self.advance();
+                        Token::DoubleSharp
+                    } else {
+                        Token::Sharp
+                    }
                 }
                 'b' => {
                     self.advance();
-                    Token::Flat
+                    // Check for bb (double flat)
+                    if let Some(&'b') = self.peek() {
+                        self.advance();
+                        Token::DoubleFlat
+                    } else {
+                        Token::Flat
+                    }
                 }
                 '%' => {
                     self.advance();

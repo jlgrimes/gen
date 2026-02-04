@@ -457,16 +457,20 @@ pub enum Accidental {
     Natural,      // No accidental specified - follows key signature
     Sharp,        // #
     Flat,         // b
+    DoubleSharp,  // ##
+    DoubleFlat,   // bb
     ForceNatural, // % - explicitly show natural sign
 }
 
 impl Accidental {
     /// Convert accidental to semitone offset for pitch calculation.
-    /// Sharp = +1, Flat = -1, Natural/ForceNatural = 0
+    /// DoubleSharp = +2, Sharp = +1, Flat = -1, DoubleFlat = -2, Natural/ForceNatural = 0
     pub fn to_semitone_offset(&self) -> i8 {
         match self {
+            Accidental::DoubleSharp => 2,
             Accidental::Sharp => 1,
             Accidental::Flat => -1,
+            Accidental::DoubleFlat => -2,
             Accidental::Natural | Accidental::ForceNatural => 0,
         }
     }
@@ -759,7 +763,7 @@ impl Note {
         // 3. Fall back to key signature
         let pitch_key = (self.name, self.octave);
         let effective_accidental = match self.accidental {
-            Accidental::Sharp | Accidental::Flat => self.accidental,
+            Accidental::Sharp | Accidental::Flat | Accidental::DoubleSharp | Accidental::DoubleFlat => self.accidental,
             Accidental::ForceNatural => Accidental::Natural,
             Accidental::Natural => {
                 // Check sticky accidentals first, then key signature
@@ -929,7 +933,7 @@ impl InstrumentGroup {
 }
 
 /// Staff designation for grand staff instruments (piano)
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Staff {
     Treble, // Staff 1 - upper staff (right hand for piano)
     Bass,   // Staff 2 - lower staff (left hand for piano)

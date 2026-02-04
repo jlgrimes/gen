@@ -72,7 +72,7 @@ fn update_accidental_state(
 ) {
     let pitch_key = (note.name, note.octave);
     match note.accidental {
-        Accidental::Sharp | Accidental::Flat => {
+        Accidental::Sharp | Accidental::Flat | Accidental::DoubleSharp | Accidental::DoubleFlat => {
             state.insert(pitch_key, note.accidental);
         }
         Accidental::ForceNatural => {
@@ -112,12 +112,23 @@ struct NoteContext<'a> {
 /// - tie_stop && tie_start: Middle of tied group - extend duration
 /// - tie_stop && !tie_start: End of tied group - extend and remove tracking
 /// - neither: Regular note - create normally
+/// Key for tracking pending ties: (part_idx, staff_idx, midi_note)
+/// This allows ties to be tracked separately per staff, so a rest in one staff
+/// doesn't clear ties from another staff (important for grand staff instruments).
+type TieKey = (usize, usize, u8);
+
+/// Clear pending ties for a specific part and staff.
+/// This is called when a rest is encountered, which breaks any pending ties on that staff.
+fn clear_ties_for_staff(pending_ties: &mut HashMap<TieKey, (usize, f64)>, part_idx: usize, staff_idx: usize) {
+    pending_ties.retain(|&(p, s, _), _| p != part_idx || s != staff_idx);
+}
+
 fn process_note_with_ties(
     note: &Note,
     ctx: &NoteContext,
     note_index: &mut usize,
     notes: &mut Vec<PlaybackNote>,
-    pending_ties: &mut HashMap<u8, (usize, f64)>,
+    pending_ties: &mut HashMap<TieKey, (usize, f64)>,
 ) {
     // Calculate MIDI notes
     let base_midi = note.to_midi_note(ctx.current_key, ctx.base_octave_shift, ctx.accidental_state);
@@ -128,6 +139,9 @@ fn process_note_with_ties(
     let beat_in_measure = ctx.current_time - ctx.measure_start_time;
     // Key format: partIdx_staffIdx_midiNote_timestamp
     let osmd_match_key = format!("{}_{}_{:.3}_{:.3}", ctx.part_idx, ctx.staff_idx, display_midi, ctx.osmd_quarter_time);
+
+    // Tie key includes part and staff to prevent cross-staff interference
+    let tie_key: TieKey = (ctx.part_idx, ctx.staff_idx, midi_note);
 
     if note.tie_start && !note.tie_stop {
         // Start of a tied group - create note and track it
@@ -147,16 +161,16 @@ fn process_note_with_ties(
             instrument: ctx.instrument.clone(),
         });
         *note_index += 1;
-        pending_ties.insert(midi_note, (note_idx, ctx.duration));
+        pending_ties.insert(tie_key, (note_idx, ctx.duration));
     } else if note.tie_stop && note.tie_start {
         // Middle of a tied group - extend the first note's duration
-        if let Some((idx, accumulated)) = pending_ties.get(&midi_note).copied() {
+        if let Some((idx, accumulated)) = pending_ties.get(&tie_key).copied() {
             notes[idx].duration = accumulated + ctx.duration;
-            pending_ties.insert(midi_note, (idx, accumulated + ctx.duration));
+            pending_ties.insert(tie_key, (idx, accumulated + ctx.duration));
         }
     } else if note.tie_stop && !note.tie_start {
         // End of a tied group - extend the first note's duration
-        if let Some((idx, accumulated)) = pending_ties.remove(&midi_note) {
+        if let Some((idx, accumulated)) = pending_ties.remove(&tie_key) {
             notes[idx].duration = accumulated + ctx.duration;
         }
     } else {
@@ -176,7 +190,7 @@ fn process_note_with_ties(
             instrument: ctx.instrument.clone(),
         });
         *note_index += 1;
-        pending_ties.remove(&midi_note);
+        pending_ties.remove(&tie_key);
     }
 }
 
@@ -485,8 +499,8 @@ pub fn generate_playback_data(
     let mut chords = Vec::new();
     let mut tempo_changes = Vec::new();
     let mut current_key = score.metadata.key_signature.clone();
-    // Track pending ties by MIDI note: maps midi_note -> (note index in notes vec, accumulated duration)
-    let mut pending_ties: std::collections::HashMap<u8, (usize, f64)> = std::collections::HashMap::new();
+    // Track pending ties by (part_idx, staff_idx, midi_note) -> (note index in notes vec, accumulated duration)
+    let mut pending_ties: std::collections::HashMap<TieKey, (usize, f64)> = std::collections::HashMap::new();
     let mut note_index = 0usize;
     // Track current velocity (persists until next dynamic marking)
     let mut current_velocity: u8 = 80; // Default to mf
@@ -589,8 +603,8 @@ pub fn generate_playback_data(
                     if let Some(chord_ann) = chord {
                         process_chord_annotation(chord_ann, current_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                     }
-                    // Rests just advance time, clear any pending ties
-                    pending_ties.clear();
+                    // Rests just advance time, clear any pending ties for this staff
+                    clear_ties_for_staff(&mut pending_ties, 0, 0);
                 }
                 Element::Chord { notes: chord_notes, dynamic, .. } => {
                     // Update velocity if this chord has a dynamic marking
@@ -672,8 +686,8 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
     for (part_idx, part) in score.parts.iter().enumerate() {
         let mut current_time = 0.0;
         let mut current_key = score.metadata.key_signature.clone();
-        // Track pending ties by MIDI note: maps midi_note -> (note index in notes vec, accumulated duration)
-        let mut pending_ties: std::collections::HashMap<u8, (usize, f64)> = std::collections::HashMap::new();
+        // Track pending ties by (part_idx, staff_idx, midi_note) -> (note index in notes vec, accumulated duration)
+        let mut pending_ties: std::collections::HashMap<TieKey, (usize, f64)> = std::collections::HashMap::new();
         // Track current velocity per part (persists until next dynamic marking)
         let mut current_velocity: u8 = 80; // Default to mf
 
@@ -790,7 +804,8 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 if let Some(chord_ann) = chord {
                                     process_chord_annotation(chord_ann, treble_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                                 }
-                                pending_ties.clear();
+                                // Only clear ties for treble staff (staff_idx 0), not bass
+                                clear_ties_for_staff(&mut pending_ties, part_idx, 0);
                             }
                             Element::Chord { notes: chord_notes, dynamic, .. } => {
                                 if let Some(vel) = dynamic.to_velocity() {
@@ -851,12 +866,15 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 }
                                 update_accidental_state(note, &mut bass_accidental_state);
 
+                                // Bass clef octave shift: -1 octave = -12 semitones
+                                let bass_octave_semitones = octave_semitones - 12;
+
                                 let ctx = NoteContext {
                                     current_key: &current_key,
                                     accidental_state: &bass_accidental_state,
                                     base_octave_shift: 0,
-                                    playback_semitone_offset: octave_semitones + written_notation_offset as i16,
-                                    display_semitone_offset: octave_semitones,
+                                    playback_semitone_offset: bass_octave_semitones + written_notation_offset as i16,
+                                    display_semitone_offset: bass_octave_semitones,
                                     current_time: bass_time,
                                     measure_start_time,
                                     measure_number,
@@ -874,20 +892,23 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 if let Some(chord_ann) = chord {
                                     process_chord_annotation(chord_ann, bass_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                                 }
-                                pending_ties.clear();
+                                // Only clear ties for bass staff (staff_idx 1), not treble
+                                clear_ties_for_staff(&mut pending_ties, part_idx, 1);
                             }
                             Element::Chord { notes: chord_notes, dynamic, .. } => {
                                 if let Some(vel) = dynamic.to_velocity() {
                                     current_velocity = vel;
                                 }
+                                // Bass clef octave shift: -1 octave = -12 semitones
+                                let bass_octave_semitones = octave_semitones - 12;
                                 for note in chord_notes {
                                     update_accidental_state(note, &mut bass_accidental_state);
                                     let ctx = NoteContext {
                                         current_key: &current_key,
                                         accidental_state: &bass_accidental_state,
                                         base_octave_shift: 0,
-                                        playback_semitone_offset: octave_semitones + written_notation_offset as i16,
-                                        display_semitone_offset: octave_semitones,
+                                        playback_semitone_offset: bass_octave_semitones + written_notation_offset as i16,
+                                        display_semitone_offset: bass_octave_semitones,
                                         current_time: bass_time,
                                         measure_start_time,
                                         measure_number,
@@ -964,7 +985,8 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         if let Some(chord_ann) = chord {
                             process_chord_annotation(chord_ann, current_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                         }
-                        pending_ties.clear();
+                        // Clear ties for this part's staff
+                        clear_ties_for_staff(&mut pending_ties, part_idx, 0);
                     }
                     Element::Chord { notes: chord_notes, dynamic, .. } => {
                         // Update velocity if this chord has a dynamic marking
