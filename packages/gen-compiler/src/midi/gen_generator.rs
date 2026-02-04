@@ -135,10 +135,10 @@ fn generate_piano_source(score: &MidiScore, options: &MidiConvertOptions) -> Str
     let treble_measures = generate_track_measures_with_metadata(&treble_track, tpq, ticks_per_measure, num_measures, Some(&score.metadata));
     let bass_measures = generate_track_measures(&bass_track, tpq, ticks_per_measure, num_measures);
 
-    // Output with @part:piano syntax
+    // Output with @part:piano:treble and @part:piano:bass syntax
     // First measure with both parts
-    output.push_str(&format!("@part:piano {}\n", treble_measures[0]));
-    output.push_str(&format!("@clef:bass {}\n", bass_measures[0]));
+    output.push_str(&format!("@part:piano:treble {}\n", treble_measures[0]));
+    output.push_str(&format!("@part:piano:bass {}\n", bass_measures[0]));
 
     // Subsequent measures
     for measure_idx in 1..num_measures {
@@ -435,7 +435,8 @@ fn generate_measure_simple(
         if group.len() == 1 {
             let note = &group[0];
             output.push_str(&note.pitch_str);
-            output.push_str(&duration_to_gen_suffix(&note.duration));
+            // Single notes should never have triplet markers - output without tuplet
+            output.push_str(&duration_to_gen_suffix_no_tuplet(&note.duration));
             current_tick = note.end_tick;
         } else {
             // Multiple notes - use bracket notation
@@ -662,6 +663,28 @@ fn duration_to_gen_suffix(quantized: &QuantizedDuration) -> String {
     }
 
     // Add duration suffix
+    suffix.push_str(match quantized.duration {
+        Duration::Whole => "o",
+        Duration::Half => "p",
+        Duration::Quarter => "",
+        Duration::Eighth => "/",
+        Duration::Sixteenth => "//",
+        Duration::ThirtySecond => "///",
+    });
+
+    if quantized.dotted {
+        suffix.push('*');
+    }
+
+    suffix
+}
+
+/// Convert quantized duration to Gen suffix WITHOUT tuplet marker
+/// Used for single notes where triplet notation doesn't apply
+fn duration_to_gen_suffix_no_tuplet(quantized: &QuantizedDuration) -> String {
+    let mut suffix = String::new();
+
+    // Add duration suffix (no tuplet marker for single notes)
     suffix.push_str(match quantized.duration {
         Duration::Whole => "o",
         Duration::Half => "p",
