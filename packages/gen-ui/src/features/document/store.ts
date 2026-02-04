@@ -25,16 +25,16 @@ interface DocumentActions {
   setGenSource: (source: string) => void;
 
   // Document operations
-  newDocument: () => boolean;
+  newDocument: (skipConfirmation?: boolean) => boolean;
   saveDocument: () => Promise<void>;
-  selectDocument: (doc: UserDocument) => boolean;
+  selectDocument: (doc: UserDocument, skipConfirmation?: boolean) => boolean;
   deleteDocument: (id: string) => Promise<void>;
   importDocument: () => Promise<void>;
   importMidi: () => Promise<void>;
   importMidiFromFile: (file: File, options: MidiImportOptions) => Promise<void>;
 
   // Example operations
-  selectExample: (example: ScoreInfo) => boolean;
+  selectExample: (example: ScoreInfo, skipConfirmation?: boolean) => boolean;
 
   // Internal helpers
   confirmUnsavedChanges: (action: string) => boolean;
@@ -80,8 +80,8 @@ export const useDocumentStore = create<DocumentStore>((set, get) => ({
   },
 
   // Create new empty document
-  newDocument: () => {
-    if (!get().confirmUnsavedChanges('Create new document')) {
+  newDocument: (skipConfirmation = false) => {
+    if (!skipConfirmation && !get().confirmUnsavedChanges('Create new document')) {
       return false;
     }
     set({
@@ -124,8 +124,8 @@ export const useDocumentStore = create<DocumentStore>((set, get) => ({
   },
 
   // Select and load a user document
-  selectDocument: (doc) => {
-    if (!get().confirmUnsavedChanges('Load document')) {
+  selectDocument: (doc, skipConfirmation = false) => {
+    if (!skipConfirmation && !get().confirmUnsavedChanges('Load document')) {
       return false;
     }
     set({
@@ -213,8 +213,8 @@ export const useDocumentStore = create<DocumentStore>((set, get) => ({
   },
 
   // Select and load an example
-  selectExample: (example) => {
-    if (!get().confirmUnsavedChanges('Load example')) {
+  selectExample: (example, skipConfirmation = false) => {
+    if (!skipConfirmation && !get().confirmUnsavedChanges('Load example')) {
       return false;
     }
     set({

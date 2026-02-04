@@ -17,7 +17,21 @@ import {
 } from 'lucide-react';
 import { useDocumentStore } from './store';
 import { MidiImportDialog, type MidiImportMode } from '@/components/MidiImportDialog';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import type { ScoreInfo, UserDocument } from './types';
+
+// Type for pending actions that require confirmation
+type PendingAction =
+  | { type: 'selectDocument'; doc: UserDocument }
+  | { type: 'selectExample'; example: ScoreInfo }
+  | { type: 'newDocument' };
 
 // Props reduced from 17 to 4 - only layout/callback props remain
 interface SidebarProps {
@@ -256,11 +270,42 @@ export function Sidebar({
     () => new Set(),
   );
   const [midiDialogOpen, setMidiDialogOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
 
   // Derived state
   const hasUnsavedNewDocument = !currentDocument && !selectedExample && isDirty;
   const isUnsavedNewDocumentActive = !currentDocument && !selectedExample;
   const hasMidiImport = !!storage?.convertMidiData;
+
+  // Execute a pending action (called when user confirms)
+  const executePendingAction = (action: PendingAction) => {
+    switch (action.type) {
+      case 'selectDocument':
+        selectDocument(action.doc, true); // skip confirmation, already confirmed
+        onClose?.();
+        break;
+      case 'selectExample':
+        selectExample(action.example, true); // skip confirmation, already confirmed
+        onClose?.();
+        break;
+      case 'newDocument':
+        newDocument(true); // skip confirmation, already confirmed
+        onClose?.();
+        break;
+    }
+  };
+
+  // Handle confirmation dialog result
+  const handleConfirmDiscard = () => {
+    if (pendingAction) {
+      executePendingAction(pendingAction);
+    }
+    setPendingAction(null);
+  };
+
+  const handleCancelDiscard = () => {
+    setPendingAction(null);
+  };
 
   // Handle MIDI import from dialog
   const handleMidiImport = async (file: File, mode: MidiImportMode) => {
@@ -295,28 +340,91 @@ export function Sidebar({
     });
   };
 
-  const handleDocumentSelectAndClose = (doc: UserDocument) => {
-    if (selectDocument(doc)) {
+  // Handlers that check for unsaved changes and show confirmation dialog
+  const handleDocumentSelectWithClose = (doc: UserDocument) => {
+    if (isDirty) {
+      setPendingAction({ type: 'selectDocument', doc });
+    } else {
+      selectDocument(doc, true);
       onClose?.();
     }
   };
 
-  const handleExampleSelectAndClose = (score: ScoreInfo) => {
-    if (selectExample(score)) {
+  const handleDocumentSelectNoClose = (doc: UserDocument) => {
+    if (isDirty) {
+      setPendingAction({ type: 'selectDocument', doc });
+    } else {
+      selectDocument(doc, true);
+    }
+  };
+
+  const handleExampleSelectWithClose = (score: ScoreInfo) => {
+    if (isDirty) {
+      setPendingAction({ type: 'selectExample', example: score });
+    } else {
+      selectExample(score, true);
       onClose?.();
     }
   };
 
-  const handleNewDocument = () => {
-    if (newDocument()) {
+  const handleExampleSelectNoClose = (score: ScoreInfo) => {
+    if (isDirty) {
+      setPendingAction({ type: 'selectExample', example: score });
+    } else {
+      selectExample(score, true);
+    }
+  };
+
+  const handleNewDocumentWithClose = () => {
+    if (isDirty) {
+      setPendingAction({ type: 'newDocument' });
+    } else {
+      newDocument(true);
       onClose?.();
     }
   };
+
+  const handleNewDocumentNoClose = () => {
+    if (isDirty) {
+      setPendingAction({ type: 'newDocument' });
+    } else {
+      newDocument(true);
+    }
+  };
+
+  // Confirmation dialog for unsaved changes
+  const confirmationDialog = (
+    <Dialog open={pendingAction !== null} onOpenChange={(open) => !open && handleCancelDiscard()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Unsaved Changes</DialogTitle>
+          <DialogDescription>
+            You have unsaved changes. Are you sure you want to discard them?
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <button
+            onClick={handleCancelDiscard}
+            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
+          >
+            Cancel
+          </button>
+          <button
+            onClick={handleConfirmDiscard}
+            className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700"
+          >
+            Discard Changes
+          </button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 
   // Drawer variant: no collapse, used inside SideDrawer
   if (variant === 'drawer') {
     return (
       <>
+        {confirmationDialog}
         <MidiImportDialog
           open={midiDialogOpen}
           onOpenChange={setMidiDialogOpen}
@@ -326,7 +434,7 @@ export function Sidebar({
           {/* Header with New/Import buttons */}
           <div className="p-3 border-b border-sidebar-border flex items-center gap-2">
             <button
-              onClick={handleNewDocument}
+              onClick={handleNewDocumentWithClose}
               className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md bg-sidebar-accent hover:bg-sidebar-border text-sidebar-foreground transition-colors"
             >
               <Plus className="h-4 w-4" />
@@ -385,7 +493,7 @@ export function Sidebar({
                   key={doc.id}
                   document={doc}
                   isSelected={doc.id === currentDocument?.id}
-                  onSelect={() => handleDocumentSelectAndClose(doc)}
+                  onSelect={() => handleDocumentSelectWithClose(doc)}
                   onDelete={() => deleteDocument(doc.id)}
                 />
               ))}
@@ -405,7 +513,7 @@ export function Sidebar({
             <ExamplesSection
               examples={examples}
               selectedExample={selectedExample}
-              onExampleSelect={handleExampleSelectAndClose}
+              onExampleSelect={handleExampleSelectWithClose}
               expandedFolders={expandedFolders}
               toggleFolder={toggleFolder}
               variant={variant}
@@ -463,6 +571,7 @@ export function Sidebar({
   // Fixed variant: expanded state
   return (
     <>
+      {confirmationDialog}
       <MidiImportDialog
         open={midiDialogOpen}
         onOpenChange={setMidiDialogOpen}
@@ -479,7 +588,7 @@ export function Sidebar({
           </div>
           <div className="flex items-center gap-1">
             <button
-              onClick={handleNewDocument}
+              onClick={handleNewDocumentNoClose}
               className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
               title="New document"
             >
@@ -545,7 +654,7 @@ export function Sidebar({
                 key={doc.id}
                 document={doc}
                 isSelected={doc.id === currentDocument?.id}
-                onSelect={() => selectDocument(doc)}
+                onSelect={() => handleDocumentSelectNoClose(doc)}
                 onDelete={() => deleteDocument(doc.id)}
               />
             ))}
@@ -565,7 +674,7 @@ export function Sidebar({
           <ExamplesSection
             examples={examples}
             selectedExample={selectedExample}
-            onExampleSelect={selectExample}
+            onExampleSelect={handleExampleSelectNoClose}
             expandedFolders={expandedFolders}
             toggleFolder={toggleFolder}
             variant={variant}
