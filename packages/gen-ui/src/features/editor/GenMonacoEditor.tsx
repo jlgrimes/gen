@@ -13,10 +13,32 @@ import { registerGenCompletionProvider } from './genCompletionProvider';
 
 // Track if WASM is already loaded (onigasm throws if loaded twice)
 let wasmLoaded = false;
+let stylesInjected = false;
+
+// Inject custom styles for Monaco decorations
+function injectMonacoStyles() {
+  if (stylesInjected) return;
+  const style = document.createElement('style');
+  style.textContent = `
+    .playback-highlight-line {
+      background-color: rgba(59, 130, 246, 0.2) !important;
+    }
+    .playback-highlight-gutter {
+      background-color: rgba(59, 130, 246, 0.5);
+      width: 3px !important;
+      margin-left: 3px;
+    }
+  `;
+  document.head.appendChild(style);
+  stylesInjected = true;
+}
 
 // Initialize TextMate grammar at module load time
 const initPromise: Promise<void> = (async () => {
   try {
+    // Inject custom styles for decorations
+    injectMonacoStyles();
+
     // Load onigasm WASM (only once)
     if (!wasmLoaded) {
       const wasmUrl = new URL('onigasm/lib/onigasm.wasm', import.meta.url).href;
@@ -77,6 +99,8 @@ interface GenMonacoEditorProps {
   onCursorLineChange?: (line: number) => void;
   /** Ref to expose the Monaco editor instance for external cursor control */
   editorInstanceRef?: React.MutableRefObject<monaco.editor.IStandaloneCodeEditor | null>;
+  /** Line to highlight during playback (doesn't move cursor) */
+  playbackHighlightLine?: number | null;
 }
 
 export function GenMonacoEditor({
@@ -90,12 +114,14 @@ export function GenMonacoEditor({
   autoFocus = false,
   onCursorLineChange,
   editorInstanceRef,
+  playbackHighlightLine,
 }: GenMonacoEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const valueRef = useRef(value);
   const isInternalChange = useRef(false);
   const onCursorLineChangeRef = useRef(onCursorLineChange);
+  const playbackHighlightDecorationsRef = useRef<string[]>([]);
 
   // Keep callback ref updated
   useEffect(() => {
@@ -235,6 +261,31 @@ export function GenMonacoEditor({
       monaco.editor.setModelMarkers(model, 'gen', []);
     }
   }, [error]);
+
+  // Update playback highlight decoration
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+
+    const newDecorations: monaco.editor.IModelDeltaDecoration[] = [];
+
+    if (playbackHighlightLine && playbackHighlightLine >= 1) {
+      newDecorations.push({
+        range: new monaco.Range(playbackHighlightLine, 1, playbackHighlightLine, 1),
+        options: {
+          isWholeLine: true,
+          linesDecorationsClassName: 'playback-highlight-gutter',
+          className: 'playback-highlight-line',
+        },
+      });
+      console.log('[Gen] Setting playback highlight on line', playbackHighlightLine);
+    }
+
+    playbackHighlightDecorationsRef.current = editor.deltaDecorations(
+      playbackHighlightDecorationsRef.current,
+      newDecorations
+    );
+  }, [playbackHighlightLine]);
 
   return (
     <div

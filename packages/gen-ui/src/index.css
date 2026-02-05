@@ -89,3 +89,8 @@ body {
     @apply bg-background text-foreground;
   }
 }
+
+/* Playback highlight line in Monaco editor */
+.playback-highlight-line {
+  background-color: rgba(59, 130, 246, 0.15);
+}

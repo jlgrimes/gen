@@ -278,6 +278,7 @@ export function GenApp({
     handleEditorCursorChange,
     handlePlaybackProgress,
     handleSheetClick,
+    playbackHighlightLine,
   } = useSyncController({
     osmd,
     containerRef: sheetMusicScrollRef,
@@ -474,6 +475,7 @@ export function GenApp({
               autoFocus={shouldAutoFocus}
               onCursorLineChange={handleEditorCursorChange}
               editorInstanceRef={editorInstanceRef}
+              playbackHighlightLine={playbackHighlightLine}
             />
           </EditorOverlay>
         )}
@@ -516,6 +518,7 @@ export function GenApp({
                     autoFocus={shouldAutoFocus}
                     onCursorLineChange={handleEditorCursorChange}
                     editorInstanceRef={editorInstanceRef}
+                    playbackHighlightLine={playbackHighlightLine}
                   />
                 </div>
               )}

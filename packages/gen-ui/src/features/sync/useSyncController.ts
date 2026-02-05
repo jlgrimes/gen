@@ -1,6 +1,6 @@
 // Sync controller hook - coordinates bidirectional syncing between editor, sheet music, and playback
 
-import { useCallback, useEffect, useRef, useMemo } from 'react';
+import { useCallback, useEffect, useRef, useMemo, useState } from 'react';
 import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
 import type * as monaco from 'monaco-editor';
 import { useSyncStore } from './store';
@@ -30,6 +30,9 @@ interface UseSyncControllerReturn {
   // Manual controls
   syncToMeasure: (measureIndex: number) => void;
   syncToBeat: (beat: number) => void;
+
+  // Playback highlight - shows current playing line without moving cursor
+  playbackHighlightLine: number | null;
 }
 
 export function useSyncController({
@@ -59,6 +62,9 @@ export function useSyncController({
   const lastPlaybackUpdateRef = useRef<number>(0);
   const lastSyncedMeasureRef = useRef<number>(-1);
   const lastUserScrollRef = useRef<number>(0);
+
+  // Playback highlight line - shows current playing line without moving cursor
+  const [playbackHighlightLine, setPlaybackHighlightLine] = useState<number | null>(null);
 
   // Build reverse mapping: measure (0-indexed) → line (1-indexed)
   const measureToLine = useMemo(() => {
@@ -257,26 +263,20 @@ export function useSyncController({
       // Skip if same measure (optimization)
       if (measureIndex === lastSyncedMeasureRef.current) return;
 
-      // Acquire lock
-      if (!acquireLock('playback')) return;
-
       // Sync sheet music
       if (sheetFollowsPlayback) {
         scrollToMeasure(measureIndex, 'instant');
       }
 
-      // Sync editor cursor
+      // Update playback highlight line (instead of moving cursor)
       if (editorFollowsPlayback) {
         const line = measureToLine.get(measureIndex);
         if (line !== undefined) {
-          moveEditorCursor(line);
+          setPlaybackHighlightLine(line);
         }
       }
 
       lastSyncedMeasureRef.current = measureIndex;
-
-      // Release lock
-      setTimeout(releaseLock, 50);
     },
     [
       beatToMeasure,
@@ -293,6 +293,9 @@ export function useSyncController({
   // Handle sheet click - syncs editor cursor (playback seek handled by useMeasureClick)
   const handleSheetClick = useCallback(
     (measureIndex: number) => {
+      // Don't sync editor cursor during playback - it could trigger playback seeks
+      if (isPlaying) return;
+
       if (!acquireLock('sheet')) return;
 
       // Update editor cursor
@@ -303,12 +306,15 @@ export function useSyncController({
 
       setTimeout(releaseLock, 50);
     },
-    [acquireLock, releaseLock, measureToLine, moveEditorCursor]
+    [isPlaying, acquireLock, releaseLock, measureToLine, moveEditorCursor]
   );
 
   // Manual sync to measure
   const syncToMeasure = useCallback(
     (measureIndex: number) => {
+      // Don't allow manual sync during playback
+      if (isPlaying) return;
+
       scrollToMeasure(measureIndex, 'smooth');
 
       const line = measureToLine.get(measureIndex);
@@ -316,12 +322,15 @@ export function useSyncController({
         moveEditorCursor(line);
       }
     },
-    [scrollToMeasure, measureToLine, moveEditorCursor]
+    [isPlaying, scrollToMeasure, measureToLine, moveEditorCursor]
   );
 
   // Manual sync to beat
   const syncToBeat = useCallback(
     (beat: number) => {
+      // Don't allow manual sync during playback
+      if (isPlaying) return;
+
       const measureIndex = beatToMeasure(beat);
       scrollToMeasure(measureIndex, 'instant');
 
@@ -330,7 +339,7 @@ export function useSyncController({
         moveEditorCursor(line);
       }
     },
-    [beatToMeasure, scrollToMeasure, measureToLine, moveEditorCursor]
+    [isPlaying, beatToMeasure, scrollToMeasure, measureToLine, moveEditorCursor]
   );
 
   // Track user manual scrolls
@@ -364,6 +373,7 @@ export function useSyncController({
   useEffect(() => {
     if (!isPlaying) {
       lastSyncedMeasureRef.current = -1;
+      setPlaybackHighlightLine(null);
     }
   }, [isPlaying]);
 
@@ -373,5 +383,6 @@ export function useSyncController({
     handlePlaybackProgress,
     syncToMeasure,
     syncToBeat,
+    playbackHighlightLine,
   };
 }
