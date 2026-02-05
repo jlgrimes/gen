@@ -8,6 +8,7 @@ import {
   BookOpen,
   Trash2,
   ChevronDown,
+  Plus,
 } from 'lucide-react';
 import { useDocumentStore } from './store';
 import {
@@ -392,9 +393,12 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
                       />
                     ))}
                     {userDocuments.length === 0 && !isNewDocument && (
-                      <p className='text-sm text-muted-foreground px-2 py-2'>
-                        No saved documents
-                      </p>
+                      <SidebarMenuItem>
+                        <SidebarMenuButton onClick={() => newDocument()}>
+                          <Plus className='h-4 w-4' />
+                          <span>New Document</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
                     )}
                   </SidebarMenu>
                 </SidebarGroupContent>
