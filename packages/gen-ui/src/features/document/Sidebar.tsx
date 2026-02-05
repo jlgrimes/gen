@@ -4,19 +4,17 @@ import { useState, useEffect } from 'react';
 import { cn } from '@/lib/utils';
 import {
   File,
-  Music,
   Folder,
   ChevronRight,
-  PanelLeftClose,
   PanelLeft,
   BookOpen,
-  Plus,
-  Upload,
   Trash2,
-  FileMusic,
 } from 'lucide-react';
 import { useDocumentStore } from './store';
-import { MidiImportDialog, type MidiImportMode } from '@/components/MidiImportDialog';
+import {
+  MidiImportDialog,
+  type MidiImportMode,
+} from '@/components/MidiImportDialog';
 import {
   Dialog,
   DialogContent,
@@ -33,12 +31,10 @@ type PendingAction =
   | { type: 'selectExample'; example: ScoreInfo }
   | { type: 'newDocument' };
 
-// Props reduced from 17 to 4 - only layout/callback props remain
 interface SidebarProps {
   variant?: 'fixed' | 'drawer';
   onClose?: () => void;
   onOpenDocs?: () => void;
-  onOpenMidiDialog?: () => void; // If provided, use external MIDI dialog
 }
 
 // Internal types
@@ -100,7 +96,7 @@ function FolderItem({
     <li>
       <button
         onClick={() => toggleFolder(node.name)}
-        className="w-full flex items-center gap-1 px-2 py-1.5 text-sm rounded-md text-sidebar-foreground hover:bg-sidebar-accent"
+        className='w-full flex items-center gap-1 px-2 py-1.5 text-sm rounded-md text-sidebar-foreground hover:bg-sidebar-accent'
         style={{ paddingLeft: `${depth * 12 + 8}px` }}
       >
         <ChevronRight
@@ -109,11 +105,11 @@ function FolderItem({
             isExpanded && 'rotate-90',
           )}
         />
-        <Folder className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span className="truncate">{node.name}</span>
+        <Folder className='h-4 w-4 shrink-0 text-muted-foreground' />
+        <span className='truncate'>{node.name}</span>
       </button>
       {isExpanded && (
-        <ul className="space-y-0.5">
+        <ul className='space-y-0.5'>
           {sortedFolders.map(([name, folder]) => (
             <FolderItem
               key={name}
@@ -137,8 +133,8 @@ function FolderItem({
                 )}
                 style={{ paddingLeft: `${(depth + 1) * 12 + 20}px` }}
               >
-                <File className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{score.name.split('/').pop()}</span>
+                <File className='h-4 w-4 shrink-0 text-muted-foreground' />
+                <span className='truncate'>{score.name.split('/').pop()}</span>
               </button>
             </li>
           ))}
@@ -160,7 +156,7 @@ function DocumentItem({
   onDelete: () => void;
 }) {
   return (
-    <li className="group">
+    <li className='group'>
       <button
         onClick={onSelect}
         className={cn(
@@ -170,17 +166,17 @@ function DocumentItem({
             : 'hover:bg-sidebar-accent',
         )}
       >
-        <File className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span className="truncate flex-1 text-left">{document.name}</span>
+        <File className='h-4 w-4 shrink-0 text-muted-foreground' />
+        <span className='truncate flex-1 text-left'>{document.name}</span>
         <button
           onClick={e => {
             e.stopPropagation();
             onDelete();
           }}
-          className="opacity-0 group-hover:opacity-100 p-1 hover:bg-sidebar-border rounded transition-opacity"
-          title="Delete document"
+          className='opacity-0 group-hover:opacity-100 p-1 hover:bg-sidebar-border rounded transition-opacity'
+          title='Delete document'
         >
-          <Trash2 className="h-3 w-3 text-muted-foreground" />
+          <Trash2 className='h-3 w-3 text-muted-foreground' />
         </button>
       </button>
     </li>
@@ -193,14 +189,12 @@ function ExamplesSection({
   onExampleSelect,
   expandedFolders,
   toggleFolder,
-  variant,
 }: {
   examples: ScoreInfo[];
   selectedExample: string | null;
   onExampleSelect: (score: ScoreInfo) => void;
   expandedFolders: Set<string>;
   toggleFolder: (path: string) => void;
-  variant: 'fixed' | 'drawer';
 }) {
   const tree = buildFolderTree(examples);
   const sortedFolders = [...tree.folders.entries()].sort((a, b) =>
@@ -211,7 +205,7 @@ function ExamplesSection({
   );
 
   return (
-    <ul className="space-y-0.5">
+    <ul className='space-y-0.5'>
       {sortedFolders.map(([name, folder]) => (
         <FolderItem
           key={name}
@@ -228,15 +222,14 @@ function ExamplesSection({
           <button
             onClick={() => onExampleSelect(score)}
             className={cn(
-              'w-full flex items-center gap-2 py-1.5 text-sm rounded-md text-sidebar-foreground',
+              'w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-sidebar-foreground',
               selectedExample === score.name
                 ? 'bg-sidebar-accent font-medium'
                 : 'hover:bg-sidebar-accent',
-              variant === 'drawer' ? 'px-3 py-2.5' : 'px-3',
             )}
           >
-            <File className="h-4 w-4 shrink-0 text-muted-foreground" />
-            <span className="truncate">{score.name}</span>
+            <File className='h-4 w-4 shrink-0 text-muted-foreground' />
+            <span className='truncate'>{score.name}</span>
           </button>
         </li>
       ))}
@@ -244,11 +237,135 @@ function ExamplesSection({
   );
 }
 
+// Shared document browser content used by both drawer and fixed sidebar variants
+function DocumentBrowser({
+  userDocuments,
+  currentDocument,
+  examples,
+  selectedExample,
+  hasUnsavedNewDocument,
+  isUnsavedNewDocumentActive,
+  expandedFolders,
+  onDocumentSelect,
+  onDocumentDelete,
+  onExampleSelect,
+  onToggleFolder,
+  onOpenDocs,
+  onUnsavedClick,
+}: {
+  userDocuments: UserDocument[];
+  currentDocument: UserDocument | null;
+  examples: ScoreInfo[];
+  selectedExample: string | null;
+  hasUnsavedNewDocument: boolean;
+  isUnsavedNewDocumentActive: boolean;
+  expandedFolders: Set<string>;
+  onDocumentSelect: (doc: UserDocument) => void;
+  onDocumentDelete: (id: string) => void;
+  onExampleSelect: (score: ScoreInfo) => void;
+  onToggleFolder: (path: string) => void;
+  onOpenDocs?: () => void;
+  onUnsavedClick?: () => void;
+}) {
+  return (
+    <>
+      <div className='flex-1 overflow-auto'>
+        {/* My Documents section */}
+        <div className='p-2'>
+          <h3 className='text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide'>
+            My Documents
+          </h3>
+          <ul className='space-y-0.5'>
+            {/* Unsaved new document */}
+            {hasUnsavedNewDocument && (
+              <li>
+                <button
+                  onClick={onUnsavedClick}
+                  className={cn(
+                    'w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-sidebar-foreground',
+                    isUnsavedNewDocumentActive
+                      ? 'bg-sidebar-accent font-medium'
+                      : 'hover:bg-sidebar-accent',
+                  )}
+                >
+                  <File className='h-4 w-4 shrink-0 text-muted-foreground' />
+                  <span className='truncate flex-1 text-left italic'>
+                    Untitled
+                  </span>
+                  <span
+                    className='w-2 h-2 rounded-full bg-blue-500'
+                    title='Unsaved'
+                  />
+                </button>
+              </li>
+            )}
+            {userDocuments.map(doc => (
+              <DocumentItem
+                key={doc.id}
+                document={doc}
+                isSelected={doc.id === currentDocument?.id}
+                onSelect={() => onDocumentSelect(doc)}
+                onDelete={() => onDocumentDelete(doc.id)}
+              />
+            ))}
+          </ul>
+          {userDocuments.length === 0 && !hasUnsavedNewDocument && (
+            <p className='text-sm text-muted-foreground px-3 py-2'>
+              No saved documents
+            </p>
+          )}
+        </div>
+
+        {/* Examples section */}
+        <div className='p-2 border-t border-sidebar-border'>
+          <h3 className='text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide'>
+            Examples
+          </h3>
+          <ExamplesSection
+            examples={examples}
+            selectedExample={selectedExample}
+            onExampleSelect={onExampleSelect}
+            expandedFolders={expandedFolders}
+            toggleFolder={onToggleFolder}
+          />
+          {examples.length === 0 && (
+            <p className='text-sm text-muted-foreground px-3 py-2'>
+              No examples found
+            </p>
+          )}
+        </div>
+      </div>
+
+      {/* Footer with docs link */}
+      <div className='p-2 border-t border-sidebar-border'>
+        {onOpenDocs ? (
+          <button
+            onClick={onOpenDocs}
+            className='w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors'
+          >
+            <BookOpen className='h-4 w-4 shrink-0' />
+            <span>Documentation</span>
+          </button>
+        ) : (
+          <a
+            href='https://docs.gen.band'
+            target='_blank'
+            rel='noopener noreferrer'
+            className='w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors'
+          >
+            <BookOpen className='h-4 w-4 shrink-0' />
+            <span>Documentation</span>
+          </a>
+        )}
+      </div>
+    </>
+  );
+}
+
 export function Sidebar({
   variant = 'fixed',
   onClose,
   onOpenDocs,
-  onOpenMidiDialog,
 }: SidebarProps) {
   // Get state and actions from store
   const {
@@ -260,10 +377,8 @@ export function Sidebar({
     newDocument,
     selectDocument,
     deleteDocument,
-    importDocument,
     importMidiFromFile,
     selectExample,
-    storage,
   } = useDocumentStore();
 
   // Local UI state
@@ -272,12 +387,13 @@ export function Sidebar({
     () => new Set(),
   );
   const [midiDialogOpen, setMidiDialogOpen] = useState(false);
-  const [pendingAction, setPendingAction] = useState<PendingAction | null>(null);
+  const [pendingAction, setPendingAction] = useState<PendingAction | null>(
+    null,
+  );
 
   // Derived state
   const hasUnsavedNewDocument = !currentDocument && !selectedExample && isDirty;
   const isUnsavedNewDocumentActive = !currentDocument && !selectedExample;
-  const hasMidiImport = !!storage?.convertMidiData;
 
   // Execute a pending action (called when user confirms)
   const executePendingAction = (action: PendingAction) => {
@@ -377,26 +493,12 @@ export function Sidebar({
     }
   };
 
-  const handleNewDocumentWithClose = () => {
-    if (isDirty) {
-      setPendingAction({ type: 'newDocument' });
-    } else {
-      newDocument(true);
-      onClose?.();
-    }
-  };
-
-  const handleNewDocumentNoClose = () => {
-    if (isDirty) {
-      setPendingAction({ type: 'newDocument' });
-    } else {
-      newDocument(true);
-    }
-  };
-
   // Confirmation dialog for unsaved changes
   const confirmationDialog = (
-    <Dialog open={pendingAction !== null} onOpenChange={(open) => !open && handleCancelDiscard()}>
+    <Dialog
+      open={pendingAction !== null}
+      onOpenChange={open => !open && handleCancelDiscard()}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Unsaved Changes</DialogTitle>
@@ -407,13 +509,13 @@ export function Sidebar({
         <DialogFooter>
           <button
             onClick={handleCancelDiscard}
-            className="px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50"
+            className='px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50'
           >
             Cancel
           </button>
           <button
             onClick={handleConfirmDiscard}
-            className="px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700"
+            className='px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700'
           >
             Discard Changes
           </button>
@@ -422,7 +524,21 @@ export function Sidebar({
     </Dialog>
   );
 
-  // Drawer variant: no collapse, used inside SideDrawer
+  // Shared props for DocumentBrowser
+  const browserProps = {
+    userDocuments,
+    currentDocument,
+    examples,
+    selectedExample,
+    hasUnsavedNewDocument,
+    isUnsavedNewDocumentActive,
+    expandedFolders,
+    onDocumentDelete: deleteDocument,
+    onToggleFolder: toggleFolder,
+    onOpenDocs,
+  };
+
+  // Drawer variant: no collapse, used inside SideDrawer (menu bar handles actions)
   if (variant === 'drawer') {
     return (
       <>
@@ -432,125 +548,14 @@ export function Sidebar({
           onOpenChange={setMidiDialogOpen}
           onImport={handleMidiImport}
         />
-        <div className="h-full flex flex-col">
-          {/* Header with New/Import buttons */}
-          <div className="p-3 border-b border-sidebar-border flex items-center gap-2">
-            <button
-              onClick={handleNewDocumentWithClose}
-              className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md bg-sidebar-accent hover:bg-sidebar-border text-sidebar-foreground transition-colors"
-            >
-              <Plus className="h-4 w-4" />
-              <span>New</span>
-            </button>
-            <button
-              onClick={importDocument}
-              className="flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md hover:bg-sidebar-accent text-sidebar-foreground transition-colors"
-              title="Import .gen file"
-            >
-              <Upload className="h-4 w-4" />
-            </button>
-            {hasMidiImport && (
-              <button
-                onClick={() => onOpenMidiDialog ? onOpenMidiDialog() : setMidiDialogOpen(true)}
-                className="flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md hover:bg-sidebar-accent text-sidebar-foreground transition-colors"
-                title="Import MIDI file"
-              >
-                <FileMusic className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-
-        <div className="flex-1 overflow-auto">
-          {/* My Documents section */}
-          <div className="p-2">
-            <h3 className="text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide">
-              My Documents
-            </h3>
-            <ul className="space-y-0.5">
-              {/* Unsaved new document */}
-              {hasUnsavedNewDocument && (
-                <li>
-                  <button
-                    onClick={() => onClose?.()}
-                    className={cn(
-                      'w-full flex items-center gap-2 px-3 py-2.5 text-sm rounded-md text-sidebar-foreground',
-                      isUnsavedNewDocumentActive
-                        ? 'bg-sidebar-accent font-medium'
-                        : 'hover:bg-sidebar-accent',
-                    )}
-                  >
-                    <File className="h-4 w-4 shrink-0 text-muted-foreground" />
-                    <span className="truncate flex-1 text-left italic">
-                      Untitled
-                    </span>
-                    <span
-                      className="w-2 h-2 rounded-full bg-blue-500"
-                      title="Unsaved"
-                    />
-                  </button>
-                </li>
-              )}
-              {userDocuments.map(doc => (
-                <DocumentItem
-                  key={doc.id}
-                  document={doc}
-                  isSelected={doc.id === currentDocument?.id}
-                  onSelect={() => handleDocumentSelectWithClose(doc)}
-                  onDelete={() => deleteDocument(doc.id)}
-                />
-              ))}
-            </ul>
-            {userDocuments.length === 0 && !hasUnsavedNewDocument && (
-              <p className="text-sm text-muted-foreground px-3 py-2">
-                No saved documents
-              </p>
-            )}
-          </div>
-
-          {/* Examples section */}
-          <div className="p-2 border-t border-sidebar-border">
-            <h3 className="text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide">
-              Examples
-            </h3>
-            <ExamplesSection
-              examples={examples}
-              selectedExample={selectedExample}
-              onExampleSelect={handleExampleSelectWithClose}
-              expandedFolders={expandedFolders}
-              toggleFolder={toggleFolder}
-              variant={variant}
-            />
-            {examples.length === 0 && (
-              <p className="text-sm text-muted-foreground px-3 py-2">
-                No examples found
-              </p>
-            )}
-          </div>
+        <div className='h-full flex flex-col'>
+          <DocumentBrowser
+            {...browserProps}
+            onDocumentSelect={handleDocumentSelectWithClose}
+            onExampleSelect={handleExampleSelectWithClose}
+            onUnsavedClick={() => onClose?.()}
+          />
         </div>
-
-        {/* Footer with docs link */}
-        <div className="p-2 border-t border-sidebar-border">
-          {onOpenDocs ? (
-            <button
-              onClick={onOpenDocs}
-              className="w-full flex items-center gap-2 px-3 py-2.5 text-sm rounded-md text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
-            >
-              <BookOpen className="h-4 w-4 shrink-0" />
-              <span>Documentation</span>
-            </button>
-          ) : (
-            <a
-              href="https://docs.gen.band"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full flex items-center gap-2 px-3 py-2.5 text-sm rounded-md text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
-            >
-              <BookOpen className="h-4 w-4 shrink-0" />
-              <span>Documentation</span>
-            </a>
-          )}
-        </div>
-      </div>
       </>
     );
   }
@@ -558,13 +563,13 @@ export function Sidebar({
   // Fixed variant: collapsed state
   if (isCollapsed) {
     return (
-      <div className="h-full bg-sidebar border-r border-sidebar-border flex flex-col items-center py-3 px-1">
+      <div className='h-full bg-sidebar border-r border-sidebar-border flex flex-col items-center py-3 px-1'>
         <button
           onClick={() => setIsCollapsed(false)}
-          className="p-2 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
-          title="Expand sidebar"
+          className='p-2 rounded-md hover:bg-sidebar-accent text-sidebar-foreground'
+          title='Expand sidebar'
         >
-          <PanelLeft className="h-4 w-4" />
+          <PanelLeft className='h-4 w-4' />
         </button>
       </div>
     );
@@ -579,139 +584,13 @@ export function Sidebar({
         onOpenChange={setMidiDialogOpen}
         onImport={handleMidiImport}
       />
-      <div className="w-64 h-full bg-sidebar border-r border-sidebar-border flex flex-col">
-        {/* Header */}
-        <div className="p-3 border-b border-sidebar-border flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Music className="h-4 w-4" />
-            <h2 className="font-semibold text-sm text-sidebar-foreground">
-              Scores
-            </h2>
-          </div>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={handleNewDocumentNoClose}
-              className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
-              title="New document"
-            >
-              <Plus className="h-4 w-4" />
-            </button>
-            <button
-              onClick={importDocument}
-              className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
-              title="Import .gen file"
-            >
-              <Upload className="h-4 w-4" />
-            </button>
-            {hasMidiImport && (
-              <button
-                onClick={() => onOpenMidiDialog ? onOpenMidiDialog() : setMidiDialogOpen(true)}
-                className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
-                title="Import MIDI file"
-              >
-                <FileMusic className="h-4 w-4" />
-              </button>
-            )}
-            <button
-              onClick={() => setIsCollapsed(true)}
-              className="p-1 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
-              title="Collapse sidebar"
-            >
-              <PanelLeftClose className="h-4 w-4" />
-            </button>
-          </div>
-        </div>
-
-      <div className="flex-1 overflow-auto">
-        {/* My Documents section */}
-        <div className="p-2">
-          <h3 className="text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide">
-            My Documents
-          </h3>
-          <ul className="space-y-0.5">
-            {/* Unsaved new document */}
-            {hasUnsavedNewDocument && (
-              <li>
-                <button
-                  className={cn(
-                    'w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-sidebar-foreground',
-                    isUnsavedNewDocumentActive
-                      ? 'bg-sidebar-accent font-medium'
-                      : 'hover:bg-sidebar-accent',
-                  )}
-                >
-                  <File className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <span className="truncate flex-1 text-left italic">
-                    Untitled
-                  </span>
-                  <span
-                    className="w-2 h-2 rounded-full bg-blue-500"
-                    title="Unsaved"
-                  />
-                </button>
-              </li>
-            )}
-            {userDocuments.map(doc => (
-              <DocumentItem
-                key={doc.id}
-                document={doc}
-                isSelected={doc.id === currentDocument?.id}
-                onSelect={() => handleDocumentSelectNoClose(doc)}
-                onDelete={() => deleteDocument(doc.id)}
-              />
-            ))}
-          </ul>
-          {userDocuments.length === 0 && !hasUnsavedNewDocument && (
-            <p className="text-sm text-muted-foreground px-3 py-2">
-              No saved documents
-            </p>
-          )}
-        </div>
-
-        {/* Examples section */}
-        <div className="p-2 border-t border-sidebar-border">
-          <h3 className="text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide">
-            Examples
-          </h3>
-          <ExamplesSection
-            examples={examples}
-            selectedExample={selectedExample}
-            onExampleSelect={handleExampleSelectNoClose}
-            expandedFolders={expandedFolders}
-            toggleFolder={toggleFolder}
-            variant={variant}
-          />
-          {examples.length === 0 && (
-            <p className="text-sm text-muted-foreground px-3 py-2">
-              No examples found
-            </p>
-          )}
-        </div>
+      <div className='w-64 h-full bg-sidebar border-r border-sidebar-border flex flex-col'>
+        <DocumentBrowser
+          {...browserProps}
+          onDocumentSelect={handleDocumentSelectNoClose}
+          onExampleSelect={handleExampleSelectNoClose}
+        />
       </div>
-
-      {/* Footer with docs link */}
-      <div className="p-2 border-t border-sidebar-border">
-        {onOpenDocs ? (
-          <button
-            onClick={onOpenDocs}
-            className="w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
-          >
-            <BookOpen className="h-4 w-4 shrink-0" />
-            <span>Documentation</span>
-          </button>
-        ) : (
-          <a
-            href="https://docs.gen.band"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors"
-          >
-            <BookOpen className="h-4 w-4 shrink-0" />
-            <span>Documentation</span>
-          </a>
-        )}
-      </div>
-    </div>
     </>
   );
 }
