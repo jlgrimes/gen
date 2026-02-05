@@ -26,13 +26,18 @@ import { useOSMD } from '@/features/sheet-music';
 import { GenMonacoEditor } from '@/features/editor';
 
 // Shared components and hooks
-import { SideDrawer } from '@/components/ui/side-drawer';
 import { EditorOverlay } from '@/components/ui/editor-overlay';
 import { AppMenubar } from '@/components/AppMenubar';
 import {
   MidiImportDialog,
   type MidiImportMode,
 } from '@/components/MidiImportDialog';
+import {
+  SidebarProvider,
+  SidebarInset,
+  SidebarTrigger,
+  useSidebar,
+} from '@/components/ui/sidebar';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 
@@ -59,7 +64,8 @@ export interface GenAppProps {
   storage?: StorageAdapter;
 }
 
-export function GenApp({
+// Inner component that uses sidebar context
+function GenAppContent({
   compiler,
   files,
   playback,
@@ -68,12 +74,12 @@ export function GenApp({
   storage,
 }: GenAppProps) {
   const { isTablet, isMobileOrTablet } = useBreakpoint();
+  const { setOpenMobile } = useSidebar();
 
   // Refs
   const sheetMusicRef = useRef<HTMLDivElement>(null);
 
   // Local UI state (not in stores)
-  const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isEditorVisible, setIsEditorVisible] = useState(true);
   const [isEditorOverlayOpen, setIsEditorOverlayOpen] = useState(false);
   const [midiDialogOpen, setMidiDialogOpen] = useState(false);
@@ -237,13 +243,6 @@ export function GenApp({
     [genSource, currentInstrumentGroup, setGenSource],
   );
 
-  // Close drawer on desktop
-  useEffect(() => {
-    if (!isMobileOrTablet) {
-      setIsDrawerOpen(false);
-    }
-  }, [isMobileOrTablet]);
-
   // Keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -307,54 +306,44 @@ export function GenApp({
 
   // Render
   return (
-    <div className='flex flex-col h-screen w-screen'>
-      {/* Menubar */}
-      <AppMenubar
-        onNew={handleNewDocument}
-        onOpen={importDocument}
-        onImportMidi={() => setMidiDialogOpen(true)}
-        onSave={saveDocument}
-        onExportPdf={exportToPdf}
-        hasMidiImport={hasMidiImport}
-        isEditorVisible={isEditorVisible}
-        onToggleEditor={() => setIsEditorVisible(!isEditorVisible)}
-        onOpenDocs={url ? handleOpenDocs : undefined}
-      >
-        {!isMobileOrTablet && (
-          <ZoomPlaybackControls
-            onPlay={play}
-            onPause={pause}
-            onStop={stop}
-            onSeek={seek}
-            isPlaybackReady={isReady}
-          />
-        )}
-      </AppMenubar>
-
-      {/* MIDI Import Dialog */}
-      <MidiImportDialog
-        open={midiDialogOpen}
-        onOpenChange={setMidiDialogOpen}
-        onImport={handleMidiImport}
-      />
+    <>
+      {/* Sidebar */}
+      <Sidebar onOpenDocs={url ? handleOpenDocs : undefined} />
 
       {/* Main content area */}
-      <div className='flex flex-1 min-h-0'>
-        {/* Side Drawer for mobile/tablet */}
-        {isMobileOrTablet && (
-          <SideDrawer
-            isOpen={isDrawerOpen}
-            onClose={() => setIsDrawerOpen(false)}
-            title='Scores'
-            width={isTablet ? 'wide' : 'default'}
-          >
-            <Sidebar
-              variant='drawer'
-              onClose={() => setIsDrawerOpen(false)}
-              onOpenDocs={url ? handleOpenDocs : undefined}
-            />
-          </SideDrawer>
-        )}
+      <SidebarInset className='flex flex-col h-screen'>
+        {/* Menubar */}
+        <AppMenubar
+          onNew={handleNewDocument}
+          onOpen={importDocument}
+          onImportMidi={() => setMidiDialogOpen(true)}
+          onSave={saveDocument}
+          onExportPdf={exportToPdf}
+          hasMidiImport={hasMidiImport}
+          isEditorVisible={isEditorVisible}
+          onToggleEditor={() => setIsEditorVisible(!isEditorVisible)}
+          onOpenDocs={url ? handleOpenDocs : undefined}
+        >
+          <div className='flex items-center gap-2'>
+            <SidebarTrigger className='-ml-1' />
+            {!isMobileOrTablet && (
+              <ZoomPlaybackControls
+                onPlay={play}
+                onPause={pause}
+                onStop={stop}
+                onSeek={seek}
+                isPlaybackReady={isReady}
+              />
+            )}
+          </div>
+        </AppMenubar>
+
+        {/* MIDI Import Dialog */}
+        <MidiImportDialog
+          open={midiDialogOpen}
+          onOpenChange={setMidiDialogOpen}
+          onImport={handleMidiImport}
+        />
 
         {/* Editor Overlay for mobile/tablet */}
         {isMobileOrTablet && (
@@ -376,22 +365,14 @@ export function GenApp({
           </EditorOverlay>
         )}
 
-        {/* Desktop Sidebar */}
-        {!isMobileOrTablet && (
-          <Sidebar
-            variant='fixed'
-            onOpenDocs={url ? handleOpenDocs : undefined}
-          />
-        )}
-
         {/* Main content */}
-        <div className='flex-1 h-full flex flex-col min-w-0'>
-          {/* Header */}
+        <div className='flex-1 h-full flex flex-col min-w-0 min-h-0'>
+          {/* Header for mobile */}
           {isMobileOrTablet && (
             <div className='flex border-b border-border bg-white shrink-0'>
               <div className='flex items-center'>
                 <button
-                  onClick={() => setIsDrawerOpen(true)}
+                  onClick={() => setOpenMobile(true)}
                   className='p-3 hover:bg-gray-100 text-gray-700'
                   aria-label='Open menu'
                 >
@@ -473,7 +454,15 @@ export function GenApp({
             </div>
           </div>
         </div>
-      </div>
-    </div>
+      </SidebarInset>
+    </>
+  );
+}
+
+export function GenApp(props: GenAppProps) {
+  return (
+    <SidebarProvider>
+      <GenAppContent {...props} />
+    </SidebarProvider>
   );
 }

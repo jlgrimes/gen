@@ -1,14 +1,13 @@
-// Document sidebar - uses documentStore directly, minimal props
+// Document sidebar - uses shadcn sidebar primitives with collapsible sections
 
 import { useState, useEffect } from 'react';
-import { cn } from '@/lib/utils';
 import {
   File,
   Folder,
   ChevronRight,
-  PanelLeft,
   BookOpen,
   Trash2,
+  ChevronDown,
 } from 'lucide-react';
 import { useDocumentStore } from './store';
 import {
@@ -23,6 +22,26 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import {
+  Sidebar as ShadcnSidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  useSidebar,
+} from '@/components/ui/sidebar';
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from '@/components/ui/collapsible';
 import type { ScoreInfo, UserDocument } from './types';
 
 // Type for pending actions that require confirmation
@@ -32,8 +51,6 @@ type PendingAction =
   | { type: 'newDocument' };
 
 interface SidebarProps {
-  variant?: 'fixed' | 'drawer';
-  onClose?: () => void;
   onOpenDocs?: () => void;
 }
 
@@ -71,14 +88,12 @@ function buildFolderTree(scores: ScoreInfo[]): FolderNode {
 
 function FolderItem({
   node,
-  depth,
   onScoreSelect,
   selectedScore,
   expandedFolders,
   toggleFolder,
 }: {
   node: FolderNode;
-  depth: number;
   onScoreSelect: (score: ScoreInfo) => void;
   selectedScore: string | null;
   expandedFolders: Set<string>;
@@ -93,54 +108,46 @@ function FolderItem({
   );
 
   return (
-    <li>
-      <button
-        onClick={() => toggleFolder(node.name)}
-        className='w-full flex items-center gap-1 px-2 py-1.5 text-sm rounded-md text-sidebar-foreground hover:bg-sidebar-accent'
-        style={{ paddingLeft: `${depth * 12 + 8}px` }}
-      >
-        <ChevronRight
-          className={cn(
-            'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform',
-            isExpanded && 'rotate-90',
-          )}
-        />
-        <Folder className='h-4 w-4 shrink-0 text-muted-foreground' />
-        <span className='truncate'>{node.name}</span>
-      </button>
-      {isExpanded && (
-        <ul className='space-y-0.5'>
-          {sortedFolders.map(([name, folder]) => (
-            <FolderItem
-              key={name}
-              node={folder}
-              depth={depth + 1}
-              onScoreSelect={onScoreSelect}
-              selectedScore={selectedScore}
-              expandedFolders={expandedFolders}
-              toggleFolder={toggleFolder}
+    <Collapsible open={isExpanded} onOpenChange={() => toggleFolder(node.name)}>
+      <SidebarMenuItem>
+        <CollapsibleTrigger asChild>
+          <SidebarMenuButton>
+            <Folder className='h-4 w-4' />
+            <span>{node.name}</span>
+            <ChevronRight
+              className={`ml-auto h-4 w-4 transition-transform ${isExpanded ? 'rotate-90' : ''}`}
             />
-          ))}
-          {sortedFiles.map(score => (
-            <li key={score.name}>
-              <button
-                onClick={() => onScoreSelect(score)}
-                className={cn(
-                  'w-full flex items-center gap-2 py-1.5 text-sm rounded-md text-sidebar-foreground',
-                  selectedScore === score.name
-                    ? 'bg-sidebar-accent font-medium'
-                    : 'hover:bg-sidebar-accent',
-                )}
-                style={{ paddingLeft: `${(depth + 1) * 12 + 20}px` }}
-              >
-                <File className='h-4 w-4 shrink-0 text-muted-foreground' />
-                <span className='truncate'>{score.name.split('/').pop()}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-      )}
-    </li>
+          </SidebarMenuButton>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarMenuSub>
+            {sortedFolders.map(([name, folder]) => (
+              <FolderItem
+                key={name}
+                node={folder}
+                onScoreSelect={onScoreSelect}
+                selectedScore={selectedScore}
+                expandedFolders={expandedFolders}
+                toggleFolder={toggleFolder}
+              />
+            ))}
+            {sortedFiles.map(score => (
+              <SidebarMenuSubItem key={score.name}>
+                <SidebarMenuSubButton
+                  asChild
+                  isActive={selectedScore === score.name}
+                >
+                  <button onClick={() => onScoreSelect(score)}>
+                    <File className='h-4 w-4' />
+                    <span>{score.name.split('/').pop()}</span>
+                  </button>
+                </SidebarMenuSubButton>
+              </SidebarMenuSubItem>
+            ))}
+          </SidebarMenuSub>
+        </CollapsibleContent>
+      </SidebarMenuItem>
+    </Collapsible>
   );
 }
 
@@ -156,18 +163,10 @@ function DocumentItem({
   onDelete: () => void;
 }) {
   return (
-    <li className='group'>
-      <button
-        onClick={onSelect}
-        className={cn(
-          'w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-sidebar-foreground',
-          isSelected
-            ? 'bg-sidebar-accent font-medium'
-            : 'hover:bg-sidebar-accent',
-        )}
-      >
-        <File className='h-4 w-4 shrink-0 text-muted-foreground' />
-        <span className='truncate flex-1 text-left'>{document.name}</span>
+    <SidebarMenuItem className='group'>
+      <SidebarMenuButton isActive={isSelected} onClick={onSelect}>
+        <File className='h-4 w-4' />
+        <span className='flex-1 truncate'>{document.name}</span>
         <button
           onClick={e => {
             e.stopPropagation();
@@ -176,197 +175,16 @@ function DocumentItem({
           className='opacity-0 group-hover:opacity-100 p-1 hover:bg-sidebar-border rounded transition-opacity'
           title='Delete document'
         >
-          <Trash2 className='h-3 w-3 text-muted-foreground' />
+          <Trash2 className='h-3 w-3' />
         </button>
-      </button>
-    </li>
+      </SidebarMenuButton>
+    </SidebarMenuItem>
   );
 }
 
-function ExamplesSection({
-  examples,
-  selectedExample,
-  onExampleSelect,
-  expandedFolders,
-  toggleFolder,
-}: {
-  examples: ScoreInfo[];
-  selectedExample: string | null;
-  onExampleSelect: (score: ScoreInfo) => void;
-  expandedFolders: Set<string>;
-  toggleFolder: (path: string) => void;
-}) {
-  const tree = buildFolderTree(examples);
-  const sortedFolders = [...tree.folders.entries()].sort((a, b) =>
-    a[0].localeCompare(b[0]),
-  );
-  const sortedRootFiles = [...tree.files].sort((a, b) =>
-    a.name.localeCompare(b.name),
-  );
+export function Sidebar({ onOpenDocs }: SidebarProps) {
+  const { isMobile, setOpenMobile } = useSidebar();
 
-  return (
-    <ul className='space-y-0.5'>
-      {sortedFolders.map(([name, folder]) => (
-        <FolderItem
-          key={name}
-          node={folder}
-          depth={0}
-          onScoreSelect={onExampleSelect}
-          selectedScore={selectedExample}
-          expandedFolders={expandedFolders}
-          toggleFolder={toggleFolder}
-        />
-      ))}
-      {sortedRootFiles.map(score => (
-        <li key={score.name}>
-          <button
-            onClick={() => onExampleSelect(score)}
-            className={cn(
-              'w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-sidebar-foreground',
-              selectedExample === score.name
-                ? 'bg-sidebar-accent font-medium'
-                : 'hover:bg-sidebar-accent',
-            )}
-          >
-            <File className='h-4 w-4 shrink-0 text-muted-foreground' />
-            <span className='truncate'>{score.name}</span>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-// Shared document browser content used by both drawer and fixed sidebar variants
-function DocumentBrowser({
-  userDocuments,
-  currentDocument,
-  examples,
-  selectedExample,
-  hasUnsavedNewDocument,
-  isUnsavedNewDocumentActive,
-  expandedFolders,
-  onDocumentSelect,
-  onDocumentDelete,
-  onExampleSelect,
-  onToggleFolder,
-  onOpenDocs,
-  onUnsavedClick,
-}: {
-  userDocuments: UserDocument[];
-  currentDocument: UserDocument | null;
-  examples: ScoreInfo[];
-  selectedExample: string | null;
-  hasUnsavedNewDocument: boolean;
-  isUnsavedNewDocumentActive: boolean;
-  expandedFolders: Set<string>;
-  onDocumentSelect: (doc: UserDocument) => void;
-  onDocumentDelete: (id: string) => void;
-  onExampleSelect: (score: ScoreInfo) => void;
-  onToggleFolder: (path: string) => void;
-  onOpenDocs?: () => void;
-  onUnsavedClick?: () => void;
-}) {
-  return (
-    <>
-      <div className='flex-1 overflow-auto'>
-        {/* My Documents section */}
-        <div className='p-2'>
-          <h3 className='text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide'>
-            My Documents
-          </h3>
-          <ul className='space-y-0.5'>
-            {/* Unsaved new document */}
-            {hasUnsavedNewDocument && (
-              <li>
-                <button
-                  onClick={onUnsavedClick}
-                  className={cn(
-                    'w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-sidebar-foreground',
-                    isUnsavedNewDocumentActive
-                      ? 'bg-sidebar-accent font-medium'
-                      : 'hover:bg-sidebar-accent',
-                  )}
-                >
-                  <File className='h-4 w-4 shrink-0 text-muted-foreground' />
-                  <span className='truncate flex-1 text-left italic'>
-                    Untitled
-                  </span>
-                  <span
-                    className='w-2 h-2 rounded-full bg-blue-500'
-                    title='Unsaved'
-                  />
-                </button>
-              </li>
-            )}
-            {userDocuments.map(doc => (
-              <DocumentItem
-                key={doc.id}
-                document={doc}
-                isSelected={doc.id === currentDocument?.id}
-                onSelect={() => onDocumentSelect(doc)}
-                onDelete={() => onDocumentDelete(doc.id)}
-              />
-            ))}
-          </ul>
-          {userDocuments.length === 0 && !hasUnsavedNewDocument && (
-            <p className='text-sm text-muted-foreground px-3 py-2'>
-              No saved documents
-            </p>
-          )}
-        </div>
-
-        {/* Examples section */}
-        <div className='p-2 border-t border-sidebar-border'>
-          <h3 className='text-xs font-medium text-muted-foreground mb-2 px-2 uppercase tracking-wide'>
-            Examples
-          </h3>
-          <ExamplesSection
-            examples={examples}
-            selectedExample={selectedExample}
-            onExampleSelect={onExampleSelect}
-            expandedFolders={expandedFolders}
-            toggleFolder={onToggleFolder}
-          />
-          {examples.length === 0 && (
-            <p className='text-sm text-muted-foreground px-3 py-2'>
-              No examples found
-            </p>
-          )}
-        </div>
-      </div>
-
-      {/* Footer with docs link */}
-      <div className='p-2 border-t border-sidebar-border'>
-        {onOpenDocs ? (
-          <button
-            onClick={onOpenDocs}
-            className='w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors'
-          >
-            <BookOpen className='h-4 w-4 shrink-0' />
-            <span>Documentation</span>
-          </button>
-        ) : (
-          <a
-            href='https://docs.gen.band'
-            target='_blank'
-            rel='noopener noreferrer'
-            className='w-full flex items-center gap-2 px-3 py-1.5 text-sm rounded-md text-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-accent transition-colors'
-          >
-            <BookOpen className='h-4 w-4 shrink-0' />
-            <span>Documentation</span>
-          </a>
-        )}
-      </div>
-    </>
-  );
-}
-
-export function Sidebar({
-  variant = 'fixed',
-  onClose,
-  onOpenDocs,
-}: SidebarProps) {
   // Get state and actions from store
   const {
     currentDocument,
@@ -382,7 +200,6 @@ export function Sidebar({
   } = useDocumentStore();
 
   // Local UI state
-  const [isCollapsed, setIsCollapsed] = useState(false);
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
     () => new Set(),
   );
@@ -390,6 +207,8 @@ export function Sidebar({
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(
     null,
   );
+  const [documentsOpen, setDocumentsOpen] = useState(true);
+  const [examplesOpen, setExamplesOpen] = useState(true);
 
   // Derived state
   const hasUnsavedNewDocument = !currentDocument && !selectedExample && isDirty;
@@ -399,16 +218,16 @@ export function Sidebar({
   const executePendingAction = (action: PendingAction) => {
     switch (action.type) {
       case 'selectDocument':
-        selectDocument(action.doc, true); // skip confirmation, already confirmed
-        onClose?.();
+        selectDocument(action.doc, true);
+        if (isMobile) setOpenMobile(false);
         break;
       case 'selectExample':
-        selectExample(action.example, true); // skip confirmation, already confirmed
-        onClose?.();
+        selectExample(action.example, true);
+        if (isMobile) setOpenMobile(false);
         break;
       case 'newDocument':
-        newDocument(true); // skip confirmation, already confirmed
-        onClose?.();
+        newDocument(true);
+        if (isMobile) setOpenMobile(false);
         break;
     }
   };
@@ -428,7 +247,7 @@ export function Sidebar({
   // Handle MIDI import from dialog
   const handleMidiImport = async (file: File, mode: MidiImportMode) => {
     await importMidiFromFile(file, { mode });
-    onClose?.();
+    if (isMobile) setOpenMobile(false);
   };
 
   // Auto-expand folders containing the selected example
@@ -458,139 +277,201 @@ export function Sidebar({
     });
   };
 
-  // Handlers that check for unsaved changes and show confirmation dialog
-  const handleDocumentSelectWithClose = (doc: UserDocument) => {
+  // Handlers that check for unsaved changes
+  const handleDocumentSelect = (doc: UserDocument) => {
     if (isDirty) {
       setPendingAction({ type: 'selectDocument', doc });
     } else {
       selectDocument(doc, true);
-      onClose?.();
+      if (isMobile) setOpenMobile(false);
     }
   };
 
-  const handleDocumentSelectNoClose = (doc: UserDocument) => {
-    if (isDirty) {
-      setPendingAction({ type: 'selectDocument', doc });
-    } else {
-      selectDocument(doc, true);
-    }
-  };
-
-  const handleExampleSelectWithClose = (score: ScoreInfo) => {
+  const handleExampleSelect = (score: ScoreInfo) => {
     if (isDirty) {
       setPendingAction({ type: 'selectExample', example: score });
     } else {
       selectExample(score, true);
-      onClose?.();
+      if (isMobile) setOpenMobile(false);
     }
   };
 
-  const handleExampleSelectNoClose = (score: ScoreInfo) => {
-    if (isDirty) {
-      setPendingAction({ type: 'selectExample', example: score });
-    } else {
-      selectExample(score, true);
-    }
+  const handleUnsavedClick = () => {
+    if (isMobile) setOpenMobile(false);
   };
 
-  // Confirmation dialog for unsaved changes
-  const confirmationDialog = (
-    <Dialog
-      open={pendingAction !== null}
-      onOpenChange={open => !open && handleCancelDiscard()}
-    >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Unsaved Changes</DialogTitle>
-          <DialogDescription>
-            You have unsaved changes. Are you sure you want to discard them?
-          </DialogDescription>
-        </DialogHeader>
-        <DialogFooter>
-          <button
-            onClick={handleCancelDiscard}
-            className='px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50'
-          >
-            Cancel
-          </button>
-          <button
-            onClick={handleConfirmDiscard}
-            className='px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700'
-          >
-            Discard Changes
-          </button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+  // Build folder tree for examples
+  const tree = buildFolderTree(examples);
+  const sortedFolders = [...tree.folders.entries()].sort((a, b) =>
+    a[0].localeCompare(b[0]),
+  );
+  const sortedRootFiles = [...tree.files].sort((a, b) =>
+    a.name.localeCompare(b.name),
   );
 
-  // Shared props for DocumentBrowser
-  const browserProps = {
-    userDocuments,
-    currentDocument,
-    examples,
-    selectedExample,
-    hasUnsavedNewDocument,
-    isUnsavedNewDocumentActive,
-    expandedFolders,
-    onDocumentDelete: deleteDocument,
-    onToggleFolder: toggleFolder,
-    onOpenDocs,
-  };
-
-  // Drawer variant: no collapse, used inside SideDrawer (menu bar handles actions)
-  if (variant === 'drawer') {
-    return (
-      <>
-        {confirmationDialog}
-        <MidiImportDialog
-          open={midiDialogOpen}
-          onOpenChange={setMidiDialogOpen}
-          onImport={handleMidiImport}
-        />
-        <div className='h-full flex flex-col'>
-          <DocumentBrowser
-            {...browserProps}
-            onDocumentSelect={handleDocumentSelectWithClose}
-            onExampleSelect={handleExampleSelectWithClose}
-            onUnsavedClick={() => onClose?.()}
-          />
-        </div>
-      </>
-    );
-  }
-
-  // Fixed variant: collapsed state
-  if (isCollapsed) {
-    return (
-      <div className='h-full bg-sidebar border-r border-sidebar-border flex flex-col items-center py-3 px-1'>
-        <button
-          onClick={() => setIsCollapsed(false)}
-          className='p-2 rounded-md hover:bg-sidebar-accent text-sidebar-foreground'
-          title='Expand sidebar'
-        >
-          <PanelLeft className='h-4 w-4' />
-        </button>
-      </div>
-    );
-  }
-
-  // Fixed variant: expanded state
   return (
     <>
-      {confirmationDialog}
+      {/* Confirmation dialog for unsaved changes */}
+      <Dialog
+        open={pendingAction !== null}
+        onOpenChange={open => !open && handleCancelDiscard()}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Unsaved Changes</DialogTitle>
+            <DialogDescription>
+              You have unsaved changes. Are you sure you want to discard them?
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <button
+              onClick={handleCancelDiscard}
+              className='px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50'
+            >
+              Cancel
+            </button>
+            <button
+              onClick={handleConfirmDiscard}
+              className='px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-md hover:bg-red-700'
+            >
+              Discard Changes
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <MidiImportDialog
         open={midiDialogOpen}
         onOpenChange={setMidiDialogOpen}
         onImport={handleMidiImport}
       />
-      <div className='w-64 h-full bg-sidebar border-r border-sidebar-border flex flex-col'>
-        <DocumentBrowser
-          {...browserProps}
-          onDocumentSelect={handleDocumentSelectNoClose}
-          onExampleSelect={handleExampleSelectNoClose}
-        />
-      </div>
+
+      <ShadcnSidebar collapsible='icon'>
+        <SidebarContent>
+          {/* My Documents section - collapsible */}
+          <Collapsible open={documentsOpen} onOpenChange={setDocumentsOpen}>
+            <SidebarGroup>
+              <CollapsibleTrigger asChild>
+                <SidebarGroupLabel className='cursor-pointer hover:bg-sidebar-accent rounded-md'>
+                  My Documents
+                  <ChevronDown
+                    className={`ml-auto h-4 w-4 transition-transform ${documentsOpen ? '' : '-rotate-90'}`}
+                  />
+                </SidebarGroupLabel>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {/* Unsaved new document */}
+                    {hasUnsavedNewDocument && (
+                      <SidebarMenuItem>
+                        <SidebarMenuButton
+                          isActive={isUnsavedNewDocumentActive}
+                          onClick={handleUnsavedClick}
+                        >
+                          <File className='h-4 w-4' />
+                          <span className='flex-1 truncate italic'>
+                            Untitled
+                          </span>
+                          <span
+                            className='w-2 h-2 rounded-full bg-blue-500'
+                            title='Unsaved'
+                          />
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    )}
+                    {userDocuments.map(doc => (
+                      <DocumentItem
+                        key={doc.id}
+                        document={doc}
+                        isSelected={doc.id === currentDocument?.id}
+                        onSelect={() => handleDocumentSelect(doc)}
+                        onDelete={() => deleteDocument(doc.id)}
+                      />
+                    ))}
+                    {userDocuments.length === 0 && !hasUnsavedNewDocument && (
+                      <p className='text-sm text-muted-foreground px-2 py-2'>
+                        No saved documents
+                      </p>
+                    )}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </CollapsibleContent>
+            </SidebarGroup>
+          </Collapsible>
+
+          {/* Examples section - collapsible */}
+          <Collapsible open={examplesOpen} onOpenChange={setExamplesOpen}>
+            <SidebarGroup>
+              <CollapsibleTrigger asChild>
+                <SidebarGroupLabel className='cursor-pointer hover:bg-sidebar-accent rounded-md'>
+                  Examples
+                  <ChevronDown
+                    className={`ml-auto h-4 w-4 transition-transform ${examplesOpen ? '' : '-rotate-90'}`}
+                  />
+                </SidebarGroupLabel>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <SidebarGroupContent>
+                  <SidebarMenu>
+                    {sortedFolders.map(([name, folder]) => (
+                      <FolderItem
+                        key={name}
+                        node={folder}
+                        onScoreSelect={handleExampleSelect}
+                        selectedScore={selectedExample}
+                        expandedFolders={expandedFolders}
+                        toggleFolder={toggleFolder}
+                      />
+                    ))}
+                    {sortedRootFiles.map(score => (
+                      <SidebarMenuItem key={score.name}>
+                        <SidebarMenuButton
+                          isActive={selectedExample === score.name}
+                          onClick={() => handleExampleSelect(score)}
+                        >
+                          <File className='h-4 w-4' />
+                          <span>{score.name}</span>
+                        </SidebarMenuButton>
+                      </SidebarMenuItem>
+                    ))}
+                    {examples.length === 0 && (
+                      <p className='text-sm text-muted-foreground px-2 py-2'>
+                        No examples found
+                      </p>
+                    )}
+                  </SidebarMenu>
+                </SidebarGroupContent>
+              </CollapsibleContent>
+            </SidebarGroup>
+          </Collapsible>
+        </SidebarContent>
+
+        {/* Footer with docs link */}
+        <SidebarFooter>
+          <SidebarMenu>
+            <SidebarMenuItem>
+              {onOpenDocs ? (
+                <SidebarMenuButton onClick={onOpenDocs}>
+                  <BookOpen className='h-4 w-4' />
+                  <span>Documentation</span>
+                </SidebarMenuButton>
+              ) : (
+                <SidebarMenuButton asChild>
+                  <a
+                    href='https://docs.gen.band'
+                    target='_blank'
+                    rel='noopener noreferrer'
+                  >
+                    <BookOpen className='h-4 w-4' />
+                    <span>Documentation</span>
+                  </a>
+                </SidebarMenuButton>
+              )}
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+      </ShadcnSidebar>
     </>
   );
 }
