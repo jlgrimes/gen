@@ -3,10 +3,13 @@
 @part:oboe      \sffz Bb+B/ $/ $p
 @part:clarinet  \sffz ^^C+^^C/ $/ $p
 @part:clarinet  \sffz ^C+^C/ $/ $p
+@part:bassoon   \sffz _Bb+_B/ $/ $p
+@part:bassoon   \sffz __Bb+__B/ $/ $p
 @part:horn      \sffz (^F A)/ $/ F+[F F]/ [F F F]3/
 @part:horn      \sffz (F ^C)/ $/ F+[F F]/ [F F F]3/
 @part:trumpet   \sffz (^^C ^E)+(^^C ^E)/ $/ $p
 @part:trumpet   \sffz ^G+^G/ $/ $p
+@part:trombone  \ff   Bb* [B B B B]/// B* [B B B B]///
 @part:trombone  \ff   Bb* [B B B B]/// B* [B B B B]///
 @part:tuba      \sffz __Bb+__B/ $/ $p
 
@@ -15,10 +18,13 @@ $p* [Ab A A]3/
 $p* [Eb E E]3/
 $p* [C C C]3/
 $o
+$o
+$o
 F* ^C/ ^F ^[Eb E E]3/
 F* (F ^C)/ (F ^C) [(Bb F) (B F) (B F)]3/
 $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
 $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
+[Bb F ^Eb]3/ [^F ^E B]3/ [B F ^E]3/ ^F/ [B B B]3//
 [Bb F ^Eb]3/ [^F ^E B]3/ [B F ^E]3/ ^F/ [B B B]3//
 $o
 
@@ -26,7 +32,9 @@ $p $ <~>[(_A A) (_Bb Bb) (C ^C) (Db ^Db) (Eb ^Eb) (F ^F) (G ^G) (A ^A)]///
 F [F F F]3/ F/ $/ <~>[B% ^C ^D ^Eb ^F ^G ^A ^B]///
 Eb [E E E]3/ E/ $/ <~>[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
 _Bb [C C C]3/ C/ $/ <~>[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
- $p* <~>[_B C D Eb F G A B]///
+$p* <~>[_B C D Eb F G A B]///
+$p $ [F F F]3/
+$p $ _[F F F]3/
 [^F ^F ^F]3/ ^F ^C [^C ^C ^C]3/
 && ^C [^C ^C ^C]3/ ^C G
 Bb [B B B]3/ B E%
@@ -34,92 +42,116 @@ Bb [B B B]3/ B E%
 [^G ^F ^C]3/ [^C G ^F]3/ [^G ^C// ^C// ^C]3/ [G G G]3/
 [^G ^F ^C]3/ [^C G ^F]3/ [^G ^C// ^C// ^C]3/ [G G G]3/
 [^Eb Bb ^F]3/ ^Ab+^A/ $/ [F F F]3/
+[^Eb Bb ^F]3/ ^Ab+^A/ $/ [F F F]3/
 [Eb _Bb F]3/ Ab+A/ $/ [_F _F _F]3/
 
 @time:2/2 @tempo:108p (^Bb Bb)o</~>
 ^Bbo</~>
 ^Bbo</~>
+^^C/</~> $/ $ $p
 ^C/</~> $/ $ $p
-C/</~> $/ $ $p
+_[$ $ Bb/ B/]3 _Bp-
+_[$ $ Bb/ B/]3 _Bp-
 (^F F)/ $/ $ $p
 F/ $/ $ $p
 \ff ^Co
 \ff ^Co
-[$ $ (Bb F)/ (B F)/]3 (B F)p
-[$ $ __Bb/ __B/]3 __Bp
+[$ $ (Bb F)/ (B F)/]3 (B F)p-
+[$ $ D/ D/]3 Dp-
+[$ $ __Bb/ __B/]3 __Bp-
 
 $o
 $o
 $o
 $o
 $o
+_Bb/ $/ $ _Bb _F
+_Bb/ $/ $ _Bb _F
 $o
 $o
 ^Go
 ^Go
-$o
-$o
+(Bb F)/ $/ [(B F) (B F) (B F)]3/ (B F) (B Ab)
+D/ $/ [D D D]3/ D _Eb
+__Bb/ $/ __[B B B]3/ __B _F
 
 $o
 $o
 $o
 $o
 $o
+$ _F $ _F
+$ _F $ _F
 $o
 $o
 [^F ^E ^D]3 ^^Cp+
 [^F ^E ^D]3 ^^Cp+
-$o
-$o
+$ (Bb Ab) $ (^Eb B)
+$ Eb $ Ab
+$ _F $ _F
 
 $o
 $o
 $o
 $o
 $o
+_[F F/ F/ F]3 _[Bb B B]3
+_[F F/ F/ F]3 __[Bb B B]3
 $o
 $o
 ^^Cp ^Gp
 ^^Cp ^Gp
-$o
-$o
+[(^Eb Bb) (^Eb B)/ (^Eb B)/ (^Eb B)]3 [(F B) (F B) (F B)]3
+[Ab A/ A/ A]3 [D D D]3
+_[F F/ F/ F]3 __[Bb B B]3
 
 $o
 $o
 $o
 $o
 $o
+$ _F $ _F
+$ _F $ _F
 $o
 $o
 [^F ^E ^D]3 ^^Cp+
 [^F ^E ^D]3 ^^Cp+
-$o
-$o
+$ (Bb Ab) $ (^Eb B)
+$ Eb $ Ab
+$ _F $ _F
 
 $o
 $o
 $o
 $o
 $o
+_[F F/ F/ F]3 _[Bb B B]3
+_[F F/ F/ F]3 __[Bb B B]3
 $o
 $o
 ^^Cp ^Gp
 ^^Cp ^Gp
-$o
-$o
+[(^Eb Bb) (^Eb B)/ (^Eb B)/ (^Eb B)]3 [(F B) (F B) (F B)]3
+[Ab A/ A/ A]3 [Eb D D]3
+_[F F/ F/ F]3 __[Bb B B]3
 
 $o
 $o
 $o
 $o
 $o
+$p _F/ $/ $
+$p _F/ $/ $
 $o
 $o
 [(^F% ^D) (^E ^C#) (^F% ^D)]3 (^D B%)p+
 [Bb A Bb]3 Gp+
-$o
-$o
+[(^Eb ^C) (^D G%) (^Eb ^C)]3 (^C A)p+
+[Ab G A]3 Fp+
+$p _F/ $/ $
 
+$o
+$o
 $o
 $o
 $o
@@ -129,8 +161,9 @@ $o
 $o
 (^D B)p+(^D B)/ $/ [G G G]3/
 Gp+G/ $/ [G G G]3/
-$o
-$o
+(^C A)p+(^C A)/ $/ $
+F/ $/ [F F F]3/ F F
+$p _F _F
 ---
 title: Star Wars
 time-signature: 4/4
