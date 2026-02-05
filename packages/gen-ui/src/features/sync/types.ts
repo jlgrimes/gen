@@ -25,8 +25,6 @@ export interface SyncConfig {
   editorDebounceMs: number;
   playbackThrottleMs: number;
   lockTimeoutMs: number;
-  /** Delay visual highlighting to compensate for audio latency (in beats) */
-  highlightDelayBeats: number;
 }
 
 export const DEFAULT_SYNC_CONFIG: SyncConfig = {
@@ -37,5 +35,4 @@ export const DEFAULT_SYNC_CONFIG: SyncConfig = {
   editorDebounceMs: 150,
   playbackThrottleMs: 50,
   lockTimeoutMs: 100,
-  highlightDelayBeats: 0.15, // ~90ms at 100 BPM, adjusts automatically with tempo
 };
