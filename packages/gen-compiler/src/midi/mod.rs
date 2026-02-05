@@ -11,7 +11,6 @@
 
 mod parser;
 mod quantizer;
-mod voice_separator;
 mod gen_generator;
 
 pub use gen_generator::{convert_midi_to_gen, convert_midi_to_gen_with_options, MidiConvertOptions};

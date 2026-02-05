@@ -9,12 +9,15 @@ Slurs indicate legato playing (smooth, connected notes). Use XML-style tags to m
 
 ## Basic Slurs
 
-Use `<~>` to start a slur and `</~>` to end it:
+Use `<~>` to start a slur and `</~>` to end it. Alternatively, you can use `<slur>` and `</slur>` for more readable notation:
 
 ```
 <~> C D E F </~>           # Slurred quarter notes
 <~> C/ D/ E/ F/ </~>       # Slurred eighth notes
 <~> [C D E]3/ </~>         # Slurred eighth note triplet
+
+# Alternative syntax using <slur>:
+<slur> C D E F </slur>     # Same as <~> C D E F </~>
 ```
 
 The slur connects from the first element after `<~>` to the element before `</~>`.

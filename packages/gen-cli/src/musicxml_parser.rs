@@ -11,7 +11,7 @@
 
 use anyhow::{anyhow, Result};
 use gen::{
-    Accidental, ChordAnnotation, Duration, DynamicMarking, Element, Ending, KeySignature,
+    Accidental, Duration, DynamicMarking, Element, Ending, KeySignature,
     Measure, Metadata, Mode, Note, NoteName, Octave, Part, Score, Tempo, TimeSignature,
     TupletInfo,
 };
@@ -491,6 +491,7 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                                     tuplet: note_tuplet,
                                     chord: None,
                                     dynamic: note_dynamic,
+                                    attack_dynamic: DynamicMarking::None,
                                     source_span: None,
                                 };
                                 add_element_to_voice(
@@ -522,9 +523,13 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                                     slur_stop: note_slur_stop,
                                     pedal_start: false,
                                     pedal_stop: false,
+                                    ottava_start: None,
+                                    ottava_stop: false,
                                     chord: None,
                                     dynamic: note_dynamic,
+                                    attack_dynamic: DynamicMarking::None,
                                     articulations: Vec::new(),
+                                    ornaments: Vec::new(),
                                     source_span: None,
                                 };
 
@@ -793,8 +798,12 @@ fn create_chord_element(
             slur_stop,
             pedal_start: false,
             pedal_stop: false,
+            ottava_start: None,
+            ottava_stop: false,
             dynamic: first.dynamic,
+            attack_dynamic: DynamicMarking::None,
             articulations: Vec::new(),
+            ornaments: Vec::new(),
             source_span: None,
         })
     } else {

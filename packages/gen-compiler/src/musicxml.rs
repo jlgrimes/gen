@@ -1490,7 +1490,17 @@ fn write_element<W: std::io::Write>(
             if note.pedal_start {
                 write_pedal_direction(writer, "start", None);
             }
+            // Write ottava start direction if this note starts an ottava
+            if let Some(ottava_type) = note.ottava_start {
+                write_ottava_direction(writer, ottava_type, true, None);
+            }
             let result = write_note(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi, accidental_state, voice);
+            // Write ottava stop direction if this note ends an ottava
+            if note.ottava_stop {
+                // We need to know the ottava type for the stop, but for stop we just use Alta as placeholder
+                // since the stop element only needs type="stop"
+                write_ottava_direction(writer, OttavaType::Alta, false, None);
+            }
             // Write pedal stop direction if this note ends a pedal
             if note.pedal_stop {
                 write_pedal_direction(writer, "stop", None);
@@ -1503,13 +1513,14 @@ fn write_element<W: std::io::Write>(
             tuplet,
             chord,
             dynamic,
+            attack_dynamic,
             ..
         } => {
             // Write harmony before rest if chord symbol exists
             if let Some(ref chord_ann) = chord {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
-            write_rest_with_dynamic(writer, *duration, *dotted, *tuplet, voice, *dynamic);
+            write_rest_with_dynamic(writer, *duration, *dotted, *tuplet, voice, *dynamic, *attack_dynamic);
             prev_tab_position // Rests don't change tab position
         }
         Element::Chord {
@@ -1522,19 +1533,31 @@ fn write_element<W: std::io::Write>(
             slur_stop,
             pedal_start,
             pedal_stop,
+            ottava_start,
+            ottava_stop,
             dynamic,
+            attack_dynamic,
             articulations,
+            ornaments,
             ..
         } => {
             // Write pedal start direction if this chord starts a pedal
             if *pedal_start {
                 write_pedal_direction(writer, "start", None);
             }
+            // Write ottava start direction if this chord starts an ottava
+            if let Some(ottava_type) = ottava_start {
+                write_ottava_direction(writer, *ottava_type, true, None);
+            }
             // Write harmony before chord if chord symbol exists
             if let Some(ref chord_ann) = chord_annotation {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
-            write_chord_group_with_dynamic(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic, articulations);
+            write_chord_group_with_dynamic(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic, *attack_dynamic, articulations, ornaments);
+            // Write ottava stop direction if this chord ends an ottava
+            if *ottava_stop {
+                write_ottava_direction(writer, OttavaType::Alta, false, None);
+            }
             // Write pedal stop direction if this chord ends a pedal
             if *pedal_stop {
                 write_pedal_direction(writer, "stop", None);
@@ -1567,7 +1590,15 @@ fn write_element_with_staff<W: std::io::Write>(
             if note.pedal_start {
                 write_pedal_direction(writer, "start", Some(2));
             }
+            // Write ottava start direction if this note starts an ottava
+            if let Some(ottava_type) = note.ottava_start {
+                write_ottava_direction(writer, ottava_type, true, staff);
+            }
             let result = write_note_with_staff(writer, note, beam_state, octave_shift, key_signature, transposition, clef, prev_tab_position, next_midi, accidental_state, voice, staff);
+            // Write ottava stop direction if this note ends an ottava
+            if note.ottava_stop {
+                write_ottava_direction(writer, OttavaType::Alta, false, staff);
+            }
             // Write pedal stop direction if this note ends a pedal
             if note.pedal_stop {
                 write_pedal_direction(writer, "stop", Some(2));
@@ -1580,13 +1611,14 @@ fn write_element_with_staff<W: std::io::Write>(
             tuplet,
             chord,
             dynamic,
+            attack_dynamic,
             ..
         } => {
             // Write harmony before rest if chord symbol exists
             if let Some(ref chord_ann) = chord {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
-            write_rest_with_staff(writer, *duration, *dotted, *tuplet, voice, *dynamic, staff);
+            write_rest_with_staff(writer, *duration, *dotted, *tuplet, voice, *dynamic, *attack_dynamic, staff);
             prev_tab_position
         }
         Element::Chord {
@@ -1599,8 +1631,12 @@ fn write_element_with_staff<W: std::io::Write>(
             slur_stop,
             pedal_start,
             pedal_stop,
+            ottava_start,
+            ottava_stop,
             dynamic,
+            attack_dynamic,
             articulations,
+            ornaments,
             ..
         } => {
             // Write pedal start direction if this chord starts a pedal
@@ -1608,11 +1644,19 @@ fn write_element_with_staff<W: std::io::Write>(
             if *pedal_start {
                 write_pedal_direction(writer, "start", Some(2));
             }
+            // Write ottava start direction if this chord starts an ottava
+            if let Some(ottava_type) = ottava_start {
+                write_ottava_direction(writer, *ottava_type, true, staff);
+            }
             // Write harmony before chord if chord symbol exists
             if let Some(ref chord_ann) = chord_annotation {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
-            write_chord_group_with_staff(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic, staff, articulations);
+            write_chord_group_with_staff(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic, *attack_dynamic, staff, articulations, ornaments);
+            // Write ottava stop direction if this chord ends an ottava
+            if *ottava_stop {
+                write_ottava_direction(writer, OttavaType::Alta, false, staff);
+            }
             // Write pedal stop direction if this chord ends a pedal
             if *pedal_stop {
                 write_pedal_direction(writer, "stop", Some(2));
@@ -1623,252 +1667,6 @@ fn write_element_with_staff<W: std::io::Write>(
 }
 
 // transpose_pitch is now in ast.rs - use crate::transpose_pitch
-
-/// Write a chord group (simultaneous notes) to MusicXML
-/// In MusicXML, the first note is written normally, subsequent notes have <chord/> tag
-fn write_chord_group<W: std::io::Write>(
-    writer: &mut Writer<W>,
-    notes: &[Note],
-    duration: Duration,
-    dotted: bool,
-    tuplet: Option<TupletInfo>,
-    slur_start: bool,
-    slur_stop: bool,
-    beam_state: BeamState,
-    octave_shift: i8,
-    key_signature: &KeySignature,
-    transposition: Option<&Transposition>,
-    clef: Clef,
-    accidental_state: &mut MeasureAccidentalState,
-    voice: u8,
-) {
-    for (i, note) in notes.iter().enumerate() {
-        let is_chord_member = i > 0; // First note is not a chord member
-
-        writer
-            .write_event(Event::Start(BytesStart::new("note")))
-            .unwrap();
-
-        // Add <chord/> for all notes except the first
-        if is_chord_member {
-            writer
-                .write_event(Event::Empty(BytesStart::new("chord")))
-                .unwrap();
-        }
-
-        // Determine the effective accidental using sticky accidental logic
-        let pitch_key = (note.name, note.octave);
-        let (effective_accidental, should_display_accidental) = match note.accidental {
-            // Explicit accidental: use it, update state, and display it
-            Accidental::Sharp | Accidental::Flat | Accidental::DoubleSharp | Accidental::DoubleFlat => {
-                accidental_state.insert(pitch_key, note.accidental);
-                (note.accidental, true)
-            }
-            // Force natural: explicitly cancel any accidental
-            Accidental::ForceNatural => {
-                accidental_state.insert(pitch_key, Accidental::Natural);
-                (Accidental::Natural, true)
-            }
-            // No explicit accidental: check sticky state, then key signature
-            Accidental::Natural => {
-                if let Some(&sticky) = accidental_state.get(&pitch_key) {
-                    (sticky, false) // Use sticky accidental, don't display
-                } else {
-                    (key_signature.accidental_for_note(note.name), false)
-                }
-            }
-        };
-
-        // Apply transposition if specified
-        let (final_note_name, final_alter, transpose_octave_adj) = if let Some(trans) = transposition {
-            transpose_pitch(note.name, effective_accidental, trans.diatonic, trans.chromatic)
-        } else {
-            (note.name, effective_accidental.to_alter(), 0)
-        };
-
-        // Pitch
-        if clef == Clef::Tab {
-            writer
-                .write_event(Event::Start(BytesStart::new("unpitched")))
-                .unwrap();
-            write_text_element(writer, "display-step", note_name_to_str(final_note_name));
-            let base_octave = note.octave.to_base_int();
-            let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
-            write_text_element(writer, "display-octave", &octave.to_string());
-            writer
-                .write_event(Event::End(BytesEnd::new("unpitched")))
-                .unwrap();
-        } else {
-            writer
-                .write_event(Event::Start(BytesStart::new("pitch")))
-                .unwrap();
-            write_text_element(writer, "step", note_name_to_str(final_note_name));
-            if final_alter != 0 {
-                write_text_element(writer, "alter", &final_alter.to_string());
-            }
-            let base_octave = note.octave.to_base_int();
-            let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);
-            write_text_element(writer, "octave", &octave.to_string());
-            writer
-                .write_event(Event::End(BytesEnd::new("pitch")))
-                .unwrap();
-        }
-
-        // Duration (shared by all notes in chord)
-        let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
-        write_text_element(writer, "duration", &divisions.to_string());
-
-        // Voice number (1-based)
-        write_text_element(writer, "voice", &voice.to_string());
-
-        // Ties (for playback - must come before <type>)
-        if note.tie_start {
-            let mut tie = BytesStart::new("tie");
-            tie.push_attribute(("type", "start"));
-            writer.write_event(Event::Empty(tie)).unwrap();
-        }
-        if note.tie_stop {
-            let mut tie = BytesStart::new("tie");
-            tie.push_attribute(("type", "stop"));
-            writer.write_event(Event::Empty(tie)).unwrap();
-        }
-
-        // Type
-        write_text_element(writer, "type", duration.musicxml_type());
-
-        // Dot
-        if dotted {
-            writer
-                .write_event(Event::Empty(BytesStart::new("dot")))
-                .unwrap();
-        }
-
-        // Accidental - use final_alter (post-transposition) to determine what to display
-        // When transposed, the accidental needs to reflect the transposed pitch, not the original
-        if should_display_accidental {
-            match final_alter {
-                2 => write_text_element(writer, "accidental", "double-sharp"),
-                1 => write_text_element(writer, "accidental", "sharp"),
-                -1 => write_text_element(writer, "accidental", "flat"),
-                -2 => write_text_element(writer, "accidental", "flat-flat"),
-                0 => {
-                    // Only show natural if explicitly forced in original
-                    if note.accidental == Accidental::ForceNatural {
-                        write_text_element(writer, "accidental", "natural");
-                    }
-                }
-                _ => {}
-            }
-        }
-
-        // Time modification for tuplets
-        if let Some(ref tuplet_info) = tuplet {
-            writer
-                .write_event(Event::Start(BytesStart::new("time-modification")))
-                .unwrap();
-            write_text_element(writer, "actual-notes", &tuplet_info.actual_notes.to_string());
-            write_text_element(writer, "normal-notes", &tuplet_info.normal_notes.to_string());
-            writer
-                .write_event(Event::End(BytesEnd::new("time-modification")))
-                .unwrap();
-        }
-
-        // Stem direction (can be shared or individual - use default for now)
-        write_text_element(writer, "stem", "up");
-
-        // Beam state (only for first note of chord)
-        if !is_chord_member {
-            match beam_state {
-                BeamState::Begin => {
-                    let mut beam = BytesStart::new("beam");
-                    beam.push_attribute(("number", "1"));
-                    writer.write_event(Event::Start(beam)).unwrap();
-                    writer.write_event(Event::Text(BytesText::new("begin"))).unwrap();
-                    writer.write_event(Event::End(BytesEnd::new("beam"))).unwrap();
-                }
-                BeamState::Continue => {
-                    let mut beam = BytesStart::new("beam");
-                    beam.push_attribute(("number", "1"));
-                    writer.write_event(Event::Start(beam)).unwrap();
-                    writer.write_event(Event::Text(BytesText::new("continue"))).unwrap();
-                    writer.write_event(Event::End(BytesEnd::new("beam"))).unwrap();
-                }
-                BeamState::End => {
-                    let mut beam = BytesStart::new("beam");
-                    beam.push_attribute(("number", "1"));
-                    writer.write_event(Event::Start(beam)).unwrap();
-                    writer.write_event(Event::Text(BytesText::new("end"))).unwrap();
-                    writer.write_event(Event::End(BytesEnd::new("beam"))).unwrap();
-                }
-                BeamState::None => {}
-            }
-        }
-
-        // Notations (tuplet markers only for first note, ties for all notes, slurs only for first note)
-        let has_tuplet_notation = !is_chord_member && tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
-        let has_tie_notation = note.tie_start || note.tie_stop;
-        let has_slur_notation = !is_chord_member && (slur_start || slur_stop);
-
-        if has_tuplet_notation || has_tie_notation || has_slur_notation {
-            writer
-                .write_event(Event::Start(BytesStart::new("notations")))
-                .unwrap();
-
-            // Tied notations (for visual display)
-            if note.tie_start {
-                let mut tied = BytesStart::new("tied");
-                tied.push_attribute(("type", "start"));
-                writer.write_event(Event::Empty(tied)).unwrap();
-            }
-            if note.tie_stop {
-                let mut tied = BytesStart::new("tied");
-                tied.push_attribute(("type", "stop"));
-                writer.write_event(Event::Empty(tied)).unwrap();
-            }
-
-            // Slur notations (only for first note of chord)
-            if !is_chord_member {
-                if slur_start {
-                    let mut slur = BytesStart::new("slur");
-                    slur.push_attribute(("type", "start"));
-                    slur.push_attribute(("number", "1"));
-                    writer.write_event(Event::Empty(slur)).unwrap();
-                }
-                if slur_stop {
-                    let mut slur = BytesStart::new("slur");
-                    slur.push_attribute(("type", "stop"));
-                    slur.push_attribute(("number", "1"));
-                    writer.write_event(Event::Empty(slur)).unwrap();
-                }
-            }
-
-            // Tuplet notation (only for first note of chord)
-            if let Some(ref tuplet_info) = tuplet {
-                if !is_chord_member {
-                    if tuplet_info.is_start {
-                        let mut tuplet_elem = BytesStart::new("tuplet");
-                        tuplet_elem.push_attribute(("type", "start"));
-                        tuplet_elem.push_attribute(("bracket", "yes"));
-                        writer.write_event(Event::Empty(tuplet_elem)).unwrap();
-                    }
-                    if tuplet_info.is_stop {
-                        let mut tuplet_elem = BytesStart::new("tuplet");
-                        tuplet_elem.push_attribute(("type", "stop"));
-                        writer.write_event(Event::Empty(tuplet_elem)).unwrap();
-                    }
-                }
-            }
-
-            writer
-                .write_event(Event::End(BytesEnd::new("notations")))
-                .unwrap();
-        }
-
-        writer
-            .write_event(Event::End(BytesEnd::new("note")))
-            .unwrap();
-    }
-}
 
 fn write_note<W: std::io::Write>(
     writer: &mut Writer<W>,
@@ -1891,6 +1689,11 @@ fn write_note<W: std::io::Write>(
     // Write dynamic as direction element BEFORE note (for proper OSMD rendering)
     if let Some(dyn_tag) = note.dynamic.musicxml_tag() {
         write_dynamic_direction(writer, dyn_tag);
+    }
+
+    // Write attack dynamic (sfz:, fp:, etc.) - single-note dynamics
+    if let Some(attack_tag) = note.attack_dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, attack_tag);
     }
 
     writer
@@ -2033,8 +1836,9 @@ fn write_note<W: std::io::Write>(
     let has_slur_notation = note.slur_start || note.slur_stop;
     let has_tab_technical = clef == Clef::Tab && tab_position.is_some();
     let has_articulations = !note.articulations.is_empty();
+    let has_ornaments = !note.ornaments.is_empty();
 
-    if has_tuplet_notation || has_tie_notation || has_slur_notation || has_tab_technical || has_articulations {
+    if has_tuplet_notation || has_tie_notation || has_slur_notation || has_tab_technical || has_articulations || has_ornaments {
         writer
             .write_event(Event::Start(BytesStart::new("notations")))
             .unwrap();
@@ -2121,6 +1925,44 @@ fn write_note<W: std::io::Write>(
             }
             writer
                 .write_event(Event::End(BytesEnd::new("articulations")))
+                .unwrap();
+        }
+
+        // Ornaments (tremolo, trill, etc.)
+        if !note.ornaments.is_empty() {
+            writer
+                .write_event(Event::Start(BytesStart::new("ornaments")))
+                .unwrap();
+            for ornament in &note.ornaments {
+                match ornament {
+                    Ornament::Tremolo(strokes) => {
+                        // Single-note tremolo: <tremolo type="single">N</tremolo>
+                        let mut tremolo = BytesStart::new("tremolo");
+                        tremolo.push_attribute(("type", "single"));
+                        writer.write_event(Event::Start(tremolo)).unwrap();
+                        writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                        writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                    }
+                    Ornament::TremoloStart(strokes) => {
+                        // Two-note tremolo start: <tremolo type="start">N</tremolo>
+                        let mut tremolo = BytesStart::new("tremolo");
+                        tremolo.push_attribute(("type", "start"));
+                        writer.write_event(Event::Start(tremolo)).unwrap();
+                        writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                        writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                    }
+                    Ornament::TremoloStop(strokes) => {
+                        // Two-note tremolo stop: <tremolo type="stop">N</tremolo>
+                        let mut tremolo = BytesStart::new("tremolo");
+                        tremolo.push_attribute(("type", "stop"));
+                        writer.write_event(Event::Start(tremolo)).unwrap();
+                        writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                        writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                    }
+                }
+            }
+            writer
+                .write_event(Event::End(BytesEnd::new("ornaments")))
                 .unwrap();
         }
 
@@ -2235,73 +2077,56 @@ fn write_pedal_direction<W: std::io::Write>(writer: &mut Writer<W>, pedal_type: 
         .unwrap();
 }
 
-fn write_rest<W: std::io::Write>(
+/// Write an ottava (8va/8vb) marking as a direction element
+/// ottava_type: The type of ottava (Alta for 8va, Bassa for 8vb)
+/// is_start: true for start of ottava, false for stop
+/// staff: Optional staff number (for grand staff support)
+fn write_ottava_direction<W: std::io::Write>(
     writer: &mut Writer<W>,
-    duration: Duration,
-    dotted: bool,
-    tuplet: Option<TupletInfo>,
-    voice: u8,
+    ottava_type: OttavaType,
+    is_start: bool,
+    staff: Option<u8>,
 ) {
+    let mut direction = BytesStart::new("direction");
+    // 8va goes above the staff, 8vb goes below
+    let placement = match ottava_type {
+        OttavaType::Alta => "above",
+        OttavaType::Bassa => "below",
+    };
+    direction.push_attribute(("placement", placement));
+    writer.write_event(Event::Start(direction)).unwrap();
+
     writer
-        .write_event(Event::Start(BytesStart::new("note")))
+        .write_event(Event::Start(BytesStart::new("direction-type")))
         .unwrap();
 
+    let mut octave_shift = BytesStart::new("octave-shift");
+    if is_start {
+        // For start: type is "down" for 8va (notes written lower than they sound)
+        // and "up" for 8vb (notes written higher than they sound)
+        let shift_type = match ottava_type {
+            OttavaType::Alta => "down",  // 8va: written pitch is down from sounding pitch
+            OttavaType::Bassa => "up",   // 8vb: written pitch is up from sounding pitch
+        };
+        octave_shift.push_attribute(("type", shift_type));
+        octave_shift.push_attribute(("size", "8"));
+    } else {
+        octave_shift.push_attribute(("type", "stop"));
+        octave_shift.push_attribute(("size", "8"));
+    }
+    writer.write_event(Event::Empty(octave_shift)).unwrap();
+
     writer
-        .write_event(Event::Empty(BytesStart::new("rest")))
+        .write_event(Event::End(BytesEnd::new("direction-type")))
         .unwrap();
 
-    let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
-    write_text_element(writer, "duration", &divisions.to_string());
-
-    // Voice number (1-based)
-    write_text_element(writer, "voice", &voice.to_string());
-
-    write_text_element(writer, "type", duration.musicxml_type());
-
-    if dotted {
-        writer
-            .write_event(Event::Empty(BytesStart::new("dot")))
-            .unwrap();
-    }
-
-    // Time modification for tuplets
-    if let Some(tuplet_info) = tuplet {
-        writer
-            .write_event(Event::Start(BytesStart::new("time-modification")))
-            .unwrap();
-        write_text_element(writer, "actual-notes", &tuplet_info.actual_notes.to_string());
-        write_text_element(writer, "normal-notes", &tuplet_info.normal_notes.to_string());
-        writer
-            .write_event(Event::End(BytesEnd::new("time-modification")))
-            .unwrap();
-    }
-
-    // Notations (tuplet markers)
-    let has_tuplet_notation = tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
-    if has_tuplet_notation {
-        writer
-            .write_event(Event::Start(BytesStart::new("notations")))
-            .unwrap();
-        if let Some(tuplet_info) = tuplet {
-            if tuplet_info.is_start {
-                let mut tuplet_elem = BytesStart::new("tuplet");
-                tuplet_elem.push_attribute(("type", "start"));
-                tuplet_elem.push_attribute(("bracket", "yes"));
-                writer.write_event(Event::Empty(tuplet_elem)).unwrap();
-            }
-            if tuplet_info.is_stop {
-                let mut tuplet_elem = BytesStart::new("tuplet");
-                tuplet_elem.push_attribute(("type", "stop"));
-                writer.write_event(Event::Empty(tuplet_elem)).unwrap();
-            }
-        }
-        writer
-            .write_event(Event::End(BytesEnd::new("notations")))
-            .unwrap();
+    // Add staff element if specified
+    if let Some(staff_num) = staff {
+        write_text_element(writer, "staff", &staff_num.to_string());
     }
 
     writer
-        .write_event(Event::End(BytesEnd::new("note")))
+        .write_event(Event::End(BytesEnd::new("direction")))
         .unwrap();
 }
 
@@ -2313,10 +2138,16 @@ fn write_rest_with_dynamic<W: std::io::Write>(
     tuplet: Option<TupletInfo>,
     voice: u8,
     dynamic: DynamicMarking,
+    attack_dynamic: DynamicMarking,
 ) {
     // Write dynamic as direction element BEFORE note (for proper OSMD rendering)
     if let Some(dyn_tag) = dynamic.musicxml_tag() {
         write_dynamic_direction(writer, dyn_tag);
+    }
+
+    // Write attack dynamic (sfz:, fp:, etc.) - single-note dynamics
+    if let Some(attack_tag) = attack_dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, attack_tag);
     }
 
     writer
@@ -2384,7 +2215,7 @@ fn write_rest_with_dynamic<W: std::io::Write>(
         .unwrap();
 }
 
-/// Write a chord group with dynamic marking and articulations to MusicXML
+/// Write a chord group with dynamic marking, articulations, and ornaments to MusicXML
 fn write_chord_group_with_dynamic<W: std::io::Write>(
     writer: &mut Writer<W>,
     notes: &[Note],
@@ -2401,11 +2232,18 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
     accidental_state: &mut MeasureAccidentalState,
     voice: u8,
     dynamic: DynamicMarking,
+    attack_dynamic: DynamicMarking,
     articulations: &[Articulation],
+    ornaments: &[Ornament],
 ) {
     // Write dynamic as direction element BEFORE first note (for proper OSMD rendering)
     if let Some(dyn_tag) = dynamic.musicxml_tag() {
         write_dynamic_direction(writer, dyn_tag);
+    }
+
+    // Write attack dynamic (sfz:, fp:, etc.) - single-note dynamics
+    if let Some(attack_tag) = attack_dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, attack_tag);
     }
 
     for (i, note) in notes.iter().enumerate() {
@@ -2545,8 +2383,9 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
         let has_slur = (is_first_note && slur_start) || (is_last_note && slur_stop);
         let has_tuplet = tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false) && is_first_note;
         let has_articulations = is_first_note && !articulations.is_empty();
+        let has_ornaments = is_first_note && !ornaments.is_empty();
 
-        if has_slur || has_tuplet || has_articulations {
+        if has_slur || has_tuplet || has_articulations || has_ornaments {
             writer
                 .write_event(Event::Start(BytesStart::new("notations")))
                 .unwrap();
@@ -2607,6 +2446,41 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
                 }
                 writer
                     .write_event(Event::End(BytesEnd::new("articulations")))
+                    .unwrap();
+            }
+
+            // Ornaments (only on first note of chord)
+            if has_ornaments {
+                writer
+                    .write_event(Event::Start(BytesStart::new("ornaments")))
+                    .unwrap();
+                for ornament in ornaments {
+                    match ornament {
+                        Ornament::Tremolo(strokes) => {
+                            let mut tremolo = BytesStart::new("tremolo");
+                            tremolo.push_attribute(("type", "single"));
+                            writer.write_event(Event::Start(tremolo)).unwrap();
+                            writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                            writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                        }
+                        Ornament::TremoloStart(strokes) => {
+                            let mut tremolo = BytesStart::new("tremolo");
+                            tremolo.push_attribute(("type", "start"));
+                            writer.write_event(Event::Start(tremolo)).unwrap();
+                            writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                            writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                        }
+                        Ornament::TremoloStop(strokes) => {
+                            let mut tremolo = BytesStart::new("tremolo");
+                            tremolo.push_attribute(("type", "stop"));
+                            writer.write_event(Event::Start(tremolo)).unwrap();
+                            writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                            writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                        }
+                    }
+                }
+                writer
+                    .write_event(Event::End(BytesEnd::new("ornaments")))
                     .unwrap();
             }
 
@@ -3165,7 +3039,7 @@ C"#;
 
     #[test]
     fn test_musicxml_repeat_start() {
-        let score = parse("||: C D E F").unwrap();
+        let score = parse("<repeat> C D E F").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain barline with repeat forward
@@ -3176,7 +3050,7 @@ C"#;
 
     #[test]
     fn test_musicxml_repeat_end() {
-        let score = parse("C D E F :||").unwrap();
+        let score = parse("C D E F </repeat>").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain barline with repeat backward
@@ -3187,7 +3061,7 @@ C"#;
 
     #[test]
     fn test_musicxml_repeat_both() {
-        let score = parse("||: C D E F :||").unwrap();
+        let score = parse("<repeat> C D E F </repeat>").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain both repeat barlines
@@ -3379,7 +3253,7 @@ C"#;
 
     #[test]
     fn test_musicxml_first_ending() {
-        let score = parse("1. C C C C :||").unwrap();
+        let score = parse("<end:1> C C C C </repeat> </end:1>").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain ending element with number 1
@@ -3390,7 +3264,8 @@ C"#;
 
     #[test]
     fn test_musicxml_second_ending() {
-        let score = parse("2. C C C C").unwrap();
+        // Second ending must be preceded by a </repeat>, so we need a first ending first
+        let score = parse("<repeat> C C C C\n<end:1> D D D D </repeat> </end:1>\n<end:2> E E E E </end:2>").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain ending element with number 2
@@ -3401,7 +3276,7 @@ C"#;
 
     #[test]
     fn test_musicxml_first_and_second_endings() {
-        let score = parse("||: C C C C\n1. D D D D :||\n2. E E E E").unwrap();
+        let score = parse("<repeat> C C C C\n<end:1> D D D D </repeat> </end:1>\n<end:2> E E E E </end:2>").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain both ending types
@@ -4355,9 +4230,9 @@ fn write_note_with_staff<W: std::io::Write>(
     octave_shift: i8,
     key_signature: &KeySignature,
     transposition: Option<&Transposition>,
-    clef: Clef,
+    _clef: Clef,
     prev_tab_position: Option<crate::tab::TabPosition>,
-    next_midi: Option<u8>,
+    _next_midi: Option<u8>,
     accidental_state: &mut MeasureAccidentalState,
     voice: u8,
     staff: Option<u8>,
@@ -4370,6 +4245,11 @@ fn write_note_with_staff<W: std::io::Write>(
     // Write dynamic as direction element BEFORE note
     if let Some(dyn_tag) = note.dynamic.musicxml_tag() {
         write_dynamic_direction(writer, dyn_tag);
+    }
+
+    // Write attack dynamic (sfz:, fp:, etc.) - single-note dynamics
+    if let Some(attack_tag) = note.attack_dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, attack_tag);
     }
 
     writer
@@ -4487,9 +4367,10 @@ fn write_note_with_staff<W: std::io::Write>(
         }
     }
 
-    // Notations (slurs, ties, tuplets)
+    // Notations (slurs, ties, tuplets, ornaments)
+    let has_ornaments = !note.ornaments.is_empty();
     let needs_notations = note.slur_start || note.slur_stop || note.tie_start || note.tie_stop
-        || note.tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
+        || note.tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false) || has_ornaments;
 
     if needs_notations {
         writer
@@ -4537,6 +4418,41 @@ fn write_note_with_staff<W: std::io::Write>(
             }
         }
 
+        // Ornaments (tremolo, trill, etc.)
+        if has_ornaments {
+            writer
+                .write_event(Event::Start(BytesStart::new("ornaments")))
+                .unwrap();
+            for ornament in &note.ornaments {
+                match ornament {
+                    Ornament::Tremolo(strokes) => {
+                        let mut tremolo = BytesStart::new("tremolo");
+                        tremolo.push_attribute(("type", "single"));
+                        writer.write_event(Event::Start(tremolo)).unwrap();
+                        writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                        writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                    }
+                    Ornament::TremoloStart(strokes) => {
+                        let mut tremolo = BytesStart::new("tremolo");
+                        tremolo.push_attribute(("type", "start"));
+                        writer.write_event(Event::Start(tremolo)).unwrap();
+                        writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                        writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                    }
+                    Ornament::TremoloStop(strokes) => {
+                        let mut tremolo = BytesStart::new("tremolo");
+                        tremolo.push_attribute(("type", "stop"));
+                        writer.write_event(Event::Start(tremolo)).unwrap();
+                        writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                        writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                    }
+                }
+            }
+            writer
+                .write_event(Event::End(BytesEnd::new("ornaments")))
+                .unwrap();
+        }
+
         writer
             .write_event(Event::End(BytesEnd::new("notations")))
             .unwrap();
@@ -4557,11 +4473,17 @@ fn write_rest_with_staff<W: std::io::Write>(
     tuplet: Option<TupletInfo>,
     voice: u8,
     dynamic: DynamicMarking,
+    attack_dynamic: DynamicMarking,
     staff: Option<u8>,
 ) {
     // Write dynamic as direction element BEFORE rest
     if let Some(dyn_tag) = dynamic.musicxml_tag() {
         write_dynamic_direction(writer, dyn_tag);
+    }
+
+    // Write attack dynamic (sfz:, fp:, etc.) - single-note dynamics
+    if let Some(attack_tag) = attack_dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, attack_tag);
     }
 
     writer
@@ -4645,16 +4567,23 @@ fn write_chord_group_with_staff<W: std::io::Write>(
     octave_shift: i8,
     key_signature: &KeySignature,
     transposition: Option<&Transposition>,
-    clef: Clef,
+    _clef: Clef,
     accidental_state: &mut MeasureAccidentalState,
     voice: u8,
     dynamic: DynamicMarking,
+    attack_dynamic: DynamicMarking,
     staff: Option<u8>,
     articulations: &[Articulation],
+    ornaments: &[Ornament],
 ) {
     // Write dynamic as direction element BEFORE chord
     if let Some(dyn_tag) = dynamic.musicxml_tag() {
         write_dynamic_direction(writer, dyn_tag);
+    }
+
+    // Write attack dynamic (sfz:, fp:, etc.) - single-note dynamics
+    if let Some(attack_tag) = attack_dynamic.musicxml_tag() {
+        write_dynamic_direction(writer, attack_tag);
     }
 
     for (i, note) in notes.iter().enumerate() {
@@ -4784,13 +4713,14 @@ fn write_chord_group_with_staff<W: std::io::Write>(
             }
         }
 
-        // Notations (ties for each note, slurs/tuplets/articulations only on first note of chord)
+        // Notations (ties for each note, slurs/tuplets/articulations/ornaments only on first note of chord)
         let has_tie_notation = note.tie_start || note.tie_stop;
         let has_slur_notation = !is_chord_member && (slur_start || slur_stop);
         let has_tuplet_notation = !is_chord_member && tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
         let has_articulations = !is_chord_member && !articulations.is_empty();
+        let has_ornaments = !is_chord_member && !ornaments.is_empty();
 
-        if has_tie_notation || has_slur_notation || has_tuplet_notation || has_articulations {
+        if has_tie_notation || has_slur_notation || has_tuplet_notation || has_articulations || has_ornaments {
             writer
                 .write_event(Event::Start(BytesStart::new("notations")))
                 .unwrap();
@@ -4862,6 +4792,41 @@ fn write_chord_group_with_staff<W: std::io::Write>(
                 }
                 writer
                     .write_event(Event::End(BytesEnd::new("articulations")))
+                    .unwrap();
+            }
+
+            // Ornaments (only on first note of chord)
+            if has_ornaments {
+                writer
+                    .write_event(Event::Start(BytesStart::new("ornaments")))
+                    .unwrap();
+                for ornament in ornaments {
+                    match ornament {
+                        Ornament::Tremolo(strokes) => {
+                            let mut tremolo = BytesStart::new("tremolo");
+                            tremolo.push_attribute(("type", "single"));
+                            writer.write_event(Event::Start(tremolo)).unwrap();
+                            writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                            writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                        }
+                        Ornament::TremoloStart(strokes) => {
+                            let mut tremolo = BytesStart::new("tremolo");
+                            tremolo.push_attribute(("type", "start"));
+                            writer.write_event(Event::Start(tremolo)).unwrap();
+                            writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                            writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                        }
+                        Ornament::TremoloStop(strokes) => {
+                            let mut tremolo = BytesStart::new("tremolo");
+                            tremolo.push_attribute(("type", "stop"));
+                            writer.write_event(Event::Start(tremolo)).unwrap();
+                            writer.write_event(Event::Text(BytesText::new(&strokes.to_string()))).unwrap();
+                            writer.write_event(Event::End(BytesEnd::new("tremolo"))).unwrap();
+                        }
+                    }
+                }
+                writer
+                    .write_event(Event::End(BytesEnd::new("ornaments")))
                     .unwrap();
             }
 

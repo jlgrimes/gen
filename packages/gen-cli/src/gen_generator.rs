@@ -719,9 +719,14 @@ mod tests {
             slur_stop: false,
             pedal_start: false,
             pedal_stop: false,
+            ottava_start: None,
+            ottava_stop: false,
             chord: None,
             dynamic: DynamicMarking::None,
+            attack_dynamic: DynamicMarking::None,
             articulations: Vec::new(),
+            ornaments: Vec::new(),
+            source_span: None,
         }
     }
 
@@ -864,6 +869,8 @@ mod tests {
             tuplet: None,
             chord: None,
             dynamic: DynamicMarking::None,
+            attack_dynamic: DynamicMarking::None,
+            source_span: None,
         };
         assert_eq!(generate_element(&element, &key), "$");
     }
@@ -877,6 +884,8 @@ mod tests {
             tuplet: None,
             chord: None,
             dynamic: DynamicMarking::None,
+            attack_dynamic: DynamicMarking::None,
+            source_span: None,
         };
         assert_eq!(generate_element(&element, &key), "$/");
     }
@@ -899,8 +908,13 @@ mod tests {
             slur_stop: false,
             pedal_start: false,
             pedal_stop: false,
+            ottava_start: None,
+            ottava_stop: false,
             dynamic: DynamicMarking::None,
+            attack_dynamic: DynamicMarking::None,
             articulations: Vec::new(),
+            ornaments: Vec::new(),
+            source_span: None,
         };
         assert_eq!(generate_element(&element, &key), "(C E G)");
     }
@@ -922,8 +936,13 @@ mod tests {
             slur_stop: false,
             pedal_start: false,
             pedal_stop: false,
+            ottava_start: None,
+            ottava_stop: false,
             dynamic: DynamicMarking::None,
+            attack_dynamic: DynamicMarking::None,
             articulations: Vec::new(),
+            ornaments: Vec::new(),
+            source_span: None,
         };
         assert_eq!(generate_element(&element, &key), "(C E)p");
     }

@@ -528,6 +528,31 @@ impl Articulation {
     }
 }
 
+/// Ornament marking for a note
+/// Ornaments are melodic embellishments that decorate a note
+/// In MusicXML, these go in the <ornaments> element within <notations>
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Ornament {
+    /// Single-note tremolo: rapid repetition of one note
+    /// The u8 value is the number of strokes (1, 2, or 3), default is 2
+    /// Syntax: <trem/>:C or <trem:2/>:C
+    Tremolo(u8),
+    /// Two-note tremolo start: alternating between two notes
+    /// First note of the tremolo pair
+    /// Syntax: <trem>Co Do</trem> - this note gets TremoloStart
+    TremoloStart(u8),
+    /// Two-note tremolo stop: second note of the tremolo pair
+    TremoloStop(u8),
+    // Future ornaments: Trill, TrillStart, TrillStop, Mordent, Turn, etc.
+}
+
+/// Ottava markings (8va/8vb) - play one octave higher/lower than written
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OttavaType {
+    Alta,   // 8va - play one octave higher than written
+    Bassa,  // 8vb - play one octave lower than written
+}
+
 /// Dynamic marking for note volume/intensity
 /// Notation: `.ppp`, `.pp`, `.p`, `.mp`, `.mf`, `.f`, `.ff`, `.fff` after rhythm modifier
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -800,9 +825,13 @@ pub struct Note {
     pub slur_stop: bool,   // This note ends a slur
     pub pedal_start: bool, // This note starts a pedal marking
     pub pedal_stop: bool,  // This note ends a pedal marking
+    pub ottava_start: Option<OttavaType>, // This note starts an ottava marking (8va or 8vb)
+    pub ottava_stop: bool,  // This note ends an ottava marking
     pub chord: Option<ChordAnnotation>,  // Optional chord symbol with independent duration
-    pub dynamic: DynamicMarking,  // Dynamic marking (pp, p, mp, mf, f, ff)
+    pub dynamic: DynamicMarking,  // Dynamic marking (pp, p, mp, mf, f, ff) - persists until changed
+    pub attack_dynamic: DynamicMarking,  // Attack dynamic (sfz:, fp:, etc.) - single note only
     pub articulations: Vec<Articulation>,  // Articulations (staccato, accent, tenuto, marcato)
+    pub ornaments: Vec<Ornament>,  // Ornaments (tremolo, trill, etc.)
     pub source_span: Option<SourceSpan>,  // Source position for editor highlighting during playback
 }
 
@@ -930,9 +959,13 @@ impl Note {
             slur_stop: self.slur_stop,
             pedal_start: self.pedal_start,
             pedal_stop: self.pedal_stop,
+            ottava_start: self.ottava_start,
+            ottava_stop: self.ottava_stop,
             chord: self.chord.clone(),
             dynamic: self.dynamic,
+            attack_dynamic: self.attack_dynamic,
             articulations: self.articulations.clone(),
+            ornaments: self.ornaments.clone(),
             source_span: self.source_span,
         }
     }
@@ -942,7 +975,7 @@ impl Note {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Element {
     Note(Note),
-    Rest { duration: Duration, dotted: bool, tuplet: Option<TupletInfo>, chord: Option<ChordAnnotation>, dynamic: DynamicMarking, source_span: Option<SourceSpan> },
+    Rest { duration: Duration, dotted: bool, tuplet: Option<TupletInfo>, chord: Option<ChordAnnotation>, dynamic: DynamicMarking, attack_dynamic: DynamicMarking, source_span: Option<SourceSpan> },
     /// Simultaneous notes (chord voicing) - all notes play at the same time
     Chord {
         notes: Vec<Note>,
@@ -954,8 +987,12 @@ pub enum Element {
         slur_stop: bool,
         pedal_start: bool,
         pedal_stop: bool,
+        ottava_start: Option<OttavaType>,
+        ottava_stop: bool,
         dynamic: DynamicMarking,
+        attack_dynamic: DynamicMarking,
         articulations: Vec<Articulation>,
+        ornaments: Vec<Ornament>,
         source_span: Option<SourceSpan>,
     },
 }
@@ -1108,6 +1145,7 @@ pub enum Instrument {
     // Bb instruments
     Trumpet,
     Clarinet,
+    BassClarinet,
     TenorSax,
     SopranoSax,
     // Eb instruments
@@ -1134,6 +1172,7 @@ impl Instrument {
             "guitar" => Some(Instrument::Guitar),
             "trumpet" => Some(Instrument::Trumpet),
             "clarinet" => Some(Instrument::Clarinet),
+            "bass_clarinet" | "bassclarinet" => Some(Instrument::BassClarinet),
             "tenor_sax" | "tenorsax" => Some(Instrument::TenorSax),
             "soprano_sax" | "sopranosax" => Some(Instrument::SopranoSax),
             "alto_sax" | "altosax" => Some(Instrument::AltoSax),
@@ -1159,6 +1198,7 @@ impl Instrument {
             Instrument::Guitar => "Guitar",
             Instrument::Trumpet => "Trumpet",
             Instrument::Clarinet => "Clarinet",
+            Instrument::BassClarinet => "Bass Clarinet",
             Instrument::TenorSax => "Tenor Sax",
             Instrument::SopranoSax => "Soprano Sax",
             Instrument::AltoSax => "Alto Sax",
@@ -1183,6 +1223,7 @@ impl Instrument {
             | Instrument::Guitar => InstrumentGroup::Concert,
             Instrument::Trumpet
             | Instrument::Clarinet
+            | Instrument::BassClarinet
             | Instrument::TenorSax
             | Instrument::SopranoSax => InstrumentGroup::Bb,
             Instrument::AltoSax | Instrument::BariSax => InstrumentGroup::Eb,
@@ -1197,7 +1238,8 @@ impl Instrument {
             | Instrument::Trombone
             | Instrument::Tuba
             | Instrument::Cello
-            | Instrument::Bass => Clef::Bass,
+            | Instrument::Bass
+            | Instrument::BassClarinet => Clef::Bass,
             Instrument::Viola => Clef::Alto,
             _ => Clef::Treble,
         }
@@ -1222,7 +1264,7 @@ impl Instrument {
             Instrument::Bass | Instrument::Guitar => -12, // Sound octave lower
             // Bb instruments (sound M2 lower than written)
             Instrument::Trumpet | Instrument::Clarinet | Instrument::SopranoSax => -2,
-            Instrument::TenorSax => -14, // Bb + octave down
+            Instrument::TenorSax | Instrument::BassClarinet => -14, // Bb + octave down
             // Eb instruments (sound M6 lower than written)
             Instrument::AltoSax => -9,  // Eb (M6 down)
             Instrument::BariSax => -21, // Eb + octave down
@@ -1285,6 +1327,7 @@ impl Instrument {
             Instrument::Guitar => "acoustic_guitar_nylon",
             Instrument::Trumpet => "trumpet",
             Instrument::Clarinet => "clarinet",
+            Instrument::BassClarinet => "clarinet",
             Instrument::TenorSax => "tenor_sax",
             Instrument::SopranoSax => "soprano_sax",
             Instrument::AltoSax => "alto_sax",

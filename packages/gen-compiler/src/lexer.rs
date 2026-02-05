@@ -57,6 +57,9 @@ pub enum Token {
     // Dynamic markings (prefix, LilyPond-style)
     Dynamic(String), // \pp, \p, \mp, \mf, \f, \ff
 
+    // Attack dynamics (single-note, colon-attached)
+    AttackDynamic(String), // sfz:, fp:, sf:, etc.
+
     // Note names
     NoteA,
     NoteB,
@@ -94,17 +97,15 @@ pub enum Token {
     LeftParen,      // (
     RightParen,     // )
 
-    // XML-style operators: <X> starts, </X> ends
+    // XML-style operators: <X> starts, </X> ends, <X/> self-closing
     StartOperator(String),   // <X> where X is any content (e.g., <~> for slur, <ped> for pedal)
     EndOperator(String),     // </X> where X is any content (e.g., </~> for slur end, </ped> for pedal end)
+    SelfClosingOperator(String),  // <X/> self-closing (e.g., <trem/> for tremolo, <tr/> for trill)
 
-    // Repeats
-    RepeatStart,    // ||:
-    RepeatEnd,      // :||
+    // Attachment operator
+    Colon,  // : - attaches preceding modifier to following note (e.g., <trem/>:C)
 
-    // Endings
-    FirstEnding,    // 1.
-    SecondEnding,   // 2.
+    // Endings are now handled via StartOperator("1")/EndOperator("1") and StartOperator("2")/EndOperator("2")
 
     // Structure
     Newline,
@@ -172,16 +173,6 @@ impl<'a> Lexer<'a> {
         remaining.starts_with("---")
     }
 
-    fn check_first_ending(&self) -> bool {
-        let remaining = &self.input[self.position..];
-        remaining.starts_with("1.")
-    }
-
-    fn check_second_ending(&self) -> bool {
-        let remaining = &self.input[self.position..];
-        remaining.starts_with("2.")
-    }
-
     fn line_contains_part_def(&self) -> bool {
         // Check if the rest of the current line contains @part:
         let remaining = &self.input[self.position..];
@@ -236,30 +227,7 @@ impl<'a> Lexer<'a> {
                 continue;
             }
 
-            // Check for first/second endings (only after metadata is complete)
-            if self.check_first_ending() {
-                // Consume "1."
-                self.advance(); // 1
-                self.advance(); // .
-                tokens.push(LocatedToken {
-                    token: Token::FirstEnding,
-                    line,
-                    column,
-                });
-                continue;
-            }
-
-            if self.check_second_ending() {
-                // Consume "2."
-                self.advance(); // 2
-                self.advance(); // .
-                tokens.push(LocatedToken {
-                    token: Token::SecondEnding,
-                    line,
-                    column,
-                });
-                continue;
-            }
+            // Endings are now handled via <end:1> </end:1> and <end:2> </end:2> XML-style operators
 
             let token = match c {
                 '/' => {
@@ -268,53 +236,17 @@ impl<'a> Lexer<'a> {
                 }
                 '|' => {
                     self.advance();
-                    // Check for ||: (repeat start)
-                    if let Some(&'|') = self.peek() {
-                        self.advance();
-                        if let Some(&':') = self.peek() {
-                            self.advance();
-                            Token::RepeatStart
-                        } else {
-                            // Just ||, which is invalid - must be ||: for repeat start
-                            return Err(GenError::ParseError {
-                                line,
-                                column,
-                                message: "Unexpected '||'. Did you mean '||:' for repeat start?".to_string(),
-                            });
-                        }
-                    } else {
-                        // Standalone | is not valid anymore
-                        return Err(GenError::ParseError {
-                            line,
-                            column,
-                            message: "Unexpected '|'. Note: '|' is no longer used for rhythm. For half notes, use 'd'. For repeats, use '||:' or ':||'.".to_string(),
-                        });
-                    }
+                    // | is no longer valid - repeats now use <repeat> </repeat> syntax
+                    return Err(GenError::ParseError {
+                        line,
+                        column,
+                        message: "Unexpected '|'. Repeats now use <repeat> and </repeat> syntax.".to_string(),
+                    });
                 }
                 ':' => {
                     self.advance();
-                    // Check for :|| (repeat end)
-                    if let Some(&'|') = self.peek() {
-                        self.advance();
-                        if let Some(&'|') = self.peek() {
-                            self.advance();
-                            Token::RepeatEnd
-                        } else {
-                            // Just :|, invalid - return error
-                            return Err(GenError::ParseError {
-                                line,
-                                column,
-                                message: "Unexpected ':' followed by single '|'. Did you mean ':||'?".to_string(),
-                            });
-                        }
-                    } else {
-                        // Standalone : is not valid in Gen syntax
-                        return Err(GenError::ParseError {
-                            line,
-                            column,
-                            message: "Unexpected ':'. Did you mean ':||' for repeat end?".to_string(),
-                        });
-                    }
+                    // Standalone : is the attachment operator (e.g., <trem/>:C)
+                    Token::Colon
                 }
                 'p' => {
                     self.advance();
@@ -345,11 +277,23 @@ impl<'a> Lexer<'a> {
 
                     let dynamic_str = &self.input[start_pos..self.position];
 
+                    // Check if followed by colon (attack dynamic - single note only)
+                    let is_attack = if let Some(&':') = self.peek() {
+                        self.advance(); // consume the colon
+                        true
+                    } else {
+                        false
+                    };
+
                     // Validate dynamic marking
                     match dynamic_str {
                         "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff" |
                         "sf" | "sfz" | "sff" | "sffz" | "sfp" | "sfpp" | "fp" | "fz" => {
-                            Token::Dynamic(dynamic_str.to_string())
+                            if is_attack {
+                                Token::AttackDynamic(dynamic_str.to_string())
+                            } else {
+                                Token::Dynamic(dynamic_str.to_string())
+                            }
                         }
                         "" => {
                             return Err(GenError::ParseError {
@@ -454,7 +398,7 @@ impl<'a> Lexer<'a> {
                 }
                 '<' => {
                     self.advance();
-                    // Parse XML-style operators: <X> or </X>
+                    // Parse XML-style operators: <X>, </X>, or <X/>
                     let is_end = if let Some(&'/') = self.peek() {
                         self.advance(); // consume the '/'
                         true
@@ -462,10 +406,10 @@ impl<'a> Lexer<'a> {
                         false
                     };
 
-                    // Collect the operator name until '>'
+                    // Collect the operator name until '>' or '/'
                     let start_pos = self.position;
                     while let Some(&ch) = self.peek() {
-                        if ch == '>' {
+                        if ch == '>' || ch == '/' {
                             break;
                         }
                         if ch == '\n' || ch == ' ' || ch == '\t' {
@@ -480,13 +424,21 @@ impl<'a> Lexer<'a> {
 
                     let operator_name = self.input[start_pos..self.position].to_string();
 
-                    if operator_name.is_empty() {
+                    if operator_name.is_empty() && !is_end {
                         return Err(GenError::ParseError {
                             line,
                             column,
-                            message: "Empty operator '<>' or '</>'".to_string(),
+                            message: "Empty operator '<>' or '</>".to_string(),
                         });
                     }
+
+                    // Check for self-closing: <X/>
+                    let is_self_closing = if let Some(&'/') = self.peek() {
+                        self.advance(); // consume the '/'
+                        true
+                    } else {
+                        false
+                    };
 
                     // Consume the closing '>'
                     if self.peek() == Some(&'>') {
@@ -501,6 +453,8 @@ impl<'a> Lexer<'a> {
 
                     if is_end {
                         Token::EndOperator(operator_name)
+                    } else if is_self_closing {
+                        Token::SelfClosingOperator(operator_name)
                     } else {
                         Token::StartOperator(operator_name)
                     }
@@ -846,13 +800,13 @@ mod tests {
 
     #[test]
     fn test_repeat_start() {
-        let mut lexer = Lexer::new("||: C D");
+        let mut lexer = Lexer::new("<repeat> C D");
         let tokens = lexer.tokenize().unwrap();
         let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
         assert_eq!(
             token_types,
             vec![
-                &Token::RepeatStart,
+                &Token::StartOperator("repeat".to_string()),
                 &Token::Whitespace,
                 &Token::NoteC,
                 &Token::Whitespace,
@@ -863,7 +817,7 @@ mod tests {
 
     #[test]
     fn test_repeat_end() {
-        let mut lexer = Lexer::new("C D :||");
+        let mut lexer = Lexer::new("C D </repeat>");
         let tokens = lexer.tokenize().unwrap();
         let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
         assert_eq!(
@@ -873,62 +827,64 @@ mod tests {
                 &Token::Whitespace,
                 &Token::NoteD,
                 &Token::Whitespace,
-                &Token::RepeatEnd,
+                &Token::EndOperator("repeat".to_string()),
             ]
         );
     }
 
     #[test]
     fn test_repeat_both() {
-        let mut lexer = Lexer::new("||: C D :||");
+        let mut lexer = Lexer::new("<repeat> C D </repeat>");
         let tokens = lexer.tokenize().unwrap();
         let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
         assert_eq!(
             token_types,
             vec![
-                &Token::RepeatStart,
+                &Token::StartOperator("repeat".to_string()),
                 &Token::Whitespace,
                 &Token::NoteC,
                 &Token::Whitespace,
                 &Token::NoteD,
                 &Token::Whitespace,
-                &Token::RepeatEnd,
+                &Token::EndOperator("repeat".to_string()),
             ]
         );
     }
 
     #[test]
     fn test_first_ending() {
-        let mut lexer = Lexer::new("1. C D :||");
+        let mut lexer = Lexer::new("<end:1> C D </repeat>");
         let tokens = lexer.tokenize().unwrap();
         let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
         assert_eq!(
             token_types,
             vec![
-                &Token::FirstEnding,
+                &Token::StartOperator("end:1".to_string()),
                 &Token::Whitespace,
                 &Token::NoteC,
                 &Token::Whitespace,
                 &Token::NoteD,
                 &Token::Whitespace,
-                &Token::RepeatEnd,
+                &Token::EndOperator("repeat".to_string()),
             ]
         );
     }
 
     #[test]
     fn test_second_ending() {
-        let mut lexer = Lexer::new("2. C D");
+        let mut lexer = Lexer::new("<end:2> C D </end:2>");
         let tokens = lexer.tokenize().unwrap();
         let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
         assert_eq!(
             token_types,
             vec![
-                &Token::SecondEnding,
+                &Token::StartOperator("end:2".to_string()),
                 &Token::Whitespace,
                 &Token::NoteC,
                 &Token::Whitespace,
                 &Token::NoteD,
+                &Token::Whitespace,
+                &Token::EndOperator("end:2".to_string()),
             ]
         );
     }
@@ -1440,6 +1396,80 @@ mod tests {
         assert_eq!(
             token_types,
             vec![&Token::NoteC, &Token::Plus, &Token::NoteD]
+        );
+    }
+
+    #[test]
+    fn test_attack_dynamic() {
+        // Attack dynamics use backslash + colon syntax (e.g., \sfz:C)
+        let mut lexer = Lexer::new("\\sfz:C");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::AttackDynamic("sfz".to_string()),
+                &Token::NoteC,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_attack_dynamic_fp() {
+        let mut lexer = Lexer::new("\\fp:E D C");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::AttackDynamic("fp".to_string()),
+                &Token::NoteE,
+                &Token::Whitespace,
+                &Token::NoteD,
+                &Token::Whitespace,
+                &Token::NoteC,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_attack_dynamic_multiple() {
+        let mut lexer = Lexer::new("\\sfz:C D \\fp:E F");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::AttackDynamic("sfz".to_string()),
+                &Token::NoteC,
+                &Token::Whitespace,
+                &Token::NoteD,
+                &Token::Whitespace,
+                &Token::AttackDynamic("fp".to_string()),
+                &Token::NoteE,
+                &Token::Whitespace,
+                &Token::NoteF,
+            ]
+        );
+    }
+
+    #[test]
+    fn test_regular_vs_attack_dynamic() {
+        // \mf without colon = regular (persistent) dynamic
+        // \sfz: with colon = attack (single-note) dynamic
+        let mut lexer = Lexer::new("\\mf C \\sfz:D");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![
+                &Token::Dynamic("mf".to_string()),
+                &Token::Whitespace,
+                &Token::NoteC,
+                &Token::Whitespace,
+                &Token::AttackDynamic("sfz".to_string()),
+                &Token::NoteD,
+            ]
         );
     }
 }

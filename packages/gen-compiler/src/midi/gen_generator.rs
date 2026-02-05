@@ -612,13 +612,6 @@ fn generate_rest_for_duration(ticks: u64, tpq: u16) -> String {
     rest
 }
 
-/// Convert MIDI pitch to Gen note string with duration
-fn midi_to_gen_note(pitch: u8, quantized: &QuantizedDuration, key_fifths: i8) -> String {
-    let mut note = midi_to_gen_pitch(pitch, key_fifths);
-    note.push_str(&duration_to_gen_suffix(quantized));
-    note
-}
-
 /// Convert MIDI pitch (0-127) to Gen pitch string (octave + note + accidental)
 /// Uses key signature (fifths) to determine enharmonic spelling:
 /// - Negative fifths (flats): prefer flats (Db, Eb, Gb, Ab, Bb)
@@ -742,6 +735,7 @@ fn instrument_to_gen_name(instrument: &Instrument) -> String {
         Instrument::Guitar => "guitar",
         Instrument::Trumpet => "trumpet",
         Instrument::Clarinet => "clarinet",
+        Instrument::BassClarinet => "bass-clarinet",
         Instrument::TenorSax => "tenor-sax",
         Instrument::SopranoSax => "soprano-sax",
         Instrument::AltoSax => "alto-sax",

@@ -25,7 +25,9 @@ pub struct MidiNoteEvent {
     pub velocity: u8,        // Note velocity (0-127)
     pub start_tick: u64,     // Absolute start time in MIDI ticks
     pub end_tick: u64,       // Absolute end time in MIDI ticks
+    #[allow(dead_code)]
     pub channel: u8,         // MIDI channel (0-15)
+    #[allow(dead_code)]
     pub track: usize,        // Track index
 }
 
@@ -35,6 +37,7 @@ pub struct MidiTrack {
     pub notes: Vec<MidiNoteEvent>,
     pub instrument: Option<Instrument>,
     pub instrument_name: Option<String>, // For tracks without known GM instrument
+    #[allow(dead_code)]
     pub channel: u8,
 }
 
@@ -512,71 +515,10 @@ fn debug_vivaldi_midi() {
     }
 }
 
-fn debug_cap24_midi() {
-    use std::fs;
-    let data = match fs::read("/Users/jaredgrimes/Downloads/cap_24.mid") {
-        Ok(d) => d,
-        Err(_) => { println!("File not found, skipping"); return; }
-    };
-
-    use midly::{Smf, TrackEventKind, MidiMessage, MetaMessage};
-    let smf = Smf::parse(&data).expect("Failed to parse");
-
-    println!("\n=== MIDI FILE DEBUG ===");
-    println!("Header: {:?}", smf.header);
-    println!("Tracks: {}", smf.tracks.len());
-
-    for (i, track) in smf.tracks.iter().enumerate() {
-        println!("\n--- Track {} ---", i);
-        let mut note_count = 0;
-        let mut current_tick: u64 = 0;
-
-        for event in track.iter() {
-            current_tick += event.delta.as_int() as u64;
-            match &event.kind {
-                TrackEventKind::Meta(MetaMessage::TrackName(name)) => {
-                    println!("  TrackName: '{}'", String::from_utf8_lossy(name));
-                }
-                TrackEventKind::Meta(MetaMessage::InstrumentName(name)) => {
-                    println!("  InstrumentName: '{}'", String::from_utf8_lossy(name));
-                }
-                TrackEventKind::Meta(MetaMessage::Tempo(tempo)) => {
-                    let uspq = tempo.as_int();
-                    let bpm = 60_000_000 / uspq;
-                    println!("  TEMPO at tick {}: {} BPM ({}us/quarter)", current_tick, bpm, uspq);
-                }
-                TrackEventKind::Meta(MetaMessage::KeySignature(fifths, minor)) => {
-                    println!("  KeySignature at tick {}: fifths={}, minor={}", current_tick, fifths, minor);
-                }
-                TrackEventKind::Midi { message: MidiMessage::ProgramChange { program }, channel } => {
-                    println!("  ProgramChange: channel={}, program={}", channel, program);
-                }
-                TrackEventKind::Midi { message: MidiMessage::NoteOn { key, vel }, .. } => {
-                    // Show ALL note events in first 250 ticks
-                    if current_tick <= 250 {
-                        println!("  tick {}: NoteOn pitch={} vel={}", current_tick, key.as_int(), vel.as_int());
-                    }
-                    if vel.as_int() > 0 {
-                        note_count += 1;
-                    }
-                }
-                TrackEventKind::Midi { message: MidiMessage::NoteOff { key, .. }, .. } => {
-                    if current_tick <= 250 {
-                        println!("  tick {}: NoteOff pitch={}", current_tick, key.as_int());
-                    }
-                }
-                _ => {}
-            }
-        }
-        println!("  Total notes: {}", note_count);
-    }
-}
-
 #[test]
 fn test_cap24_conversion() {
     use std::fs;
     use crate::midi::convert_midi_to_gen;
-    use crate::midi::voice_separator::separate_voices;
 
     let data = match fs::read("/Users/jaredgrimes/Downloads/cap_24.mid") {
         Ok(d) => d,

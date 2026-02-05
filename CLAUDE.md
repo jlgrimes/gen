@@ -328,7 +328,7 @@ Group octave modifiers are applied **after** individual note modifiers:
 Gen uses XML-style operators `<X>` and `</X>` for marking ranges in music notation.
 
 #### Slurs
-Slurs (legato) use `<~>` to start and `</~>` to end:
+Slurs (legato) use `<~>` to start and `</~>` to end. Alternatively, `<slur>` and `</slur>` can be used:
 
 **Syntax:**
 ```
@@ -336,6 +336,9 @@ Slurs (legato) use `<~>` to start and `</~>` to end:
 <~> C/ D/ E/ </~>        # Slurred eighth notes
 <~> [C D E]3/ </~>       # Slurred eighth note triplet
 <~> [C D E]// F G </~>   # Slur containing a rhythm group and individual notes
+
+# Alternative syntax:
+<slur> C D E </slur>     # Same as <~> C D E </~>
 ```
 
 **Cross-measure slurs:**

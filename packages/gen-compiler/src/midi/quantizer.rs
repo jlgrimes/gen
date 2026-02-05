@@ -4,37 +4,6 @@
 
 use crate::ast::Duration;
 
-/// Quantize a tick position to the nearest grid point
-pub fn quantize_tick(tick: u64, tpq: u16, resolution: QuantizeResolution) -> u64 {
-    let grid_ticks = resolution.grid_ticks(tpq);
-    let grid_position = (tick + grid_ticks / 2) / grid_ticks;
-    grid_position * grid_ticks
-}
-
-/// Quantization grid resolution
-#[derive(Debug, Clone, Copy)]
-pub enum QuantizeResolution {
-    ThirtySecond,   // 32nd notes
-    Sixteenth,      // 16th notes
-    EighthTriplet,  // 8th note triplets
-    Eighth,         // 8th notes
-    Quarter,        // Quarter notes
-}
-
-impl QuantizeResolution {
-    /// Get the grid size in ticks for this resolution
-    pub fn grid_ticks(&self, tpq: u16) -> u64 {
-        let tpq = tpq as u64;
-        match self {
-            QuantizeResolution::ThirtySecond => tpq / 8,
-            QuantizeResolution::Sixteenth => tpq / 4,
-            QuantizeResolution::EighthTriplet => tpq / 3,
-            QuantizeResolution::Eighth => tpq / 2,
-            QuantizeResolution::Quarter => tpq,
-        }
-    }
-}
-
 /// Result of duration quantization
 #[derive(Debug, Clone)]
 pub struct QuantizedDuration {
@@ -120,25 +89,6 @@ pub fn ticks_to_duration(ticks: u64, tpq: u16) -> QuantizedDuration {
     }
 }
 
-/// Get the tick duration for a quantized duration
-pub fn duration_to_ticks(duration: &Duration, dotted: bool, tpq: u16) -> u64 {
-    let tpq = tpq as u64;
-    let base = match duration {
-        Duration::Whole => 4 * tpq,
-        Duration::Half => 2 * tpq,
-        Duration::Quarter => tpq,
-        Duration::Eighth => tpq / 2,
-        Duration::Sixteenth => tpq / 4,
-        Duration::ThirtySecond => tpq / 8,
-    };
-
-    if dotted {
-        base + base / 2
-    } else {
-        base
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,21 +151,5 @@ mod tests {
         let result = ticks_to_duration(160, tpq);
         assert!(matches!(result.duration, Duration::Eighth));
         assert_eq!(result.tuplet, Some(3));
-    }
-
-    #[test]
-    fn test_quantize_tick() {
-        let tpq = 480;
-
-        // Quantize to sixteenth grid (120 ticks)
-        // Grid points: 0, 120, 240, 360, ...
-        assert_eq!(quantize_tick(115, tpq, QuantizeResolution::Sixteenth), 120); // 115 closer to 120 than 0
-        assert_eq!(quantize_tick(125, tpq, QuantizeResolution::Sixteenth), 120); // 125 closer to 120 than 240
-        assert_eq!(quantize_tick(185, tpq, QuantizeResolution::Sixteenth), 240); // 185 closer to 240 than 120
-
-        // Quantize to eighth grid (240 ticks)
-        // Grid points: 0, 240, 480, ...
-        assert_eq!(quantize_tick(100, tpq, QuantizeResolution::Eighth), 0);   // 100 closer to 0 than 240
-        assert_eq!(quantize_tick(150, tpq, QuantizeResolution::Eighth), 240); // 150 closer to 240 than 0
     }
 }

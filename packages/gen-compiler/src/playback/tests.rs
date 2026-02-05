@@ -57,11 +57,13 @@ C+ C $p
     assert!(result.is_ok());
     let data = result.unwrap();
 
-    // Should have 2 notes: C (tied, duration 2 beats) and half rest
-    assert_eq!(data.notes.len(), 1);
+    // Should have 3 notes: C (tied), tied C (continuation), and half rest (midi_note=0)
+    // Note: tied notes and rests are now emitted as PlaybackNote with midi_note=0 for editor highlighting
+    assert_eq!(data.notes.len(), 3);
     assert_eq!(data.notes[0].midi_note, 60); // C4
     assert_eq!(data.notes[0].start_time, 0.0);
-    assert_eq!(data.notes[0].duration, 2.0); // Two quarter notes tied
+    assert_eq!(data.notes[0].duration, 1.0); // Visual duration is just the first quarter note
+    assert_eq!(data.notes[0].audio_duration, 2.0); // Audio duration includes tied note (2 quarters)
 }
 
 #[test]
@@ -142,10 +144,12 @@ C $ C $
     assert!(result.is_ok());
     let data = result.unwrap();
 
-    // Should have 2 notes (rests don't produce notes)
-    assert_eq!(data.notes.len(), 2);
-    assert_eq!(data.notes[0].start_time, 0.0);
-    assert_eq!(data.notes[1].start_time, 2.0); // After quarter rest
+    // Should have 4 notes: 2 actual notes + 2 rests (midi_note=0 for editor highlighting)
+    assert_eq!(data.notes.len(), 4);
+    assert_eq!(data.notes[0].start_time, 0.0);  // C note
+    assert_eq!(data.notes[1].start_time, 1.0);  // Rest
+    assert_eq!(data.notes[2].start_time, 2.0);  // C note
+    assert_eq!(data.notes[3].start_time, 3.0);  // Rest
 }
 
 #[test]
@@ -434,8 +438,8 @@ tempo: 120
     assert!(result.is_ok());
     let data = result.unwrap();
 
-    // Should have 3 melody notes and 1 chord (on the rest)
-    assert_eq!(data.notes.len(), 3);
+    // Should have 4 notes: 3 melody notes + 1 rest (midi_note=0 for editor highlighting), and 1 chord
+    assert_eq!(data.notes.len(), 4);
     assert_eq!(data.chords.len(), 1);
 
     // Chord should be at start (during the rest)
@@ -723,12 +727,12 @@ Cp [B F]/
 
 #[test]
 fn test_playback_simple_repeat() {
-    // ||: C D :|| should play C D C D
+    // <repeat> C D E F </repeat> should play C D E F C D E F
     let source = r#"---
 tempo: 120
 time-signature: 4/4
 ---
-||: C D E F :||
+<repeat> C D E F </repeat>
 "#;
     let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
@@ -760,15 +764,15 @@ time-signature: 4/4
 
 #[test]
 fn test_playback_repeat_multiple_measures() {
-    // ||: C D
-    //     E F :||
+    // <repeat> C D E F
+    //          G A B ^C </repeat>
     // Should play both measures twice
     let source = r#"---
 tempo: 120
 time-signature: 4/4
 ---
-||: C D E F
-G A B ^C :||
+<repeat> C D E F
+G A B ^C </repeat>
 "#;
     let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
@@ -803,7 +807,7 @@ tempo: 120
 time-signature: 4/4
 ---
 A B C D
-||: E F G A :||
+<repeat> E F G A </repeat>
 "#;
     let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
@@ -827,15 +831,15 @@ A B C D
 
 #[test]
 fn test_playback_volta_endings() {
-    // ||: C D 1. E F :|| 2. G A ||
-    // Should play: C D E F, C D G A
+    // <repeat> C D E F <end:1> G A B ^C </repeat> </end:1> <end:2> ^D ^E ^F ^G </end:2>
+    // Should play: C D E F G A B ^C, C D E F ^D ^E ^F ^G
     let source = r#"---
 tempo: 120
 time-signature: 4/4
 ---
-||: C D E F
-1. G A B ^C :||
-2. ^D ^E ^F ^G
+<repeat> C D E F
+<end:1> G A B ^C </repeat> </end:1>
+<end:2> ^D ^E ^F ^G </end:2>
 "#;
     let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());

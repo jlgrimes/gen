@@ -245,7 +245,7 @@ fn validate_repeats(score: &Score) -> Result<(), GenError> {
                 // Nested repeat start without closing the previous one
                 return Err(GenError::SemanticError {
                     measure: measure_number,
-                    message: "Repeat start (||:) found without closing the previous repeat. Close the previous repeat with :|| first.".to_string(),
+                    message: "Repeat start (<repeat>) found without closing the previous repeat. Close the previous repeat with </repeat> first.".to_string(),
                 });
             }
             repeat_start_measure = Some(measure_number);
@@ -255,7 +255,7 @@ fn validate_repeats(score: &Score) -> Result<(), GenError> {
             if repeat_start_measure.is_none() {
                 return Err(GenError::SemanticError {
                     measure: measure_number,
-                    message: "Repeat end (:||) found without a matching repeat start (||:)".to_string(),
+                    message: "Repeat end (</repeat>) found without a matching repeat start (<repeat>)".to_string(),
                 });
             }
             repeat_start_measure = None;
@@ -266,7 +266,7 @@ fn validate_repeats(score: &Score) -> Result<(), GenError> {
     if let Some(start_measure) = repeat_start_measure {
         return Err(GenError::SemanticError {
             measure: start_measure,
-            message: "Repeat start (||:) at this measure has no matching repeat end (:||)".to_string(),
+            message: "Repeat start (<repeat>) at this measure has no matching repeat end (</repeat>)".to_string(),
         });
     }
 
@@ -290,32 +290,24 @@ fn validate_endings(score: &Score) -> Result<(), GenError> {
                 if !measure.repeat_end && !next_is_also_first {
                     return Err(GenError::SemanticError {
                         measure: measure_number,
-                        message: "First ending (1.) must end with a repeat sign (:||)".to_string(),
+                        message: "First ending (<end:1>) must end with </repeat>".to_string(),
                     });
                 }
             }
             Some(Ending::Second) => {
-                // 2nd ending cannot have a repeat end
-                if measure.repeat_end {
-                    return Err(GenError::SemanticError {
-                        measure: measure_number,
-                        message: "Second ending (2.) cannot have a repeat sign (:||)".to_string(),
-                    });
-                }
-
-                // 2nd ending must immediately follow a 1st ending
+                // 2nd ending must be immediately preceded by a </repeat> (i.e., previous measure has repeat_end)
                 if i == 0 {
                     return Err(GenError::SemanticError {
                         measure: measure_number,
-                        message: "Second ending (2.) must immediately follow a first ending (1.)".to_string(),
+                        message: "Second ending (<end:2>) must be immediately preceded by </repeat>".to_string(),
                     });
                 }
 
                 let prev_measure = &score.measures[i - 1];
-                if prev_measure.ending != Some(Ending::First) {
+                if !prev_measure.repeat_end {
                     return Err(GenError::SemanticError {
                         measure: measure_number,
-                        message: "Second ending (2.) must immediately follow a first ending (1.)".to_string(),
+                        message: "Second ending (<end:2>) must be immediately preceded by </repeat>".to_string(),
                     });
                 }
             }
@@ -386,6 +378,18 @@ fn calculate_measure_duration(measure: &Measure) -> f64 {
 
 /// Get the duration of an element as a fraction of a whole note
 fn element_duration(element: &Element) -> f64 {
+    // Check for TremoloStop ornament - if present, this note doesn't contribute to measure duration
+    // (the TremoloStart note already accounts for the full duration of the two-note tremolo)
+    let ornaments = match element {
+        Element::Note(note) => &note.ornaments,
+        Element::Rest { .. } => return rest_duration(element),
+        Element::Chord { ornaments, .. } => ornaments,
+    };
+
+    if ornaments.iter().any(|o| matches!(o, Ornament::TremoloStop(_))) {
+        return 0.0;
+    }
+
     let (duration, dotted, tuplet) = match element {
         Element::Note(note) => (note.duration, note.dotted, note.tuplet),
         Element::Rest { duration, dotted, tuplet, .. } => (*duration, *dotted, *tuplet),
@@ -404,6 +408,22 @@ fn element_duration(element: &Element) -> f64 {
     }
 
     base
+}
+
+/// Get the duration of a rest element (helper for element_duration)
+fn rest_duration(element: &Element) -> f64 {
+    if let Element::Rest { duration, dotted, tuplet, .. } = element {
+        let mut base = duration.as_fraction();
+        if *dotted {
+            base *= 1.5;
+        }
+        if let Some(tuplet_info) = tuplet {
+            base *= tuplet_info.normal_notes as f64 / tuplet_info.actual_notes as f64;
+        }
+        base
+    } else {
+        0.0
+    }
 }
 
 /// Get the expected duration of a measure based on time signature
@@ -459,21 +479,21 @@ mod tests {
     #[test]
     fn test_valid_repeat() {
         // Valid repeat: start and end markers
-        let score = parse("||: C C C C\nD D D D :||").unwrap();
+        let score = parse("<repeat> C C C C\nD D D D </repeat>").unwrap();
         assert!(validate(&score).is_ok());
     }
 
     #[test]
     fn test_repeat_same_measure() {
         // Valid: repeat start and end in same measure
-        let score = parse("||: C C C C :||").unwrap();
+        let score = parse("<repeat> C C C C </repeat>").unwrap();
         assert!(validate(&score).is_ok());
     }
 
     #[test]
     fn test_repeat_missing_end() {
         // Invalid: repeat start without end
-        let score = parse("||: C C C C\nD D D D").unwrap();
+        let score = parse("<repeat> C C C C\nD D D D").unwrap();
         let result = validate(&score);
         assert!(result.is_err());
         if let Err(GenError::SemanticError { message, .. }) = result {
@@ -484,7 +504,7 @@ mod tests {
     #[test]
     fn test_repeat_missing_start() {
         // Invalid: repeat end without start
-        let score = parse("C C C C\nD D D D :||").unwrap();
+        let score = parse("C C C C\nD D D D </repeat>").unwrap();
         let result = validate(&score);
         assert!(result.is_err());
         if let Err(GenError::SemanticError { message, .. }) = result {
@@ -495,7 +515,7 @@ mod tests {
     #[test]
     fn test_nested_repeat_error() {
         // Invalid: nested repeat (start without closing previous)
-        let score = parse("||: C C C C\n||: D D D D :||").unwrap();
+        let score = parse("<repeat> C C C C\n<repeat> D D D D </repeat>").unwrap();
         let result = validate(&score);
         assert!(result.is_err());
     }
@@ -503,44 +523,29 @@ mod tests {
     #[test]
     fn test_valid_endings() {
         // Valid: 1st ending with repeat, followed by 2nd ending without repeat
-        let score = parse("||: C C C C\n1. D D D D :||\n2. E E E E").unwrap();
+        let score = parse("<repeat> C C C C\n<end:1> D D D D </repeat>\n<end:2> E E E E </end:2>").unwrap();
         assert!(validate(&score).is_ok());
     }
 
     #[test]
     fn test_first_ending_without_repeat() {
-        // Invalid: 1st ending must have repeat end
-        let score = parse("1. C C C C").unwrap();
+        // Invalid: 1st ending must end with </repeat>
+        let score = parse("<end:1> C C C C </end:1>").unwrap();
         let result = validate(&score);
         assert!(result.is_err());
         if let Err(GenError::SemanticError { message, .. }) = result {
-            assert!(message.contains("must end with a repeat sign"));
+            assert!(message.contains("must end with </repeat>"));
         }
     }
 
     #[test]
-    fn test_second_ending_with_repeat() {
-        // Invalid: 2nd ending cannot have repeat end
-        // Start a new repeat after 2nd ending to make the :|| valid from repeat perspective,
-        // but ending validation should still catch it
-        let score = parse("||: C C C C\n1. D D D D :||\n2. ||: E E E E :||").unwrap();
-        let result = validate(&score);
-        assert!(result.is_err(), "Should fail validation but got: {:?}", result);
-        if let Err(GenError::SemanticError { message, .. }) = &result {
-            assert!(message.contains("cannot have a repeat sign"), "Expected 'cannot have a repeat sign' but got: {}", message);
-        } else {
-            panic!("Expected SemanticError but got: {:?}", result);
-        }
-    }
-
-    #[test]
-    fn test_second_ending_without_first() {
-        // Invalid: 2nd ending must follow 1st ending
-        let score = parse("C C C C\n2. D D D D").unwrap();
+    fn test_second_ending_without_preceding_repeat_end() {
+        // Invalid: 2nd ending must be immediately preceded by </repeat>
+        let score = parse("C C C C\n<end:2> D D D D </end:2>").unwrap();
         let result = validate(&score);
         assert!(result.is_err());
         if let Err(GenError::SemanticError { message, .. }) = result {
-            assert!(message.contains("must immediately follow a first ending"));
+            assert!(message.contains("must be immediately preceded by </repeat>"));
         }
     }
 

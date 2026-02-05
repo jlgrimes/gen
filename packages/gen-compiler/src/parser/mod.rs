@@ -393,7 +393,7 @@ impl Parser {
                                 // We need to add this as measure 2 instead of overwriting measure 1.
                                 // Let's create a new measure for this.
                                 if let Some(measure) = measure_opt {
-                                    let mut new_measure = Measure {
+                                    let new_measure = Measure {
                                         elements: vec![],
                                         voices: vec![],
                                         repeat_start: false,
@@ -1021,19 +1021,33 @@ impl Parser {
         let mut next_element_needs_slur_start = false;
         // Track if the next element needs pedal_start (set to true when we see <ped>)
         let mut next_element_needs_pedal_start = false;
+        // Track if the next element needs ottava_start (set to Some when we see <8va> or <8vb>)
+        let mut next_element_needs_ottava_start: Option<OttavaType> = None;
+        // Track pending ornaments to apply to the next note (from <trem/>: syntax)
+        let mut pending_ornaments: Vec<Ornament> = Vec::new();
+        // Track if we're inside a two-note tremolo <trem>...</trem>
+        let mut in_two_note_tremolo: Option<u8> = None; // Some(strokes) if inside
+        // Track elements collected for two-note tremolo
+        let mut two_note_tremolo_elements: Vec<Element> = Vec::new();
 
-        // Check for first/second ending at beginning of measure
+        // Check for first/second ending or repeat start at beginning of measure
+        // These use XML-style operators: <end:1>, <end:2>, <repeat>
         if let Some(t) = self.current() {
-            if t.token == Token::FirstEnding {
-                ending = Some(Ending::First);
-                self.advance();
-            } else if t.token == Token::SecondEnding {
-                ending = Some(Ending::Second);
-                self.advance();
+            if let Token::StartOperator(ref op) = t.token {
+                if op == "end:1" {
+                    ending = Some(Ending::First);
+                    self.advance();
+                } else if op == "end:2" {
+                    ending = Some(Ending::Second);
+                    self.advance();
+                } else if op == "repeat" {
+                    repeat_start = true;
+                    self.advance();
+                }
             }
         }
 
-        // Skip whitespace after ending marker
+        // Skip whitespace after ending/repeat marker
         while let Some(t) = self.current() {
             if t.token == Token::Whitespace {
                 self.advance();
@@ -1042,18 +1056,19 @@ impl Parser {
             }
         }
 
-        // Check for repeat start at beginning of measure (||:)
-        // This can appear on its own line or with notes
+        // Check again for repeat start (it can come after ending marker)
         if let Some(t) = self.current() {
-            if t.token == Token::RepeatStart {
-                repeat_start = true;
-                self.advance();
-                // Skip whitespace after repeat start
-                while let Some(t) = self.current() {
-                    if t.token == Token::Whitespace {
-                        self.advance();
-                    } else {
-                        break;
+            if let Token::StartOperator(ref op) = t.token {
+                if op == "repeat" {
+                    repeat_start = true;
+                    self.advance();
+                    // Skip whitespace after repeat start
+                    while let Some(t) = self.current() {
+                        if t.token == Token::Whitespace {
+                            self.advance();
+                        } else {
+                            break;
+                        }
                     }
                 }
             }
@@ -1070,24 +1085,42 @@ impl Parser {
                 continue;
             }
 
-            // Check for repeat end (:||)
-            if t.token == Token::RepeatEnd {
-                repeat_end = true;
-                self.advance();
-                // After repeat end, consume remaining whitespace and newline
-                while let Some(t) = self.current() {
-                    if t.token == Token::Whitespace {
-                        self.advance();
-                        continue;
-                    }
-                    if t.token == Token::Newline {
-                        self.advance();
+            // Check for repeat end (</repeat>) or ending close (</end:1>, </end:2>)
+            if let Token::EndOperator(ref op) = t.token {
+                if op == "repeat" {
+                    repeat_end = true;
+                    self.advance();
+                    // After repeat end, consume remaining whitespace and newline
+                    while let Some(t) = self.current() {
+                        if t.token == Token::Whitespace {
+                            self.advance();
+                            continue;
+                        }
+                        if t.token == Token::Newline {
+                            self.advance();
+                            break;
+                        }
+                        // Allow other tokens after </repeat>, don't error
                         break;
                     }
-                    // Allow other tokens after :||, don't error
+                    break;
+                } else if op == "end:1" || op == "end:2" {
+                    // Ending close tags - just consume them, the ending was already marked at measure start
+                    self.advance();
+                    // After ending close, consume remaining whitespace and newline
+                    while let Some(t) = self.current() {
+                        if t.token == Token::Whitespace {
+                            self.advance();
+                            continue;
+                        }
+                        if t.token == Token::Newline {
+                            self.advance();
+                            break;
+                        }
+                        break;
+                    }
                     break;
                 }
-                break;
             }
 
             // Check for bracket groups (rhythm grouping or tuplet)
@@ -1095,6 +1128,10 @@ impl Parser {
             //   [C D E F]//   - all sixteenth notes (rhythm after bracket)
             //   ^^[A B]       - two octaves up, quarter notes (octave before, no suffix)
             //   \mf [C D E]3/ - triplet with dynamic before
+            //   sfz:(C E G)   - attack dynamic before chord
+
+            // Parse attack dynamic prefix (sfz:, fp:, etc.) BEFORE octave/groups/notes
+            let element_attack_dynamic = self.parse_attack_dynamic_prefix();
 
             // Parse dynamic prefix (\mf, \ff, etc.) BEFORE octave/groups/notes
             let element_dynamic = self.parse_dynamic_prefix();
@@ -1122,7 +1159,7 @@ impl Parser {
             if let Some(current_t) = self.current() {
                 // Check for chord group (simultaneous notes)
                 if current_t.token == Token::LeftParen {
-                    let mut chord_element = self.parse_chord_group(group_octave_offset, element_dynamic)?;
+                    let mut chord_element = self.parse_chord_group(group_octave_offset, element_dynamic, element_attack_dynamic)?;
 
                     // Apply measure octave modifier to all notes in the chord
                     if let Element::Chord { notes, .. } = &mut chord_element {
@@ -1170,17 +1207,66 @@ impl Parser {
                         next_element_needs_pedal_start = false;
                     }
 
+                    // Apply ottava_start if we just saw <8va> or <8vb>
+                    if let Some(ottava_type) = next_element_needs_ottava_start.take() {
+                        if let Element::Chord { ottava_start, .. } = &mut chord_element {
+                            *ottava_start = Some(ottava_type);
+                        }
+                    }
+
+                    // Apply pending ornaments (from <trem/>: syntax)
+                    if !pending_ornaments.is_empty() {
+                        if let Element::Chord { ornaments, .. } = &mut chord_element {
+                            ornaments.extend(pending_ornaments.drain(..));
+                        }
+                    }
+
+                    // If inside a two-note tremolo, collect elements instead of pushing directly
+                    if in_two_note_tremolo.is_some() {
+                        two_note_tremolo_elements.push(chord_element);
+                        continue;
+                    }
+
                     // Count the chord as one element for note indexing
                     note_index_in_measure += 1;
                     elements.push(chord_element);
                     continue;
                 }
 
-                // Handle XML-style operators: <~> for slur start, </~> for slur end, <ped> for pedal start, </ped> for pedal end
+                // Handle self-closing operators: <trem/> for single-note tremolo
+                if let Token::SelfClosingOperator(op_name) = &current_t.token {
+                    let (name, strokes) = Self::parse_ornament_operator(op_name);
+                    match name {
+                        "trem" => {
+                            // <trem/> or <trem:N/> - add tremolo to pending ornaments
+                            self.advance();
+                            pending_ornaments.push(Ornament::Tremolo(strokes));
+                            // Expect a colon to attach to the next note
+                            if let Some(t) = self.current() {
+                                if t.token == Token::Colon {
+                                    self.advance();
+                                }
+                            }
+                        }
+                        _ => {
+                            let line = current_t.line;
+                            let column = current_t.column;
+                            return Err(GenError::ParseError {
+                                line,
+                                column,
+                                message: format!("Unknown self-closing operator '<{}/>'. Supported: <trem/>, <trem:1/>, <trem:2/>, <trem:3/>", op_name),
+                            });
+                        }
+                    }
+                    continue;
+                }
+
+                // Handle XML-style operators: <~> or <slur> for slur start, </~> or </slur> for slur end, <ped> for pedal start, </ped> for pedal end
                 if let Token::StartOperator(op_name) = &current_t.token {
-                    match op_name.as_str() {
-                        "~" => {
-                            // <~> marks the start of a slur - the next note gets slur_start
+                    let (name, strokes) = Self::parse_ornament_operator(op_name);
+                    match name {
+                        "~" | "slur" => {
+                            // <~> or <slur> marks the start of a slur - the next note gets slur_start
                             self.advance();
                             self.in_slur = true;
                             next_element_needs_slur_start = true;
@@ -1191,13 +1277,29 @@ impl Parser {
                             self.in_pedal = true;
                             next_element_needs_pedal_start = true;
                         }
+                        "8va" => {
+                            // <8va> marks the start of an ottava alta - play one octave higher
+                            self.advance();
+                            next_element_needs_ottava_start = Some(OttavaType::Alta);
+                        }
+                        "8vb" => {
+                            // <8vb> marks the start of an ottava bassa - play one octave lower
+                            self.advance();
+                            next_element_needs_ottava_start = Some(OttavaType::Bassa);
+                        }
+                        "trem" => {
+                            // <trem> marks the start of a two-note tremolo
+                            self.advance();
+                            in_two_note_tremolo = Some(strokes);
+                            two_note_tremolo_elements.clear();
+                        }
                         _ => {
                             let line = current_t.line;
                             let column = current_t.column;
                             return Err(GenError::ParseError {
                                 line,
                                 column,
-                                message: format!("Unknown operator '<{}>'. Supported operators: <~> (slur), <ped> (pedal)", op_name),
+                                message: format!("Unknown operator '<{}>'. Supported operators: <~> or <slur> (slur), <ped> (pedal), <8va>, <8vb>, <trem> (two-note tremolo)", op_name),
                             });
                         }
                     }
@@ -1205,9 +1307,12 @@ impl Parser {
                 }
 
                 if let Token::EndOperator(op_name) = &current_t.token {
+                    let op_name = op_name.clone();
+                    let err_line = current_t.line;
+                    let err_column = current_t.column;
                     match op_name.as_str() {
-                        "~" => {
-                            // </~> marks the end of a slur - the previous note gets slur_stop
+                        "~" | "slur" => {
+                            // </~> or </slur> marks the end of a slur - the previous note gets slur_stop
                             self.advance();
                             self.in_slur = false;
                             // Apply slur_stop to the last element we added
@@ -1232,13 +1337,56 @@ impl Parser {
                                 }
                             }
                         }
+                        "8va" | "8vb" => {
+                            // </8va> or </8vb> marks the end of an ottava - the previous note gets ottava_stop
+                            self.advance();
+                            // Apply ottava_stop to the last element we added
+                            if let Some(last_element) = elements.last_mut() {
+                                match last_element {
+                                    Element::Note(note) => note.ottava_stop = true,
+                                    Element::Chord { ottava_stop, .. } => *ottava_stop = true,
+                                    _ => {}
+                                }
+                            }
+                        }
+                        "trem" => {
+                            // </trem> marks the end of a two-note tremolo
+                            self.advance();
+                            if let Some(strokes) = in_two_note_tremolo.take() {
+                                // Two-note tremolo requires exactly 2 elements (notes or chords)
+                                if two_note_tremolo_elements.len() != 2 {
+                                    return Err(GenError::ParseError {
+                                        line: err_line,
+                                        column: err_column,
+                                        message: format!(
+                                            "Two-note tremolo requires exactly 2 notes or chords, found {}",
+                                            two_note_tremolo_elements.len()
+                                        ),
+                                    });
+                                }
+                                // Apply TremoloStart to first element, TremoloStop to second
+                                let mut first = two_note_tremolo_elements.remove(0);
+                                let mut second = two_note_tremolo_elements.remove(0);
+                                match &mut first {
+                                    Element::Note(note) => note.ornaments.push(Ornament::TremoloStart(strokes)),
+                                    Element::Chord { ornaments, .. } => ornaments.push(Ornament::TremoloStart(strokes)),
+                                    _ => {}
+                                }
+                                match &mut second {
+                                    Element::Note(note) => note.ornaments.push(Ornament::TremoloStop(strokes)),
+                                    Element::Chord { ornaments, .. } => ornaments.push(Ornament::TremoloStop(strokes)),
+                                    _ => {}
+                                }
+                                elements.push(first);
+                                elements.push(second);
+                                note_index_in_measure += 2;
+                            }
+                        }
                         _ => {
-                            let line = current_t.line;
-                            let column = current_t.column;
                             return Err(GenError::ParseError {
-                                line,
-                                column,
-                                message: format!("Unknown operator '</{}>'. Supported operators: </~> (slur end), </ped> (pedal end)", op_name),
+                                line: err_line,
+                                column: err_column,
+                                message: format!("Unknown operator '</{}>'. Supported operators: </~> or </slur> (slur end), </ped> (pedal end), </8va>, </8vb>, </trem>", op_name),
                             });
                         }
                     }
@@ -1348,6 +1496,17 @@ impl Parser {
                         next_element_needs_pedal_start = false;
                     }
 
+                    // Apply ottava_start to first element if we just saw <8va> or <8vb>
+                    if let Some(ottava_type) = next_element_needs_ottava_start.take() {
+                        if let Some(first_element) = grouped_elements.first_mut() {
+                            match first_element {
+                                Element::Note(note) => note.ottava_start = Some(ottava_type),
+                                Element::Chord { ottava_start, .. } => *ottava_start = Some(ottava_type),
+                                _ => {}
+                            }
+                        }
+                    }
+
                     // Check for articulations after the bracket group (applies to all notes)
                     let group_articulations = self.parse_articulations();
                     if !group_articulations.is_empty() {
@@ -1382,6 +1541,15 @@ impl Parser {
                         Element::Note(note) => note.dynamic = element_dynamic,
                         Element::Rest { dynamic, .. } => *dynamic = element_dynamic,
                         Element::Chord { dynamic, .. } => *dynamic = element_dynamic,
+                    }
+                }
+
+                // Apply the attack dynamic that was parsed before the octave modifiers
+                if element_attack_dynamic != DynamicMarking::None {
+                    match &mut element {
+                        Element::Note(note) => note.attack_dynamic = element_attack_dynamic,
+                        Element::Rest { attack_dynamic, .. } => *attack_dynamic = element_attack_dynamic,
+                        Element::Chord { attack_dynamic, .. } => *attack_dynamic = element_attack_dynamic,
                     }
                 }
 
@@ -1468,6 +1636,30 @@ impl Parser {
                     next_element_needs_pedal_start = false;
                 }
 
+                // Apply ottava_start if we just saw <8va> or <8vb>
+                if let Some(ottava_type) = next_element_needs_ottava_start.take() {
+                    match &mut element {
+                        Element::Note(note) => note.ottava_start = Some(ottava_type),
+                        Element::Chord { ottava_start, .. } => *ottava_start = Some(ottava_type),
+                        _ => {}
+                    }
+                }
+
+                // Apply pending ornaments (from <trem/>: syntax)
+                if !pending_ornaments.is_empty() {
+                    match &mut element {
+                        Element::Note(note) => note.ornaments.extend(pending_ornaments.drain(..)),
+                        Element::Chord { ornaments, .. } => ornaments.extend(pending_ornaments.drain(..)),
+                        _ => { pending_ornaments.clear(); }
+                    }
+                }
+
+                // If inside a two-note tremolo, collect elements instead of pushing directly
+                if in_two_note_tremolo.is_some() {
+                    two_note_tremolo_elements.push(element);
+                    continue;
+                }
+
                 // Increment note index for both notes and rests
                 if matches!(element, Element::Note(_) | Element::Rest { .. }) {
                     note_index_in_measure += 1;
@@ -1532,7 +1724,7 @@ impl Parser {
 
             // Check for chord group inside bracket (simultaneous notes)
             if t.token == Token::LeftParen {
-                let chord_element = self.parse_chord_group(0, DynamicMarking::None)?; // no additional octave offset, no dynamic
+                let chord_element = self.parse_chord_group(0, DynamicMarking::None, DynamicMarking::None)?; // no additional octave offset, no dynamics
                 raw_elements.push(chord_element);
                 continue;
             }
@@ -1627,7 +1819,7 @@ impl Parser {
 
                         Element::Note(note)
                     }
-                    Element::Rest { duration, dotted, dynamic, source_span, .. } => {
+                    Element::Rest { duration, dotted, dynamic, attack_dynamic, source_span, .. } => {
                         // If rest doesn't have explicit duration, use tuplet's default
                         let final_duration = if duration == Duration::Quarter {
                             tuplet_context.default_duration
@@ -1640,10 +1832,11 @@ impl Parser {
                             tuplet: Some(tuplet_info),
                             chord: None,
                             dynamic,
+                            attack_dynamic,
                             source_span,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic, articulations, source_span, .. } => {
+                    Element::Chord { mut notes, duration, dotted, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic, attack_dynamic, articulations, source_span, .. } => {
                         // If chord doesn't have explicit duration, use tuplet's default
                         let final_duration = if duration == Duration::Quarter {
                             tuplet_context.default_duration
@@ -1666,8 +1859,12 @@ impl Parser {
                             slur_stop,
                             pedal_start,
                             pedal_stop,
+                            ottava_start: None,
+                            ottava_stop: false,
                             dynamic,
+                            attack_dynamic,
                             articulations,
+                            ornaments: Vec::new(),
                             source_span,
                         }
                     }
@@ -1697,7 +1894,7 @@ impl Parser {
 
                         Element::Note(note)
                     }
-                    Element::Rest { duration, dotted, tuplet, dynamic, source_span, .. } => {
+                    Element::Rest { duration, dotted, tuplet, dynamic, attack_dynamic, source_span, .. } => {
                         // If rest doesn't have explicit duration, use group's rhythm
                         let final_duration = if duration == Duration::Quarter && group_duration != Duration::Quarter {
                             group_duration
@@ -1715,10 +1912,11 @@ impl Parser {
                             tuplet,
                             chord: None,
                             dynamic,
+                            attack_dynamic,
                             source_span,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic, articulations, source_span } => {
+                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, ottava_start, ottava_stop, dynamic, attack_dynamic, articulations, ornaments, source_span } => {
                         // If chord doesn't have explicit duration, use group's rhythm
                         let final_duration = if duration == Duration::Quarter && group_duration != Duration::Quarter {
                             group_duration
@@ -1746,8 +1944,12 @@ impl Parser {
                             slur_stop,
                             pedal_start,
                             pedal_stop,
+                            ottava_start,
+                            ottava_stop,
                             dynamic,
+                            attack_dynamic,
                             articulations,
+                            ornaments,
                             source_span,
                         }
                     }
@@ -1762,7 +1964,7 @@ impl Parser {
     /// Parse a chord group (simultaneous notes): (C E G)p
     /// group_octave_offset: octave modifier parsed before the parenthesis
     /// dynamic: dynamic marking parsed before the chord
-    fn parse_chord_group(&mut self, group_octave_offset: i8, dynamic: DynamicMarking) -> Result<Element, GenError> {
+    fn parse_chord_group(&mut self, group_octave_offset: i8, dynamic: DynamicMarking, attack_dynamic: DynamicMarking) -> Result<Element, GenError> {
         let (start_line, start_column) = self
             .current()
             .map(|t| (t.line, t.column))
@@ -1820,9 +2022,13 @@ impl Parser {
                         slur_stop: false,
                         pedal_start: false,
                         pedal_stop: false,
+                        ottava_start: None,
+                        ottava_stop: false,
                         chord: None,
                         dynamic: DynamicMarking::None,
+                        attack_dynamic: DynamicMarking::None,
                         articulations: Vec::new(),
+                        ornaments: Vec::new(),
                         source_span: None, // Individual chord notes don't get spans; the chord does
                     };
 
@@ -1881,21 +2087,29 @@ impl Parser {
             slur_stop: false,
             pedal_start: false,
             pedal_stop: false,
+            ottava_start: None,
+            ottava_stop: false,
             dynamic,
+            attack_dynamic,
             articulations,
+            ornaments: Vec::new(),
             source_span,
         })
     }
 
     /// Parse a single element (note or rest with rhythm)
-    /// Syntax order: [octave][note][accidental][rhythm][dynamic]
+    /// Syntax order: [attack_dynamic:][dynamic][octave][note][accidental][rhythm][articulation]
     /// Examples: \ff ^C#/ (forte eighth C# up), \p _Bbp (piano half Bb down), C (quarter C)
     /// Dynamics are prefix tokens (\mf) and persist until the next dynamic marking
+    /// Attack dynamics (sfz:, fp:, etc.) apply only to the single note they're attached to
     fn parse_element(&mut self, tuplet_info: Option<TupletInfo>) -> Result<Element, GenError> {
         let (start_line, start_column) = self
             .current()
             .map(|t| (t.line, t.column))
             .unwrap_or((0, 0));
+
+        // Check for attack dynamic prefix (sfz:, fp:, etc.) - only applies to this note
+        let attack_dynamic = self.parse_attack_dynamic_prefix();
 
         // Check for dynamic prefix (\mf, \ff, etc.) - only applies to this note
         let dynamic = self.parse_dynamic_prefix();
@@ -1917,7 +2131,7 @@ impl Parser {
                 let (duration, dotted) = self.parse_rhythm()?;
                 // Calculate source span
                 let source_span = self.calculate_source_span(start_line, start_column);
-                Ok(Element::Rest { duration, dotted, tuplet: tuplet_info, chord: None, dynamic, source_span })
+                Ok(Element::Rest { duration, dotted, tuplet: tuplet_info, chord: None, dynamic, attack_dynamic, source_span })
             }
             Token::NoteA | Token::NoteB | Token::NoteC | Token::NoteD | Token::NoteE
             | Token::NoteF | Token::NoteG => {
@@ -1944,9 +2158,13 @@ impl Parser {
                     slur_stop: false,
                     pedal_start: false,
                     pedal_stop: false,
+                    ottava_start: None,
+                    ottava_stop: false,
                     chord: None,
                     dynamic,
+                    attack_dynamic,
                     articulations,
+                    ornaments: Vec::new(),
                     source_span,
                 }))
             }
@@ -2002,6 +2220,28 @@ impl Parser {
         };
 
         Ok((duration, dotted))
+    }
+
+    /// Parse attack dynamic prefix (e.g., sfz:, fp:, sf:) BEFORE a note
+    /// Returns the dynamic marking if found, otherwise None
+    /// Attack dynamics apply only to the single note they're attached to (not persisted)
+    fn parse_attack_dynamic_prefix(&mut self) -> DynamicMarking {
+        if let Some(t) = self.current() {
+            if let Token::AttackDynamic(dyn_str) = &t.token {
+                let dynamic = DynamicMarking::from_str(dyn_str).unwrap_or(DynamicMarking::None);
+                self.advance();
+                // Skip whitespace after attack dynamic
+                while let Some(t) = self.current() {
+                    if t.token == Token::Whitespace {
+                        self.advance();
+                    } else {
+                        break;
+                    }
+                }
+                return dynamic;
+            }
+        }
+        DynamicMarking::None
     }
 
     /// Parse dynamic prefix (e.g., \mf, \pp, \ff) BEFORE a note
@@ -2108,6 +2348,19 @@ impl Parser {
             0 => Octave::Middle,
             1 => Octave::High,
             _ => Octave::DoubleHigh,
+        }
+    }
+
+    /// Parse ornament operator name and optional stroke count
+    /// Examples: "trem" -> ("trem", 2), "trem:1" -> ("trem", 1), "trem:3" -> ("trem", 3)
+    fn parse_ornament_operator(op_name: &str) -> (&str, u8) {
+        if let Some(colon_pos) = op_name.find(':') {
+            let name = &op_name[..colon_pos];
+            let strokes_str = &op_name[colon_pos + 1..];
+            let strokes = strokes_str.parse::<u8>().unwrap_or(2).clamp(1, 3);
+            (name, strokes)
+        } else {
+            (op_name, 2) // Default to 2 strokes
         }
     }
 
@@ -3306,7 +3559,7 @@ Cp Cp"#;
 
     #[test]
     fn test_repeat_start() {
-        let score = parse("||: C D E F").unwrap();
+        let score = parse("<repeat> C D E F").unwrap();
         assert_eq!(score.measures.len(), 1);
         assert!(score.measures[0].repeat_start);
         assert!(!score.measures[0].repeat_end);
@@ -3315,7 +3568,7 @@ Cp Cp"#;
 
     #[test]
     fn test_repeat_end() {
-        let score = parse("C D E F :||").unwrap();
+        let score = parse("C D E F </repeat>").unwrap();
         assert_eq!(score.measures.len(), 1);
         assert!(!score.measures[0].repeat_start);
         assert!(score.measures[0].repeat_end);
@@ -3324,7 +3577,7 @@ Cp Cp"#;
 
     #[test]
     fn test_repeat_both_same_measure() {
-        let score = parse("||: C D E F :||").unwrap();
+        let score = parse("<repeat> C D E F </repeat>").unwrap();
         assert_eq!(score.measures.len(), 1);
         assert!(score.measures[0].repeat_start);
         assert!(score.measures[0].repeat_end);
@@ -3334,7 +3587,7 @@ Cp Cp"#;
     #[test]
     fn test_repeat_across_measures() {
         // New syntax: octave before note (^C instead of C^)
-        let score = parse("||: C D E F\nG A B ^C :||").unwrap();
+        let score = parse("<repeat> C D E F\nG A B ^C </repeat>").unwrap();
         assert_eq!(score.measures.len(), 2);
         assert!(score.measures[0].repeat_start);
         assert!(!score.measures[0].repeat_end);
@@ -3346,6 +3599,39 @@ Cp Cp"#;
     fn test_simple_slur() {
         // [~ C D E ~] - three slurred notes
         let score = parse("<~> C D E </~>").unwrap();
+        let elements = &score.measures[0].elements;
+
+        assert_eq!(elements.len(), 3);
+
+        // First note should have slur_start
+        if let Element::Note(n) = &elements[0] {
+            assert!(n.slur_start, "First note should have slur_start");
+            assert!(!n.slur_stop, "First note should not have slur_stop");
+        } else {
+            panic!("Expected note");
+        }
+
+        // Middle note should have neither
+        if let Element::Note(n) = &elements[1] {
+            assert!(!n.slur_start, "Middle note should not have slur_start");
+            assert!(!n.slur_stop, "Middle note should not have slur_stop");
+        } else {
+            panic!("Expected note");
+        }
+
+        // Last note should have slur_stop
+        if let Element::Note(n) = &elements[2] {
+            assert!(!n.slur_start, "Last note should not have slur_start");
+            assert!(n.slur_stop, "Last note should have slur_stop");
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_slur_alternative_syntax() {
+        // <slur> C D E </slur> - using the alternative slur syntax
+        let score = parse("<slur> C D E </slur>").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3);
@@ -3526,8 +3812,8 @@ Cp Cp"#;
 
     #[test]
     fn test_first_ending_parsing() {
-        // 1. measure with repeat end
-        let score = parse("1. C C C C :||").unwrap();
+        // <end:1> measure with </repeat> </end:1>
+        let score = parse("<end:1> C C C C </repeat> </end:1>").unwrap();
 
         assert_eq!(score.measures.len(), 1);
         assert_eq!(score.measures[0].ending, Some(Ending::First));
@@ -3537,8 +3823,8 @@ Cp Cp"#;
 
     #[test]
     fn test_second_ending_parsing() {
-        // 2. measure without repeat
-        let score = parse("2. C C C C").unwrap();
+        // <end:2> measure without repeat (needs to be preceded by </repeat> for validation, but parser test)
+        let score = parse("<end:2> C C C C </end:2>").unwrap();
 
         assert_eq!(score.measures.len(), 1);
         assert_eq!(score.measures[0].ending, Some(Ending::Second));
@@ -3548,8 +3834,8 @@ Cp Cp"#;
 
     #[test]
     fn test_first_and_second_endings() {
-        // Full volta bracket pattern (rhythm AFTER note: Fo instead of oF)
-        let source = "Fo\n1. C C C C :||\n2. D D D D";
+        // Full volta bracket pattern with new syntax
+        let source = "Fo\n<end:1> C C C C </repeat> </end:1>\n<end:2> D D D D </end:2>";
         let score = parse(source).unwrap();
 
         assert_eq!(score.measures.len(), 3);
@@ -5151,6 +5437,54 @@ $o
                 assert!(message.contains("Unknown operator"), "Error should mention unknown operator: {}", message);
             }
             _ => panic!("Expected ParseError"),
+        }
+    }
+
+    #[test]
+    fn test_attack_dynamic_parsed() {
+        let score = parse("\\sfz:C D E F").unwrap();
+        assert_eq!(score.measures.len(), 1);
+        assert_eq!(score.measures[0].elements.len(), 4);
+        // First note should have sfz attack dynamic
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.attack_dynamic, DynamicMarking::Sforzato);
+        } else {
+            panic!("Expected note");
+        }
+        // Second note should have no attack dynamic
+        if let Element::Note(note) = &score.measures[0].elements[1] {
+            assert_eq!(note.attack_dynamic, DynamicMarking::None);
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_attack_dynamic_fp() {
+        let score = parse("\\fp:C D \\fp:E F").unwrap();
+        assert_eq!(score.measures.len(), 1);
+        // First and third notes should have fp attack dynamic
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.attack_dynamic, DynamicMarking::FortePiano);
+        } else {
+            panic!("Expected note");
+        }
+        if let Element::Note(note) = &score.measures[0].elements[2] {
+            assert_eq!(note.attack_dynamic, DynamicMarking::FortePiano);
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_attack_dynamic_with_regular_dynamic() {
+        // Attack dynamic should work with regular dynamic
+        let score = parse("\\mf \\sfz:C D E F").unwrap();
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.dynamic, DynamicMarking::MezzoForte);
+            assert_eq!(note.attack_dynamic, DynamicMarking::Sforzato);
+        } else {
+            panic!("Expected note");
         }
     }
 }

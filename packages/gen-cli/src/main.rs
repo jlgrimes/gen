@@ -432,9 +432,14 @@ mod tests {
             slur_stop: false,
             pedal_start: false,
             pedal_stop: false,
+            ottava_start: None,
+            ottava_stop: false,
             chord: None,
             dynamic: gen::DynamicMarking::None,
+            attack_dynamic: gen::DynamicMarking::None,
             articulations: Vec::new(),
+            ornaments: Vec::new(),
+            source_span: None,
         });
 
         transpose_element(&mut element, 2); // Up a whole step
@@ -463,9 +468,14 @@ mod tests {
                     slur_stop: false,
                     pedal_start: false,
                     pedal_stop: false,
+                    ottava_start: None,
+                    ottava_stop: false,
                     chord: None,
                     dynamic: gen::DynamicMarking::None,
+                    attack_dynamic: gen::DynamicMarking::None,
                     articulations: Vec::new(),
+                    ornaments: Vec::new(),
+                    source_span: None,
                 },
                 gen::Note {
                     name: gen::NoteName::E,
@@ -480,9 +490,14 @@ mod tests {
                     slur_stop: false,
                     pedal_start: false,
                     pedal_stop: false,
+                    ottava_start: None,
+                    ottava_stop: false,
                     chord: None,
                     dynamic: gen::DynamicMarking::None,
+                    attack_dynamic: gen::DynamicMarking::None,
                     articulations: Vec::new(),
+                    ornaments: Vec::new(),
+                    source_span: None,
                 },
             ],
             duration: gen::Duration::Quarter,
@@ -493,8 +508,13 @@ mod tests {
             slur_stop: false,
             pedal_start: false,
             pedal_stop: false,
+            ottava_start: None,
+            ottava_stop: false,
             dynamic: gen::DynamicMarking::None,
+            attack_dynamic: gen::DynamicMarking::None,
             articulations: Vec::new(),
+            ornaments: Vec::new(),
+            source_span: None,
         };
 
         transpose_element(&mut element, 2); // Up a whole step
@@ -515,6 +535,8 @@ mod tests {
             tuplet: None,
             chord: None,
             dynamic: gen::DynamicMarking::None,
+            attack_dynamic: gen::DynamicMarking::None,
+            source_span: None,
         };
 
         // Transposing a rest should do nothing
