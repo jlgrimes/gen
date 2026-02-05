@@ -127,12 +127,12 @@ title: Triplet with Accidentals
 
 #[test]
 fn test_rhythm_grouping_with_ties() {
-    // Test ties within rhythm groupings (e.g., /[C D E-] with tie on last note)
+    // Test ties within rhythm groupings (e.g., /[C D E+] with tie on last note)
     // 3 eighths (1.5 beats) + tie + 1 eighth (0.5 beat) + 2 quarters (2 beats) = 4 beats total
     let source = r#"---
 title: Rhythm Grouping with Ties
 ---
-[C D E-]/ E/ C C
+[C D E+]/ E/ C C
 "#;
     let result = compile(source);
     assert!(result.is_ok(), "Should compile rhythm groupings with ties");
@@ -174,30 +174,33 @@ C D E F
     // For single-part scores, this is always "0_"
     for (i, note) in data.notes.iter().enumerate() {
         assert!(
-            note.osmd_match_key.starts_with("0_"),
-            "Contract violation: Note {} osmdMatchKey '{}' must start with '0_' for single-part scores. \
-             Frontend OSMDNoteMapper expects format '{{partIdx}}_{{midiNote}}_{{timestamp}}'",
+            note.osmd_match_key.starts_with("0_0_"),
+            "Contract violation: Note {} osmdMatchKey '{}' must start with '0_0_' for single-part scores. \
+             Frontend OSMDNoteMapper expects format '{{partIdx}}_{{staffIdx}}_{{midiNote}}_{{timestamp}}'",
             i, note.osmd_match_key
         );
 
-        // Verify full format: "0_{midi}_{timestamp:.3}"
+        // Verify full format: "0_0_{midi}_{timestamp:.3}"
         let parts: Vec<&str> = note.osmd_match_key.split('_').collect();
         assert_eq!(
-            parts.len(), 3,
-            "Contract violation: osmdMatchKey '{}' must have exactly 3 parts separated by '_'",
+            parts.len(), 4,
+            "Contract violation: osmdMatchKey '{}' must have exactly 4 parts separated by '_'",
             note.osmd_match_key
         );
 
-        // Part 0: staff index (should be "0" for single-part)
-        assert_eq!(parts[0], "0", "Staff index must be '0' for single-part scores");
+        // Part 0: part index (should be "0" for single-part)
+        assert_eq!(parts[0], "0", "Part index must be '0' for single-part scores");
 
-        // Part 1: MIDI note number (should be parseable as u8)
-        let _midi: u8 = parts[1].parse().expect(
-            &format!("MIDI note '{}' in osmdMatchKey must be a valid u8", parts[1])
+        // Part 1: staff index (should be "0" for single-staff)
+        assert_eq!(parts[1], "0", "Staff index must be '0' for single-staff scores");
+
+        // Part 2: MIDI note number (should be parseable as u8)
+        let _midi: u8 = parts[2].parse().expect(
+            &format!("MIDI note '{}' in osmdMatchKey must be a valid u8", parts[2])
         );
 
-        // Part 2: timestamp with 3 decimal places
-        let timestamp_str = parts[2];
+        // Part 3: timestamp with 3 decimal places
+        let timestamp_str = parts[3];
         assert!(
             timestamp_str.contains('.'),
             "Timestamp '{}' must contain a decimal point", timestamp_str
@@ -232,8 +235,8 @@ time-signature: 4/4
     for (i, note) in data.notes.iter().enumerate() {
         let parts: Vec<&str> = note.osmd_match_key.split('_').collect();
         assert_eq!(
-            parts.len(), 3,
-            "Contract violation: Note {} osmdMatchKey '{}' must have exactly 3 parts",
+            parts.len(), 4,
+            "Contract violation: Note {} osmdMatchKey '{}' must have exactly 4 parts",
             i, note.osmd_match_key
         );
 

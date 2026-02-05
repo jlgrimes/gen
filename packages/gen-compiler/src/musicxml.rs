@@ -1522,6 +1522,7 @@ fn write_element<W: std::io::Write>(
             pedal_start,
             pedal_stop,
             dynamic,
+            articulations,
         } => {
             // Write pedal start direction if this chord starts a pedal
             if *pedal_start {
@@ -1531,7 +1532,7 @@ fn write_element<W: std::io::Write>(
             if let Some(ref chord_ann) = chord_annotation {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
-            write_chord_group_with_dynamic(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic);
+            write_chord_group_with_dynamic(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic, articulations);
             // Write pedal stop direction if this chord ends a pedal
             if *pedal_stop {
                 write_pedal_direction(writer, "stop", None);
@@ -1596,6 +1597,7 @@ fn write_element_with_staff<W: std::io::Write>(
             pedal_start,
             pedal_stop,
             dynamic,
+            articulations,
         } => {
             // Write pedal start direction if this chord starts a pedal
             // For grand staff, pedal goes on staff 2 (bass clef)
@@ -1606,7 +1608,7 @@ fn write_element_with_staff<W: std::io::Write>(
             if let Some(ref chord_ann) = chord_annotation {
                 write_harmony(writer, &chord_ann.symbol, transposition);
             }
-            write_chord_group_with_staff(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic, staff);
+            write_chord_group_with_staff(writer, notes, *duration, *dotted, *tuplet, *slur_start, *slur_stop, beam_state, octave_shift, key_signature, transposition, clef, accidental_state, voice, *dynamic, staff, articulations);
             // Write pedal stop direction if this chord ends a pedal
             if *pedal_stop {
                 write_pedal_direction(writer, "stop", Some(2));
@@ -2026,8 +2028,9 @@ fn write_note<W: std::io::Write>(
     let has_tie_notation = note.tie_start || note.tie_stop;
     let has_slur_notation = note.slur_start || note.slur_stop;
     let has_tab_technical = clef == Clef::Tab && tab_position.is_some();
+    let has_articulations = !note.articulations.is_empty();
 
-    if has_tuplet_notation || has_tie_notation || has_slur_notation || has_tab_technical {
+    if has_tuplet_notation || has_tie_notation || has_slur_notation || has_tab_technical || has_articulations {
         writer
             .write_event(Event::Start(BytesStart::new("notations")))
             .unwrap();
@@ -2087,6 +2090,34 @@ fn write_note<W: std::io::Write>(
                 tuplet.push_attribute(("type", "stop"));
                 writer.write_event(Event::Empty(tuplet)).unwrap();
             }
+        }
+
+        // Articulations
+        if !note.articulations.is_empty() {
+            writer
+                .write_event(Event::Start(BytesStart::new("articulations")))
+                .unwrap();
+            for articulation in &note.articulations {
+                match articulation {
+                    Articulation::Staccato => {
+                        writer.write_event(Event::Empty(BytesStart::new("staccato"))).unwrap();
+                    }
+                    Articulation::Accent => {
+                        writer.write_event(Event::Empty(BytesStart::new("accent"))).unwrap();
+                    }
+                    Articulation::Tenuto => {
+                        writer.write_event(Event::Empty(BytesStart::new("tenuto"))).unwrap();
+                    }
+                    Articulation::Marcato => {
+                        let mut strong_accent = BytesStart::new("strong-accent");
+                        strong_accent.push_attribute(("type", "up"));
+                        writer.write_event(Event::Empty(strong_accent)).unwrap();
+                    }
+                }
+            }
+            writer
+                .write_event(Event::End(BytesEnd::new("articulations")))
+                .unwrap();
         }
 
         writer
@@ -2349,7 +2380,7 @@ fn write_rest_with_dynamic<W: std::io::Write>(
         .unwrap();
 }
 
-/// Write a chord group with dynamic marking to MusicXML
+/// Write a chord group with dynamic marking and articulations to MusicXML
 fn write_chord_group_with_dynamic<W: std::io::Write>(
     writer: &mut Writer<W>,
     notes: &[Note],
@@ -2366,6 +2397,7 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
     accidental_state: &mut MeasureAccidentalState,
     voice: u8,
     dynamic: DynamicMarking,
+    articulations: &[Articulation],
 ) {
     // Write dynamic as direction element BEFORE first note (for proper OSMD rendering)
     if let Some(dyn_tag) = dynamic.musicxml_tag() {
@@ -2508,8 +2540,9 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
         // Notations (dynamics now in direction element before first note)
         let has_slur = (is_first_note && slur_start) || (is_last_note && slur_stop);
         let has_tuplet = tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false) && is_first_note;
+        let has_articulations = is_first_note && !articulations.is_empty();
 
-        if has_slur || has_tuplet {
+        if has_slur || has_tuplet || has_articulations {
             writer
                 .write_event(Event::Start(BytesStart::new("notations")))
                 .unwrap();
@@ -2543,6 +2576,34 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
                         writer.write_event(Event::Empty(tuplet_elem)).unwrap();
                     }
                 }
+            }
+
+            // Articulations (only on first note of chord)
+            if has_articulations {
+                writer
+                    .write_event(Event::Start(BytesStart::new("articulations")))
+                    .unwrap();
+                for articulation in articulations {
+                    match articulation {
+                        Articulation::Staccato => {
+                            writer.write_event(Event::Empty(BytesStart::new("staccato"))).unwrap();
+                        }
+                        Articulation::Accent => {
+                            writer.write_event(Event::Empty(BytesStart::new("accent"))).unwrap();
+                        }
+                        Articulation::Tenuto => {
+                            writer.write_event(Event::Empty(BytesStart::new("tenuto"))).unwrap();
+                        }
+                        Articulation::Marcato => {
+                            let mut strong_accent = BytesStart::new("strong-accent");
+                            strong_accent.push_attribute(("type", "up"));
+                            writer.write_event(Event::Empty(strong_accent)).unwrap();
+                        }
+                    }
+                }
+                writer
+                    .write_event(Event::End(BytesEnd::new("articulations")))
+                    .unwrap();
             }
 
             writer
@@ -3062,7 +3123,7 @@ C"#;
 
     #[test]
     fn test_musicxml_tie_output() {
-        let score = parse("C-D").unwrap();
+        let score = parse("C+D").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain tie elements (for playback)
@@ -3076,7 +3137,7 @@ C"#;
 
     #[test]
     fn test_musicxml_chained_ties() {
-        let score = parse("C-D-E").unwrap();
+        let score = parse("C+D+E").unwrap();
         let xml = to_musicxml(&score);
 
         // Count tie start/stop occurrences
@@ -3159,8 +3220,8 @@ C"#;
 
     #[test]
     fn test_musicxml_slur_with_ties() {
-        // Slur containing a tie: [~ C-D E ~]
-        let score = parse("<~> C-D E </~>").unwrap();
+        // Slur containing a tie: [~ C+D E ~]
+        let score = parse("<~> C+D E </~>").unwrap();
         let xml = to_musicxml(&score);
 
         // Should contain both slur and tie elements
@@ -3170,6 +3231,91 @@ C"#;
         assert!(xml.contains("<tie type=\"stop\"/>"));
         assert!(xml.contains("<tied type=\"start\"/>"));
         assert!(xml.contains("<tied type=\"stop\"/>"));
+    }
+
+    // ===== Articulation MusicXML Tests =====
+
+    #[test]
+    fn test_musicxml_staccato() {
+        let score = parse("C.").unwrap();
+        let xml = to_musicxml(&score);
+        assert!(xml.contains("<articulations>"), "Should have articulations element");
+        assert!(xml.contains("<staccato/>"), "Should have staccato element");
+    }
+
+    #[test]
+    fn test_musicxml_accent() {
+        let score = parse("C!").unwrap();
+        let xml = to_musicxml(&score);
+        assert!(xml.contains("<articulations>"), "Should have articulations element");
+        assert!(xml.contains("<accent/>"), "Should have accent element");
+    }
+
+    #[test]
+    fn test_musicxml_tenuto() {
+        let score = parse("C-").unwrap();
+        let xml = to_musicxml(&score);
+        assert!(xml.contains("<articulations>"), "Should have articulations element");
+        assert!(xml.contains("<tenuto/>"), "Should have tenuto element");
+    }
+
+    #[test]
+    fn test_musicxml_marcato() {
+        let score = parse("C`").unwrap();
+        let xml = to_musicxml(&score);
+        assert!(xml.contains("<articulations>"), "Should have articulations element");
+        assert!(xml.contains("<strong-accent"), "Should have strong-accent element");
+        assert!(xml.contains("type=\"up\""), "Marcato should have type='up'");
+    }
+
+    #[test]
+    fn test_musicxml_stacked_articulations() {
+        // Accent + staccato
+        let score = parse("C!.").unwrap();
+        let xml = to_musicxml(&score);
+        assert!(xml.contains("<articulations>"));
+        assert!(xml.contains("<accent/>"));
+        assert!(xml.contains("<staccato/>"));
+    }
+
+    #[test]
+    fn test_musicxml_articulation_with_rhythm() {
+        // Staccato eighth note
+        let score = parse("C/.").unwrap();
+        let xml = to_musicxml(&score);
+        assert!(xml.contains("<type>eighth</type>"));
+        assert!(xml.contains("<staccato/>"));
+    }
+
+    #[test]
+    fn test_musicxml_chord_articulation() {
+        // Chord with accent
+        let score = parse("(C E G)!").unwrap();
+        let xml = to_musicxml(&score);
+        assert!(xml.contains("<accent/>"));
+    }
+
+    #[test]
+    fn test_musicxml_articulation_on_bracket_group() {
+        // All notes in bracket group should have staccato
+        let score = parse("[C D E].").unwrap();
+        let xml = to_musicxml(&score);
+        // Should have 3 staccato elements (one per note)
+        let staccato_count = xml.matches("<staccato/>").count();
+        assert_eq!(staccato_count, 3, "All 3 notes in bracket group should have staccato");
+    }
+
+    #[test]
+    fn test_musicxml_new_tie_syntax() {
+        // Verify new + tie syntax produces correct MusicXML
+        let score = parse("C+D").unwrap();
+        let xml = to_musicxml(&score);
+        assert!(xml.contains("<tie type=\"start\"/>"));
+        assert!(xml.contains("<tie type=\"stop\"/>"));
+        assert!(xml.contains("<tied type=\"start\"/>"));
+        assert!(xml.contains("<tied type=\"stop\"/>"));
+        // Should NOT have any articulation elements
+        assert!(!xml.contains("<tenuto/>"), "Tie (+) should not create tenuto articulation");
     }
 
     #[test]
@@ -4500,6 +4646,7 @@ fn write_chord_group_with_staff<W: std::io::Write>(
     voice: u8,
     dynamic: DynamicMarking,
     staff: Option<u8>,
+    articulations: &[Articulation],
 ) {
     // Write dynamic as direction element BEFORE chord
     if let Some(dyn_tag) = dynamic.musicxml_tag() {
@@ -4633,12 +4780,13 @@ fn write_chord_group_with_staff<W: std::io::Write>(
             }
         }
 
-        // Notations (ties for each note, slurs/tuplets only on first note of chord)
+        // Notations (ties for each note, slurs/tuplets/articulations only on first note of chord)
         let has_tie_notation = note.tie_start || note.tie_stop;
         let has_slur_notation = !is_chord_member && (slur_start || slur_stop);
         let has_tuplet_notation = !is_chord_member && tuplet.map(|t| t.is_start || t.is_stop).unwrap_or(false);
+        let has_articulations = !is_chord_member && !articulations.is_empty();
 
-        if has_tie_notation || has_slur_notation || has_tuplet_notation {
+        if has_tie_notation || has_slur_notation || has_tuplet_notation || has_articulations {
             writer
                 .write_event(Event::Start(BytesStart::new("notations")))
                 .unwrap();
@@ -4683,6 +4831,34 @@ fn write_chord_group_with_staff<W: std::io::Write>(
                         writer.write_event(Event::Empty(tuplet_elem)).unwrap();
                     }
                 }
+            }
+
+            // Articulations (only on first note of chord)
+            if has_articulations {
+                writer
+                    .write_event(Event::Start(BytesStart::new("articulations")))
+                    .unwrap();
+                for articulation in articulations {
+                    match articulation {
+                        Articulation::Staccato => {
+                            writer.write_event(Event::Empty(BytesStart::new("staccato"))).unwrap();
+                        }
+                        Articulation::Accent => {
+                            writer.write_event(Event::Empty(BytesStart::new("accent"))).unwrap();
+                        }
+                        Articulation::Tenuto => {
+                            writer.write_event(Event::Empty(BytesStart::new("tenuto"))).unwrap();
+                        }
+                        Articulation::Marcato => {
+                            let mut strong_accent = BytesStart::new("strong-accent");
+                            strong_accent.push_attribute(("type", "up"));
+                            writer.write_event(Event::Empty(strong_accent)).unwrap();
+                        }
+                    }
+                }
+                writer
+                    .write_event(Event::End(BytesEnd::new("articulations")))
+                    .unwrap();
             }
 
             writer

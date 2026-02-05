@@ -12,7 +12,8 @@
 //! - **Note names**: A-G, `$` (rest)
 //! - **Pitch modifiers**: `#` (sharp), `b` (flat), `%` (natural), `^` (up octave), `_` (down octave)
 //! - **Tuplets**: `[`, `]`, numbers (2-9)
-//! - **Ties**: `-` (hyphen)
+//! - **Ties**: `+` (plus)
+//! - **Articulations**: `.` (staccato), `!` (accent), `-` (tenuto), `` ` `` (marcato)
 //! - **Operators**: `<X>` (start), `</X>` (end) - e.g., `<~>` for slur start, `</~>` for slur end
 //! - **Repeats**: `||:` (start), `:||` (end)
 //! - **Endings**: `|1`, `|2` (first/second endings)
@@ -81,7 +82,13 @@ pub enum Token {
     Number(u8),     // 2, 3, 4, 5, 6, etc.
 
     // Ties
-    Hyphen,         // -
+    Plus,           // + (ties notes together)
+
+    // Articulations
+    Dot,            // . (staccato)
+    Exclamation,    // ! (accent)
+    Hyphen,         // - (tenuto)
+    Backtick,       // ` (marcato)
 
     // Chords (simultaneous notes)
     LeftParen,      // (
@@ -324,12 +331,12 @@ impl<'a> Lexer<'a> {
                 '\\' => {
                     self.advance();
 
-                    // Check for dynamic marking: \pp, \p, \mp, \mf, \f, \ff (prefix notation)
+                    // Check for dynamic marking: \pp, \p, \mp, \mf, \f, \ff, \sf, \sfz, etc. (prefix notation)
                     let start_pos = self.position;
 
-                    // Collect dynamic letters (p, m, f)
+                    // Collect dynamic letters (p, m, f, s, z)
                     while let Some(&ch) = self.peek() {
-                        if ch == 'p' || ch == 'm' || ch == 'f' {
+                        if ch == 'p' || ch == 'm' || ch == 'f' || ch == 's' || ch == 'z' {
                             self.advance();
                         } else {
                             break;
@@ -340,7 +347,8 @@ impl<'a> Lexer<'a> {
 
                     // Validate dynamic marking
                     match dynamic_str {
-                        "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff" => {
+                        "ppp" | "pp" | "p" | "mp" | "mf" | "f" | "ff" | "fff" |
+                        "sf" | "sfz" | "sff" | "sffz" | "sfp" | "sfpp" | "fp" | "fz" => {
                             Token::Dynamic(dynamic_str.to_string())
                         }
                         "" => {
@@ -354,19 +362,23 @@ impl<'a> Lexer<'a> {
                             return Err(GenError::ParseError {
                                 line,
                                 column,
-                                message: format!("Invalid dynamic marking '\\{}'. Valid options: \\ppp, \\pp, \\p, \\mp, \\mf, \\f, \\ff, \\fff", dynamic_str),
+                                message: format!("Invalid dynamic marking '\\{}'. Valid options: \\ppp, \\pp, \\p, \\mp, \\mf, \\f, \\ff, \\fff, \\sf, \\sfz, \\sff, \\sffz, \\sfp, \\sfpp, \\fp, \\fz", dynamic_str),
                             });
                         }
                     }
                 }
-                // '.' is no longer used for dynamics - dynamics now use backslash prefix (\mf)
-                // If we encounter a bare '.', it's an error
+                // Articulations
                 '.' => {
-                    return Err(GenError::ParseError {
-                        line,
-                        column,
-                        message: "Unexpected '.'. Dynamics now use backslash prefix (e.g., \\mf C instead of C.mf)".to_string(),
-                    });
+                    self.advance();
+                    Token::Dot
+                }
+                '!' => {
+                    self.advance();
+                    Token::Exclamation
+                }
+                '`' => {
+                    self.advance();
+                    Token::Backtick
                 }
                 'A' => {
                     self.advance();
@@ -496,6 +508,10 @@ impl<'a> Lexer<'a> {
                 '0'..='9' => {
                     self.advance();
                     Token::Number(c.to_digit(10).unwrap() as u8)
+                }
+                '+' => {
+                    self.advance();
+                    Token::Plus
                 }
                 '-' => {
                     self.advance();
@@ -1360,5 +1376,70 @@ mod tests {
             }
             _ => panic!("Expected ParseError"),
         }
+    }
+
+    #[test]
+    fn test_articulation_staccato() {
+        let mut lexer = Lexer::new("C.");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(token_types, vec![&Token::NoteC, &Token::Dot]);
+    }
+
+    #[test]
+    fn test_articulation_accent() {
+        let mut lexer = Lexer::new("C!");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(token_types, vec![&Token::NoteC, &Token::Exclamation]);
+    }
+
+    #[test]
+    fn test_articulation_tenuto() {
+        let mut lexer = Lexer::new("C-");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(token_types, vec![&Token::NoteC, &Token::Hyphen]);
+    }
+
+    #[test]
+    fn test_articulation_marcato() {
+        let mut lexer = Lexer::new("C`");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(token_types, vec![&Token::NoteC, &Token::Backtick]);
+    }
+
+    #[test]
+    fn test_articulation_stacked() {
+        let mut lexer = Lexer::new("C!.");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![&Token::NoteC, &Token::Exclamation, &Token::Dot]
+        );
+    }
+
+    #[test]
+    fn test_articulation_with_rhythm() {
+        let mut lexer = Lexer::new("C/.");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![&Token::NoteC, &Token::Slash, &Token::Dot]
+        );
+    }
+
+    #[test]
+    fn test_tie_new_syntax() {
+        let mut lexer = Lexer::new("C+D");
+        let tokens = lexer.tokenize().unwrap();
+        let token_types: Vec<_> = tokens.iter().map(|t| &t.token).collect();
+        assert_eq!(
+            token_types,
+            vec![&Token::NoteC, &Token::Plus, &Token::NoteD]
+        );
     }
 }

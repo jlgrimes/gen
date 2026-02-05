@@ -1109,9 +1109,9 @@ impl Parser {
                         }
                     }
 
-                    // Check for hyphen after chord (tie to next chord/note)
+                    // Check for plus after chord (tie to next chord/note)
                     if let Some(t) = self.current() {
-                        if t.token == Token::Hyphen {
+                        if t.token == Token::Plus {
                             self.advance();
                             if let Element::Chord { notes, .. } = &mut chord_element {
                                 for note in notes.iter_mut() {
@@ -1276,9 +1276,9 @@ impl Parser {
                         next_note_has_tie_stop = false;
                     }
 
-                    // Check if there's a hyphen after the group (tie from last note)
+                    // Check if there's a plus after the group (tie from last note)
                     if let Some(t) = self.current() {
-                        if t.token == Token::Hyphen {
+                        if t.token == Token::Plus {
                             self.advance();
                             if let Some(Element::Note(note)) = grouped_elements.last_mut() {
                                 note.tie_start = true;
@@ -1314,6 +1314,22 @@ impl Parser {
                             }
                         }
                         next_element_needs_pedal_start = false;
+                    }
+
+                    // Check for articulations after the bracket group (applies to all notes)
+                    let group_articulations = self.parse_articulations();
+                    if !group_articulations.is_empty() {
+                        for element in &mut grouped_elements {
+                            match element {
+                                Element::Note(note) => {
+                                    note.articulations = group_articulations.clone();
+                                }
+                                Element::Chord { articulations, .. } => {
+                                    *articulations = group_articulations.clone();
+                                }
+                                _ => {}
+                            }
+                        }
                     }
 
                     elements.extend(grouped_elements);
@@ -1382,9 +1398,9 @@ impl Parser {
                     next_note_has_tie_stop = false;
                 }
 
-                // Check if there's a hyphen after this note (tie to next note)
+                // Check if there's a plus after this note (tie to next note)
                 if let Some(t) = self.current() {
-                    if t.token == Token::Hyphen {
+                    if t.token == Token::Plus {
                         self.advance();
                         if let Element::Note(note) = &mut element {
                             note.tie_start = true;
@@ -1500,9 +1516,9 @@ impl Parser {
                 pending_tie_stop = false;
             }
 
-            // Check for tie (hyphen) after this element
+            // Check for tie (plus) after this element
             if let Some(t) = self.current() {
-                if t.token == Token::Hyphen {
+                if t.token == Token::Plus {
                     self.advance();
                     if let Element::Note(note) = &mut element {
                         note.tie_start = true;
@@ -1594,7 +1610,7 @@ impl Parser {
                             dynamic,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic, .. } => {
+                    Element::Chord { mut notes, duration, dotted, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic, articulations, .. } => {
                         // If chord doesn't have explicit duration, use tuplet's default
                         let final_duration = if duration == Duration::Quarter {
                             tuplet_context.default_duration
@@ -1618,6 +1634,7 @@ impl Parser {
                             pedal_start,
                             pedal_stop,
                             dynamic,
+                            articulations,
                         }
                     }
                 };
@@ -1666,7 +1683,7 @@ impl Parser {
                             dynamic,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic } => {
+                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic, articulations } => {
                         // If chord doesn't have explicit duration, use group's rhythm
                         let final_duration = if duration == Duration::Quarter && group_duration != Duration::Quarter {
                             group_duration
@@ -1695,6 +1712,7 @@ impl Parser {
                             pedal_start,
                             pedal_stop,
                             dynamic,
+                            articulations,
                         }
                     }
                 };
@@ -1768,6 +1786,7 @@ impl Parser {
                         pedal_stop: false,
                         chord: None,
                         dynamic: DynamicMarking::None,
+                        articulations: Vec::new(),
                     };
 
                     // Apply group octave offset
@@ -1810,6 +1829,8 @@ impl Parser {
 
         // Parse rhythm modifiers AFTER the parenthesis
         let (duration, dotted) = self.parse_rhythm()?;
+        // Parse articulations AFTER rhythm
+        let articulations = self.parse_articulations();
 
         Ok(Element::Chord {
             notes,
@@ -1822,6 +1843,7 @@ impl Parser {
             pedal_start: false,
             pedal_stop: false,
             dynamic,
+            articulations,
         })
     }
 
@@ -1862,6 +1884,8 @@ impl Parser {
                 let accidental = self.parse_accidental();
                 // Parse rhythm suffix
                 let (duration, dotted) = self.parse_rhythm()?;
+                // Parse articulations (after rhythm)
+                let articulations = self.parse_articulations();
 
                 Ok(Element::Note(Note {
                     name,
@@ -1878,6 +1902,7 @@ impl Parser {
                     pedal_stop: false,
                     chord: None,
                     dynamic,
+                    articulations,
                 }))
             }
             _ => Err(GenError::ParseError {
@@ -1954,6 +1979,36 @@ impl Parser {
             }
         }
         DynamicMarking::None
+    }
+
+    /// Parse articulation suffixes (e.g., . ! - `) AFTER rhythm modifiers
+    /// Returns a Vec of articulations (can be stacked, e.g., C!. = accent + staccato)
+    /// Articulations do NOT persist - they apply only to this note
+    fn parse_articulations(&mut self) -> Vec<Articulation> {
+        let mut articulations = Vec::new();
+        loop {
+            let Some(t) = self.current() else { break };
+            match &t.token {
+                Token::Dot => {
+                    self.advance();
+                    articulations.push(Articulation::Staccato);
+                }
+                Token::Exclamation => {
+                    self.advance();
+                    articulations.push(Articulation::Accent);
+                }
+                Token::Hyphen => {
+                    self.advance();
+                    articulations.push(Articulation::Tenuto);
+                }
+                Token::Backtick => {
+                    self.advance();
+                    articulations.push(Articulation::Marcato);
+                }
+                _ => break,
+            }
+        }
+        articulations
     }
 
     fn parse_note_name(&mut self) -> Result<NoteName, GenError> {
@@ -2932,8 +2987,8 @@ Cp Cp"#;
 
     #[test]
     fn test_simple_tie() {
-        // C tied to D
-        let score = parse("C-D").unwrap();
+        // C tied to D (using + for tie)
+        let score = parse("C+D").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 2);
@@ -2958,7 +3013,7 @@ Cp Cp"#;
     #[test]
     fn test_chained_ties() {
         // C tied to D tied to E
-        let score = parse("C-D-E").unwrap();
+        let score = parse("C+D+E").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 3);
@@ -2982,7 +3037,7 @@ Cp Cp"#;
     #[test]
     fn test_tie_with_rhythm_modifiers() {
         // Eighth note C tied to quarter note D (rhythm AFTER note)
-        let score = parse("C/-D").unwrap();
+        let score = parse("C/+D").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 2);
@@ -3001,7 +3056,7 @@ Cp Cp"#;
     #[test]
     fn test_tie_mixed_with_regular_notes() {
         // Tie followed by regular notes
-        let score = parse("C-D E F").unwrap();
+        let score = parse("C+D E F").unwrap();
         let elements = &score.measures[0].elements;
 
         assert_eq!(elements.len(), 4);
@@ -3030,7 +3085,7 @@ Cp Cp"#;
     fn test_tie_across_measures() {
         // Tie that spans two measures: last note of measure 1 tied to first note of measure 2
         // New syntax: octave before note (^C instead of C^)
-        let score = parse("C D E F-\nG A B ^C").unwrap();
+        let score = parse("C D E F+\nG A B ^C").unwrap();
 
         assert_eq!(score.measures.len(), 2);
         assert_eq!(score.measures[0].elements.len(), 4);
@@ -3058,6 +3113,149 @@ Cp Cp"#;
         if let Element::Note(n) = &score.measures[1].elements[1] {
             assert!(!n.tie_start);
             assert!(!n.tie_stop);
+        }
+    }
+
+    // ===== Articulation Tests =====
+
+    #[test]
+    fn test_staccato() {
+        let score = parse("C.").unwrap();
+        let elements = &score.measures[0].elements;
+        assert_eq!(elements.len(), 1);
+        if let Element::Note(n) = &elements[0] {
+            assert_eq!(n.articulations.len(), 1);
+            assert_eq!(n.articulations[0], Articulation::Staccato);
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_accent() {
+        let score = parse("C!").unwrap();
+        let elements = &score.measures[0].elements;
+        assert_eq!(elements.len(), 1);
+        if let Element::Note(n) = &elements[0] {
+            assert_eq!(n.articulations.len(), 1);
+            assert_eq!(n.articulations[0], Articulation::Accent);
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_tenuto() {
+        let score = parse("C-").unwrap();
+        let elements = &score.measures[0].elements;
+        assert_eq!(elements.len(), 1);
+        if let Element::Note(n) = &elements[0] {
+            assert_eq!(n.articulations.len(), 1);
+            assert_eq!(n.articulations[0], Articulation::Tenuto);
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_marcato() {
+        let score = parse("C`").unwrap();
+        let elements = &score.measures[0].elements;
+        assert_eq!(elements.len(), 1);
+        if let Element::Note(n) = &elements[0] {
+            assert_eq!(n.articulations.len(), 1);
+            assert_eq!(n.articulations[0], Articulation::Marcato);
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_stacked_articulations() {
+        // Accent + staccato (C!.)
+        let score = parse("C!.").unwrap();
+        let elements = &score.measures[0].elements;
+        assert_eq!(elements.len(), 1);
+        if let Element::Note(n) = &elements[0] {
+            assert_eq!(n.articulations.len(), 2);
+            assert!(n.articulations.contains(&Articulation::Accent));
+            assert!(n.articulations.contains(&Articulation::Staccato));
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_articulation_with_rhythm() {
+        // Staccato eighth note (C/.)
+        let score = parse("C/.").unwrap();
+        let elements = &score.measures[0].elements;
+        assert_eq!(elements.len(), 1);
+        if let Element::Note(n) = &elements[0] {
+            assert_eq!(n.duration, Duration::Eighth);
+            assert_eq!(n.articulations.len(), 1);
+            assert_eq!(n.articulations[0], Articulation::Staccato);
+        } else {
+            panic!("Expected note");
+        }
+    }
+
+    #[test]
+    fn test_articulation_on_chord() {
+        // Accented chord ((C E G)!)
+        let score = parse("(C E G)!").unwrap();
+        let elements = &score.measures[0].elements;
+        assert_eq!(elements.len(), 1);
+        if let Element::Chord { articulations, .. } = &elements[0] {
+            assert_eq!(articulations.len(), 1);
+            assert_eq!(articulations[0], Articulation::Accent);
+        } else {
+            panic!("Expected chord");
+        }
+    }
+
+    #[test]
+    fn test_articulation_multiple_notes() {
+        // Multiple notes with different articulations
+        let score = parse("C. D! E- F`").unwrap();
+        let elements = &score.measures[0].elements;
+        assert_eq!(elements.len(), 4);
+
+        if let Element::Note(n) = &elements[0] {
+            assert_eq!(n.articulations[0], Articulation::Staccato);
+        }
+        if let Element::Note(n) = &elements[1] {
+            assert_eq!(n.articulations[0], Articulation::Accent);
+        }
+        if let Element::Note(n) = &elements[2] {
+            assert_eq!(n.articulations[0], Articulation::Tenuto);
+        }
+        if let Element::Note(n) = &elements[3] {
+            assert_eq!(n.articulations[0], Articulation::Marcato);
+        }
+    }
+
+    #[test]
+    fn test_new_tie_syntax() {
+        // Verify the new + tie syntax works
+        let score = parse("C+D").unwrap();
+        let elements = &score.measures[0].elements;
+        assert_eq!(elements.len(), 2);
+
+        if let Element::Note(n) = &elements[0] {
+            assert!(n.tie_start);
+            assert!(!n.tie_stop);
+            // Should NOT have tenuto articulation (- is for articulation, + is for tie)
+            assert!(n.articulations.is_empty());
+        } else {
+            panic!("Expected note");
+        }
+
+        if let Element::Note(n) = &elements[1] {
+            assert!(!n.tie_start);
+            assert!(n.tie_stop);
+        } else {
+            panic!("Expected note");
         }
     }
 
@@ -4669,7 +4867,7 @@ time-signature: 4/4
     fn test_multipart_tie_across_measures() {
         // Test tie across measures in multi-part (piano) score
         let source = r#"@part:piano:treble  $o
-@part:piano:bass    Go-
+@part:piano:bass    Go+
 
 $o
 Go
@@ -4710,7 +4908,7 @@ Go
     fn test_multipart_chord_tie_across_measures() {
         // Test chord tie across measures in multi-part (piano) score
         let source = r#"@part:piano:treble  $o
-@part:piano:bass    (_G G)o-
+@part:piano:bass    (_G G)o+
 
 $o
 (_G G)o

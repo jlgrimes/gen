@@ -523,6 +523,7 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                                     pedal_stop: false,
                                     chord: None,
                                     dynamic: note_dynamic,
+                                    articulations: Vec::new(),
                                 };
 
                                 if note_is_chord {
@@ -791,6 +792,7 @@ fn create_chord_element(
             pedal_start: false,
             pedal_stop: false,
             dynamic: first.dynamic,
+            articulations: Vec::new(),
         })
     } else {
         None

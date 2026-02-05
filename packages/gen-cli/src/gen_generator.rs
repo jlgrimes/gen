@@ -662,6 +662,14 @@ fn dynamic_suffix(dynamic: DynamicMarking) -> &'static str {
         DynamicMarking::Forte => ".f",
         DynamicMarking::Fortissimo => ".ff",
         DynamicMarking::Fortississimo => ".fff",
+        DynamicMarking::Sforzando => ".sf",
+        DynamicMarking::Sforzato => ".sfz",
+        DynamicMarking::SforzandoFortissimo => ".sff",
+        DynamicMarking::SforzatoFortissimo => ".sffz",
+        DynamicMarking::SforzandoPiano => ".sfp",
+        DynamicMarking::SforzandoPianissimo => ".sfpp",
+        DynamicMarking::FortePiano => ".fp",
+        DynamicMarking::Forzando => ".fz",
     }
 }
 
@@ -714,6 +722,7 @@ mod tests {
             pedal_stop: false,
             chord: None,
             dynamic: DynamicMarking::None,
+            articulations: Vec::new(),
         };
 
         assert_eq!(generate_note(&note, &key), "C");
@@ -737,6 +746,7 @@ mod tests {
             pedal_stop: false,
             chord: None,
             dynamic: DynamicMarking::None,
+            articulations: Vec::new(),
         };
 
         assert_eq!(generate_note(&note, &key), "^G/");
@@ -760,6 +770,7 @@ mod tests {
             pedal_stop: false,
             chord: None,
             dynamic: DynamicMarking::MezzoForte,
+            articulations: Vec::new(),
         };
 
         assert_eq!(generate_note(&note, &key), "C.mf");

@@ -121,7 +121,7 @@ The `written-notation` field controls how notes are interpreted for transposing 
 - Sharp/flat count: `#`, `##`, `###` (sharps) or `bb`, `bbb`, `bbbb` (flats)
 
 ### Note Format
-`[dynamic][octave][note][accidental][rhythm]`
+`[dynamic][octave][note][accidental][rhythm][dot][articulation(s)]`
 
 **Octave modifiers (at BEGINNING):**
 - `^` = octave up, `^^` = two octaves up
@@ -149,6 +149,61 @@ The `written-notation` field controls how notes are interpreted for transposing 
 - `o` = whole note
 - `*` = dotted (always at end, after rhythm)
 
+### Ties
+Ties connect two notes together, combining their durations. Use `+` after a note to tie it to the following note.
+
+**Syntax:**
+```
+C+D         # C tied to D (durations combine)
+C/+D/       # Eighth C tied to eighth D
+C+D+E       # Chained ties: C to D to E
+```
+
+**Ties across measures:**
+```
+C D E F+    # F ties across the barline
+G A B ^C    # G receives the tie from F
+```
+
+**Key points:**
+- The `+` symbol means "add" - tying durations together
+- Ties work with any rhythm modifier
+- Ties can chain across multiple notes
+- Ties work with chords: `(C E G)+`
+
+### Articulations
+Articulations mark how notes should be played (attack, duration, emphasis). They come AFTER the rhythm modifier and can be stacked.
+
+**Full note format:** `[dynamic][octave]NOTE[accidental][rhythm][dot][articulation(s)]`
+
+**Available articulations:**
+- `.` = Staccato (short, detached)
+- `!` = Accent (emphasized attack)
+- `-` = Tenuto (held for full value)
+- `` ` `` = Marcato (strong accent with full value)
+
+**Syntax:**
+```
+C.          # Staccato quarter note
+C!          # Accented quarter note
+C-          # Tenuto quarter note
+C`          # Marcato quarter note
+C/.         # Staccato eighth note
+C!.         # Accent + staccato (stackable)
+^C#/-       # Octave up, C#, eighth, tenuto
+```
+
+**On chords and groups:**
+```
+(C E G)!    # Accented chord
+[C D E].    # All three notes get staccato
+```
+
+**Behavior:**
+- Articulations are per-note (do NOT persist)
+- Multiple articulations can stack (e.g., `C!.` = accent + staccato)
+- Articulations on bracket groups apply to all notes in the group
+
 ### Dynamics
 Dynamics use backslash prefix syntax (LilyPond-inspired) and come BEFORE the note:
 
@@ -158,7 +213,7 @@ Dynamics use backslash prefix syntax (LilyPond-inspired) and come BEFORE the not
 \ff ^Cp         # fortissimo on high C half note
 ```
 
-**Full format with dynamics:** `[dynamic][octave][note][accidental][rhythm]`
+**Full format with dynamics:** `[dynamic][octave][note][accidental][rhythm][dot][articulation(s)]`
 
 **Syntax:** `\` followed by dynamic marking
 - `\ppp` - pianississimo
@@ -198,6 +253,12 @@ $/          # eighth rest
 Gp*         # G dotted half note
 \mf C       # C quarter note, mezzo-forte
 \ff ^Cp     # high C half note, fortissimo
+C.          # C staccato quarter note
+C!          # C accented quarter note
+C-          # C tenuto quarter note
+C`          # C marcato quarter note
+C+D         # C tied to D (durations combine)
+C!.         # C with accent + staccato (stacked)
 ```
 
 ### Key Changes
@@ -287,7 +348,7 @@ G A B C </~>             # Slur ends in measure 2
 - First element after `<~>` gets `slur_start`, element before `</~>` gets `slur_stop`
 - Can span multiple measures
 - Can contain individual notes, chords `()`, and bracket groups `[]`
-- Ties work inside slurs: `<~> C-D E </~>` = slur with tie from C to D
+- Ties work inside slurs: `<~> C+D E </~>` = slur with tie from C to D
 
 #### Piano Pedal
 Piano sustain pedal uses `<ped>` to start and `</ped>` to end:

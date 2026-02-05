@@ -493,6 +493,28 @@ impl Accidental {
     }
 }
 
+/// Articulation marking for a note
+/// Articulations affect how a note is played (attack, duration, emphasis)
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Articulation {
+    Staccato,   // . - short, detached
+    Accent,     // ! - emphasized attack
+    Tenuto,     // - - held for full value
+    Marcato,    // ` - strong accent with full value
+}
+
+impl Articulation {
+    /// MusicXML element name for the articulation
+    pub fn musicxml_tag(&self) -> &'static str {
+        match self {
+            Articulation::Staccato => "staccato",
+            Articulation::Accent => "accent",
+            Articulation::Tenuto => "tenuto",
+            Articulation::Marcato => "strong-accent",
+        }
+    }
+}
+
 /// Dynamic marking for note volume/intensity
 /// Notation: `.ppp`, `.pp`, `.p`, `.mp`, `.mf`, `.f`, `.ff`, `.fff` after rhythm modifier
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -507,6 +529,15 @@ pub enum DynamicMarking {
     Forte,           // f - loud
     Fortissimo,      // ff - very loud
     Fortississimo,   // fff - very very loud
+    // Accent dynamics
+    Sforzando,       // sf - sudden strong accent
+    Sforzato,        // sfz - sudden strong accent (variant)
+    SforzandoFortissimo,  // sff - sforzando fortissimo
+    SforzatoFortissimo,   // sffz - sforzato fortissimo
+    SforzandoPiano,  // sfp - loud then immediately soft
+    SforzandoPianissimo,  // sfpp - loud then immediately very soft
+    FortePiano,      // fp - loud then immediately soft
+    Forzando,        // fz - similar to sforzando
 }
 
 impl DynamicMarking {
@@ -522,6 +553,14 @@ impl DynamicMarking {
             DynamicMarking::Forte => Some("f"),
             DynamicMarking::Fortissimo => Some("ff"),
             DynamicMarking::Fortississimo => Some("fff"),
+            DynamicMarking::Sforzando => Some("sf"),
+            DynamicMarking::Sforzato => Some("sfz"),
+            DynamicMarking::SforzandoFortissimo => Some("sff"),
+            DynamicMarking::SforzatoFortissimo => Some("sffz"),
+            DynamicMarking::SforzandoPiano => Some("sfp"),
+            DynamicMarking::SforzandoPianissimo => Some("sfpp"),
+            DynamicMarking::FortePiano => Some("fp"),
+            DynamicMarking::Forzando => Some("fz"),
         }
     }
 
@@ -536,6 +575,14 @@ impl DynamicMarking {
             "f" => Some(DynamicMarking::Forte),
             "ff" => Some(DynamicMarking::Fortissimo),
             "fff" => Some(DynamicMarking::Fortississimo),
+            "sf" => Some(DynamicMarking::Sforzando),
+            "sfz" => Some(DynamicMarking::Sforzato),
+            "sff" => Some(DynamicMarking::SforzandoFortissimo),
+            "sffz" => Some(DynamicMarking::SforzatoFortissimo),
+            "sfp" => Some(DynamicMarking::SforzandoPiano),
+            "sfpp" => Some(DynamicMarking::SforzandoPianissimo),
+            "fp" => Some(DynamicMarking::FortePiano),
+            "fz" => Some(DynamicMarking::Forzando),
             _ => None,
         }
     }
@@ -553,6 +600,15 @@ impl DynamicMarking {
             DynamicMarking::Forte => Some(96),
             DynamicMarking::Fortissimo => Some(112),
             DynamicMarking::Fortississimo => Some(127),
+            // Accent dynamics - all are loud/accented
+            DynamicMarking::Sforzando => Some(112),
+            DynamicMarking::Sforzato => Some(112),
+            DynamicMarking::SforzandoFortissimo => Some(120),
+            DynamicMarking::SforzatoFortissimo => Some(120),
+            DynamicMarking::SforzandoPiano => Some(112),
+            DynamicMarking::SforzandoPianissimo => Some(112),
+            DynamicMarking::FortePiano => Some(108),
+            DynamicMarking::Forzando => Some(108),
         }
     }
 }
@@ -733,6 +789,7 @@ pub struct Note {
     pub pedal_stop: bool,  // This note ends a pedal marking
     pub chord: Option<ChordAnnotation>,  // Optional chord symbol with independent duration
     pub dynamic: DynamicMarking,  // Dynamic marking (pp, p, mp, mf, f, ff)
+    pub articulations: Vec<Articulation>,  // Articulations (staccato, accent, tenuto, marcato)
 }
 
 impl Note {
@@ -861,6 +918,7 @@ impl Note {
             pedal_stop: self.pedal_stop,
             chord: self.chord.clone(),
             dynamic: self.dynamic,
+            articulations: self.articulations.clone(),
         }
     }
 }
@@ -882,6 +940,7 @@ pub enum Element {
         pedal_start: bool,
         pedal_stop: bool,
         dynamic: DynamicMarking,
+        articulations: Vec<Articulation>,
     },
 }
 

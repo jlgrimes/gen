@@ -51,7 +51,7 @@ fn test_playback_with_ties() {
     let source = r#"---
 tempo: 120
 ---
-C- C $p
+C+ C $p
 "#;
     let result = generate_playback_data(source, "treble", 0, None, None, None);
     assert!(result.is_ok());
@@ -525,14 +525,15 @@ C D E
     let data = result.unwrap();
 
     // C4 = MIDI 60, display 60 (OSMD uses display MIDI directly)
-    // Single-part scores use part index 0 to match OSMD mapper format
-    assert_eq!(data.notes[0].osmd_match_key, "0_60_0.000");
+    // Single-part scores use part index 0, staff index 0 to match OSMD mapper format
+    // Format: {part_idx}_{staff_idx}_{midi}_{time}
+    assert_eq!(data.notes[0].osmd_match_key, "0_0_60_0.000");
 
     // D4 = MIDI 62, display 62
-    assert_eq!(data.notes[1].osmd_match_key, "0_62_1.000");
+    assert_eq!(data.notes[1].osmd_match_key, "0_0_62_1.000");
 
     // E4 = MIDI 64, display 64
-    assert_eq!(data.notes[2].osmd_match_key, "0_64_2.000");
+    assert_eq!(data.notes[2].osmd_match_key, "0_0_64_2.000");
 }
 
 #[test]
@@ -555,31 +556,32 @@ C [D E F]3 G
     }
 
     // C at beat 0 (both playback and OSMD) - C4 = MIDI 60
-    // Single-part scores use part index 0 to match OSMD mapper format
+    // Single-part scores use part index 0, staff index 0 to match OSMD mapper format
+    // Format: {part_idx}_{staff_idx}_{midi}_{time}
     assert_eq!(data.notes[0].start_time, 0.0);
     assert_eq!(data.notes[0].osmd_timestamp, 0.0);
-    assert_eq!(data.notes[0].osmd_match_key, "0_60_0.000");
+    assert_eq!(data.notes[0].osmd_match_key, "0_0_60_0.000");
 
     // D: playback 1.0, OSMD 1.0 (start of triplet) - D4 = MIDI 62
     assert_eq!(data.notes[1].start_time, 1.0);
     assert_eq!(data.notes[1].osmd_timestamp, 1.0);
-    assert_eq!(data.notes[1].osmd_match_key, "0_62_1.000");
+    assert_eq!(data.notes[1].osmd_match_key, "0_0_62_1.000");
 
     // E: second triplet note at 1 + 2/3 = 1.667 - E4 = MIDI 64
     // With DIVISIONS=840, triplets are exact (840/3 = 280 divisions per triplet eighth)
     assert!((data.notes[2].start_time - 1.6666666666666667).abs() < 0.0001);
     assert!((data.notes[2].osmd_timestamp - 1.6666666666666667).abs() < 0.0001);
-    assert_eq!(data.notes[2].osmd_match_key, "0_64_1.667");
+    assert_eq!(data.notes[2].osmd_match_key, "0_0_64_1.667");
 
     // F: third triplet note at 1 + 4/3 = 2.333 - F4 = MIDI 65
     assert!((data.notes[3].start_time - 2.3333333333333335).abs() < 0.0001);
     assert!((data.notes[3].osmd_timestamp - 2.3333333333333335).abs() < 0.0001);
-    assert_eq!(data.notes[3].osmd_match_key, "0_65_2.333");
+    assert_eq!(data.notes[3].osmd_match_key, "0_0_65_2.333");
 
     // G: after triplet ends at beat 3.0 - G4 = MIDI 67
     assert!((data.notes[4].start_time - 3.0).abs() < 0.0001);
     assert!((data.notes[4].osmd_timestamp - 3.0).abs() < 0.0001);
-    assert_eq!(data.notes[4].osmd_match_key, "0_67_3.000");
+    assert_eq!(data.notes[4].osmd_match_key, "0_0_67_3.000");
 }
 
 #[test]
@@ -596,15 +598,16 @@ C D E
     let data = result.unwrap();
 
     // C4 shifted up 1 octave = C5 = MIDI 72 (both playback and display)
-    // Single-part scores use part index 0 to match OSMD mapper format
+    // Single-part scores use part index 0, staff index 0 to match OSMD mapper format
+    // Format: {part_idx}_{staff_idx}_{midi}_{time}
     assert_eq!(data.notes[0].midi_note, 72); // Playback includes octave shift
     assert_eq!(data.notes[0].display_midi_note, 72); // Display shifted up
-    assert_eq!(data.notes[0].osmd_match_key, "0_72_0.000");
+    assert_eq!(data.notes[0].osmd_match_key, "0_0_72_0.000");
 
     // D4 shifted up 1 octave = D5 = MIDI 74
     assert_eq!(data.notes[1].midi_note, 74);
     assert_eq!(data.notes[1].display_midi_note, 74);
-    assert_eq!(data.notes[1].osmd_match_key, "0_74_1.000");
+    assert_eq!(data.notes[1].osmd_match_key, "0_0_74_1.000");
 }
 
 #[test]
@@ -1056,11 +1059,12 @@ time-signature: 4/4
     // All notes are C4 = MIDI 60
     // 32nd note duration = 0.125 beats
     // Timestamps should be: 0.000, 0.125, 0.250, 0.375
-    // Single-part scores use part index 0 to match OSMD mapper format
-    assert_eq!(data.notes[0].osmd_match_key, "0_60_0.000");
-    assert_eq!(data.notes[1].osmd_match_key, "0_60_0.125");
-    assert_eq!(data.notes[2].osmd_match_key, "0_60_0.250");
-    assert_eq!(data.notes[3].osmd_match_key, "0_60_0.375");
+    // Single-part scores use part index 0, staff index 0 to match OSMD mapper format
+    // Format: {part_idx}_{staff_idx}_{midi}_{time}
+    assert_eq!(data.notes[0].osmd_match_key, "0_0_60_0.000");
+    assert_eq!(data.notes[1].osmd_match_key, "0_0_60_0.125");
+    assert_eq!(data.notes[2].osmd_match_key, "0_0_60_0.250");
+    assert_eq!(data.notes[3].osmd_match_key, "0_0_60_0.375");
 }
 
 #[test]
@@ -1090,15 +1094,16 @@ tempo: 108
     // Trombone: 1 x dotted half G (MIDI 55 with -1 octave shift)
     assert_eq!(data.notes.len(), 5);
 
-    // Trumpet 32nd notes should have part index 0
+    // Trumpet 32nd notes should have part index 0, staff index 0
     // Timestamps: 0.000, 0.125, 0.250, 0.375
-    assert_eq!(data.notes[0].osmd_match_key, "0_60_0.000");
-    assert_eq!(data.notes[1].osmd_match_key, "0_60_0.125");
-    assert_eq!(data.notes[2].osmd_match_key, "0_60_0.250");
-    assert_eq!(data.notes[3].osmd_match_key, "0_60_0.375");
+    // Format: {part_idx}_{staff_idx}_{midi}_{time}
+    assert_eq!(data.notes[0].osmd_match_key, "0_0_60_0.000");
+    assert_eq!(data.notes[1].osmd_match_key, "0_0_60_0.125");
+    assert_eq!(data.notes[2].osmd_match_key, "0_0_60_0.250");
+    assert_eq!(data.notes[3].osmd_match_key, "0_0_60_0.375");
 
-    // Trombone note at time 0 with part index 1
-    assert_eq!(data.notes[4].osmd_match_key, "1_55_0.000");
+    // Trombone note at time 0 with part index 1, staff index 0
+    assert_eq!(data.notes[4].osmd_match_key, "1_0_55_0.000");
 }
 
 #[test]
