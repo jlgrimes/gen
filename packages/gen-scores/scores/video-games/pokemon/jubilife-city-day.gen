@@ -12,7 +12,7 @@ A D _A A D _A
 D* $* E E/ [F E D]/
 Cp* _Bp*
 Cp* Dp*
-@key:bbbb $* F* E* [F E A]/
+<repeat> @key:bbbb $* F* E* [F E A]/
 B B/+B/ A $ E/ [_B% C D]/
 $* F* E* [F E A]/
 B B/+B/ A $ E/ [C D D%]/
@@ -23,7 +23,7 @@ B*+[B C E]/ B* A*
 G A/+A A/+A G/+[G A B]/
 ^C* G A/+A/ G A/ B
 G*+G C/ Cp*
-D% E%/ $ F#/+F# G/+G* :||
+D% E%/ $ F#/+F# G/+G* </repeat>
 
 ---
 title: Jubilife City (Day)

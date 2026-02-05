@@ -1028,8 +1028,8 @@ pub enum Ending {
 pub struct Measure {
     pub elements: Vec<Element>,       // Voice 1 (primary voice) - for single-staff instruments
     pub voices: Vec<Vec<Element>>,    // Additional voices (voice 2, 3, etc.) - empty for single-voice measures
-    pub repeat_start: bool,           // ||: at the beginning of the measure
-    pub repeat_end: bool,             // :|| at the end of the measure
+    pub repeat_start: bool,           // <repeat> at the beginning of the measure
+    pub repeat_end: bool,             // </repeat> at the end of the measure
     pub ending: Option<Ending>,       // 1. or 2. volta bracket
     pub key_change: Option<KeySignature>, // @key: annotation - changes key signature from this point forward
     pub tempo_change: Option<Tempo>,  // @tempo: annotation - changes tempo from this point forward

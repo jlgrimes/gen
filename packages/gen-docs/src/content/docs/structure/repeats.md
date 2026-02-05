@@ -9,42 +9,42 @@ Mark sections to repeat using repeat signs and endings.
 
 ## Basic Repeats
 
-Use `||:` to start a repeat and `:||` to end it:
+Use `<repeat>` to start a repeat and `</repeat>` to end it:
 
 ```
-||: C D E F
-G A B ^C :||
+<repeat> C D E F
+G A B ^C </repeat>
 ```
 
-- `||:` at the **start** of a measure begins a repeat
-- `:||` at the **end** of a measure ends a repeat
+- `<repeat>` at the **start** of a measure begins a repeat
+- `</repeat>` at the **end** of a measure ends a repeat
 
 The section plays twice.
 
 ## First and Second Endings
 
-Use `1.` and `2.` for different endings:
+Use `<end:1>` and `<end:2>` for different endings:
 
 ```
-||: C D E F
+<repeat> C D E F
 G A B ^C
-1. ^D ^E ^F ^G :||    # First time through
-2. ^C B A Gp          # Second time through
+<end:1> ^D ^E ^F ^G </repeat> </end:1>
+<end:2> ^C B A Gp </end:2>
 ```
 
 ### Rules
 
-- `1.` must end with `:||`
-- `2.` must immediately follow `1.`
-- `2.` cannot have a repeat sign
+- `<end:1>` must contain `</repeat>` before `</end:1>`
+- `<end:2>` must immediately follow `</end:1>`
+- `<end:2>` cannot have a repeat sign
 
 ## Repeat Without Start
 
-If you don't have `||:`, the repeat goes back to the beginning:
+If you don't have `<repeat>`, the repeat goes back to the beginning:
 
 ```
 C D E F
-G A B ^C :||    # Repeats from the beginning
+G A B ^C </repeat>
 ```
 
 ## Examples
@@ -57,9 +57,9 @@ title: Repeated Section
 time-signature: 4/4
 ---
 
-||: C D E F
+<repeat> C D E F
 G A B ^C
-^D ^E ^F ^G :||
+^D ^E ^F ^G </repeat>
 ^Go
 ```
 
@@ -71,10 +71,10 @@ title: Two Endings
 time-signature: 4/4
 ---
 
-||: C D E F
+<repeat> C D E F
 G A B ^C
-1. ^D ^E ^F ^G :||
-2. ^C B A Gp
+<end:1> ^D ^E ^F ^G </repeat> </end:1>
+<end:2> ^C B A Gp </end:2>
 F E D C
 Co
 ```
@@ -87,8 +87,8 @@ title: A-B-A Form
 time-signature: 4/4
 ---
 
-||: C D E F :||
-||: G A B ^C :||
+<repeat> C D E F </repeat>
+<repeat> G A B ^C </repeat>
 C D E F
 Co
 ```
@@ -105,10 +105,10 @@ time-signature: 4/4
 C D E F
 
 # Verse (repeated)
-||: G A B ^C
+<repeat> G A B ^C
 ^D ^E ^F ^G
-1. ^G ^F ^E ^D :||
-2. ^Go
+<end:1> ^G ^F ^E ^D </repeat> </end:1>
+<end:2> ^Go </end:2>
 
 # Chorus
 ^C ^D ^E ^F
@@ -122,11 +122,11 @@ Gen does not support nested repeats. Use separate repeated sections:
 
 ```
 # This works:
-||: C D E F :||
-||: G A B ^C :||
+<repeat> C D E F </repeat>
+<repeat> G A B ^C </repeat>
 
 # NOT supported:
-||: C D ||: E F :|| G A :||
+<repeat> C D <repeat> E F </repeat> G A </repeat>
 ```
 
 ## Pickups with Repeats
@@ -139,7 +139,7 @@ time-signature: 4/4
 ---
 
 @pickup C/ D/
-||: E F G A
-B ^C ^D ^E :||
+<repeat> E F G A
+B ^C ^D ^E </repeat>
 ^Fo
 ```

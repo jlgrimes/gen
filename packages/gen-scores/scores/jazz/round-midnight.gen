@@ -1,13 +1,13 @@
-||: {Ebm9} $ [_B E F B]// {Cm7b5}p G* _B/
+<repeat> {Ebm9} $ [_B E F B]// {Cm7b5}p G* _B/
 {Fm7b5} E* [D% E]// {Bb7alt}p B/ A/ $
 {Ebm9} $ [E G B ^D]// {Ab7}p ^C%* E/
 {Bm7} A%/ [F# D%]// {E7} G# {Bbm7} Ab/ [F% Db]// {Eb7} G%
 {Abm7} $ [A ^C ^E ^G]// {Db7}p ^F* ^C/
 {Ebm9} B [E D% Db]3/ {Ab7}p C%/ A [E F]//
-1. [F# F# F#]3/ [F# F% D#]3/ F* D/
-1. [D% _Bb]/ $ $p :||
-2. F# [F% D#]/ F [E Db]/
-2. Ep* [E F]/
+<end:1> [F# F# F#]3/ [F# F% D#]3/ F* D/
+[D% _Bb]/ $ $p </repeat> </end:1>
+<end:2> F# [F% D#]/ F [E Db]/
+Ep* [E F]/ </end:2>
 G [F E]/ F* E/
 [D% B]/ $ $ [E F]/
 G [F E]/ F* E/

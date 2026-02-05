@@ -17,12 +17,12 @@
 //! - Dotted notes and tuplets are correctly calculated
 //!
 //! ### Repeat Markers
-//! - `||:` (repeat start) must be paired with `:||` (repeat end)
+//! - `<repeat>` (repeat start) must be paired with `</repeat>` (repeat end)
 //! - No nested repeats without closing the previous one
 //! - No repeat end without a matching repeat start
 //!
 //! ### Endings
-//! - First ending (`|1`) must come before second ending (`|2`)
+//! - First ending (`<end:1>`) must come before second ending (`<end:2>`)
 //! - Second ending must exist if first ending exists
 //! - Endings must be within a repeat structure
 //!
@@ -378,17 +378,18 @@ fn calculate_measure_duration(measure: &Measure) -> f64 {
 
 /// Get the duration of an element as a fraction of a whole note
 fn element_duration(element: &Element) -> f64 {
-    // Check for TremoloStop ornament - if present, this note doesn't contribute to measure duration
-    // (the TremoloStart note already accounts for the full duration of the two-note tremolo)
+    // Check for two-note tremolo ornaments
+    // Each note in a two-note tremolo contributes HALF its notated duration
+    // (because MusicXML uses time-modification 2:1 on both notes)
     let ornaments = match element {
         Element::Note(note) => &note.ornaments,
         Element::Rest { .. } => return rest_duration(element),
         Element::Chord { ornaments, .. } => ornaments,
     };
 
-    if ornaments.iter().any(|o| matches!(o, Ornament::TremoloStop(_))) {
-        return 0.0;
-    }
+    let is_two_note_tremolo = ornaments.iter().any(|o| {
+        matches!(o, Ornament::TremoloStart(_) | Ornament::TremoloStop(_))
+    });
 
     let (duration, dotted, tuplet) = match element {
         Element::Note(note) => (note.duration, note.dotted, note.tuplet),
@@ -405,6 +406,12 @@ fn element_duration(element: &Element) -> f64 {
     // e.g., triplet eighth = eighth * (2/3)
     if let Some(tuplet_info) = tuplet {
         base *= tuplet_info.normal_notes as f64 / tuplet_info.actual_notes as f64;
+    }
+
+    // Two-note tremolo: each note contributes half its notated duration
+    // Combined, the pair equals the notated duration of one note
+    if is_two_note_tremolo {
+        base *= 0.5;
     }
 
     base

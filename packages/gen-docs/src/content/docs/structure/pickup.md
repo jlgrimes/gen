@@ -88,8 +88,8 @@ time-signature: 4/4
 ---
 
 @pickup C/ D/
-||: E F G A
-B ^C ^D ^E :||
+<repeat> E F G A
+B ^C ^D ^E </repeat>
 ^Fo
 ```
 

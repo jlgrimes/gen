@@ -139,7 +139,10 @@ function FolderItem({
                   asChild
                   isActive={selectedScore === score.name}
                 >
-                  <button onClick={() => onScoreSelect(score)}>
+                  <button
+                    className='w-full'
+                    onClick={() => onScoreSelect(score)}
+                  >
                     <File className='h-4 w-4' />
                     <span>{score.name.split('/').pop()}</span>
                   </button>

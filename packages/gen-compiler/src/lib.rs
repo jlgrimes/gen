@@ -79,10 +79,10 @@
 //! - `(C D E F)` - Slurred phrase
 //!
 //! ### Repeats and Endings
-//! - `||:` - Repeat start
-//! - `:||` - Repeat end
-//! - `|1` - First ending
-//! - `|2` - Second ending
+//! - `<repeat>` - Repeat start
+//! - `</repeat>` - Repeat end
+//! - `<end:1>` - First ending
+//! - `<end:2>` - Second ending
 //!
 //! ## Module Structure
 //!

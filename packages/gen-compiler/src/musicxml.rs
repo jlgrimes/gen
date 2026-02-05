@@ -1777,8 +1777,17 @@ fn write_note<W: std::io::Write>(
             .unwrap();
     }
 
+    // Check if this is a two-note tremolo note (need this before duration calculation)
+    let is_two_note_tremolo_note = note.ornaments.iter().any(|o| {
+        matches!(o, Ornament::TremoloStart(_) | Ornament::TremoloStop(_))
+    });
+
     // Duration (in divisions - 4 per quarter note)
-    let divisions = duration_to_divisions_with_tuplet(note.duration, note.dotted, note.tuplet);
+    // For two-note tremolo, each note's duration is halved (they share the total time)
+    let mut divisions = duration_to_divisions_with_tuplet(note.duration, note.dotted, note.tuplet);
+    if is_two_note_tremolo_note {
+        divisions /= 2;
+    }
     write_text_element(writer, "duration", &divisions.to_string());
 
     // Voice number (1-based)
@@ -2345,8 +2354,16 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
                 .unwrap();
         }
 
-        // Duration
-        let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
+        // Check if this is a two-note tremolo chord (needed before duration calculation)
+        let is_two_note_tremolo_chord = ornaments.iter().any(|o| {
+            matches!(o, Ornament::TremoloStart(_) | Ornament::TremoloStop(_))
+        });
+
+        // Duration - for two-note tremolo, each chord's duration is halved
+        let mut divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
+        if is_two_note_tremolo_chord {
+            divisions /= 2;
+        }
         write_text_element(writer, "duration", &divisions.to_string());
 
         // Voice
@@ -4352,8 +4369,16 @@ fn write_note_with_staff<W: std::io::Write>(
         .write_event(Event::End(BytesEnd::new("pitch")))
         .unwrap();
 
-    // Duration
-    let divisions = duration_to_divisions_with_tuplet(note.duration, note.dotted, note.tuplet);
+    // Check if this is a two-note tremolo note (needed before duration calculation)
+    let is_two_note_tremolo_note = note.ornaments.iter().any(|o| {
+        matches!(o, Ornament::TremoloStart(_) | Ornament::TremoloStop(_))
+    });
+
+    // Duration - for two-note tremolo, each note's duration is halved
+    let mut divisions = duration_to_divisions_with_tuplet(note.duration, note.dotted, note.tuplet);
+    if is_two_note_tremolo_note {
+        divisions /= 2;
+    }
     write_text_element(writer, "duration", &divisions.to_string());
 
     // Voice number
@@ -4706,6 +4731,11 @@ fn write_chord_group_with_staff<W: std::io::Write>(
             (note.name, effective_accidental.to_alter(), 0)
         };
 
+        // Check if this is a two-note tremolo chord (needed before duration calculation)
+        let is_two_note_tremolo_chord = ornaments.iter().any(|o| {
+            matches!(o, Ornament::TremoloStart(_) | Ornament::TremoloStop(_))
+        });
+
         // Pitch
         writer
             .write_event(Event::Start(BytesStart::new("pitch")))
@@ -4721,8 +4751,11 @@ fn write_chord_group_with_staff<W: std::io::Write>(
             .write_event(Event::End(BytesEnd::new("pitch")))
             .unwrap();
 
-        // Duration
-        let divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
+        // Duration - for two-note tremolo, each chord's duration is halved
+        let mut divisions = duration_to_divisions_with_tuplet(duration, dotted, tuplet);
+        if is_two_note_tremolo_chord {
+            divisions /= 2;
+        }
         write_text_element(writer, "duration", &divisions.to_string());
 
         // Voice

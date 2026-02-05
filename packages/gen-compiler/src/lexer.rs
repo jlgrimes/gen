@@ -15,8 +15,8 @@
 //! - **Ties**: `+` (plus)
 //! - **Articulations**: `.` (staccato), `!` (accent), `-` (tenuto), `` ` `` (marcato)
 //! - **Operators**: `<X>` (start), `</X>` (end) - e.g., `<~>` for slur start, `</~>` for slur end
-//! - **Repeats**: `||:` (start), `:||` (end)
-//! - **Endings**: `|1`, `|2` (first/second endings)
+//! - **Repeats**: `<repeat>` (start), `</repeat>` (end)
+//! - **Endings**: `<end:1>`, `<end:2>` (first/second endings)
 //! - **Structure**: Newline, whitespace, `---` (metadata delimiter)
 //!
 //! ## Entry Point
@@ -86,6 +86,9 @@ pub enum Token {
 
     // Ties
     Plus,           // + (ties notes together)
+
+    // Tremolo connection
+    Equals,         // = (connects two notes in a two-note tremolo)
 
     // Articulations
     Dot,            // . (staccato)
@@ -466,6 +469,10 @@ impl<'a> Lexer<'a> {
                 '+' => {
                     self.advance();
                     Token::Plus
+                }
+                '=' => {
+                    self.advance();
+                    Token::Equals
                 }
                 '-' => {
                     self.advance();

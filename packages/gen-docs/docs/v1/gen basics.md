@@ -425,27 +425,42 @@ You can use key changes alongside other annotations in the same measure:
 
 ## Repeats
 
-Repeats can be notated by putting `||:` alone where you want to start, and `:||` at the end.
-a compiler error will be thrown if:
+Repeats use XML-style tags: `<repeat>` to start and `</repeat>` to end.
+
+```
+<repeat> C D E F
+G A B ^C </repeat>
+```
+
+A compiler error will be thrown if:
 - Repeat start is not at beginning of measure
-- repeat end is not at end of measure
-- repeat start does not have a matching repeat end
+- Repeat end is not at end of measure
+- Repeat start does not have a matching repeat end
 
 ## First/second endings
 
-since these are measure level modifiers, they go at the beginning of the measure to indicate first or second ending respectively.
-this is how you use it
+First and second endings use `<end:1>` and `<end:2>` tags. They go at the beginning of the measure to indicate first or second ending respectively.
+
+This is how you use it:
 ```
 Fo
-1. Eb $ Bb* Ab/ :||
-2. Eb $ Ebp
+<end:1> Eb $ Bb* Ab/ </repeat> </end:1>
+<end:2> Eb $ Ebp </end:2>
 ```
 
-some requirements
-1. "1." modifier is required to have a repeat sign at the end of it. if not, throw error
-2. "2." modifier cannot have a repeat sign at the end of it. Also, must immediately proceed a line with "1." AND a repeat. else, throw error
+Some requirements:
+1. `<end:1>` must contain `</repeat>` before `</end:1>`
+2. `<end:2>` must immediately follow `</end:1>` and cannot have a repeat sign
 
-to continue a first second ending to multiple measures, simply prepend consecutive lines with 1. or 2.
+To continue a first/second ending to multiple measures, wrap all the measures in the ending tags:
+```
+<repeat> C D E F
+G A B ^C
+<end:1> ^D ^E ^F ^G
+^A ^B ^^C ^^D </repeat> </end:1>
+<end:2> ^C B A G
+F E D C </end:2>
+```
 
 # gen viewer specifics
 the gen viewer will be a tauri app that renders the gen file into real sheet music you can read.

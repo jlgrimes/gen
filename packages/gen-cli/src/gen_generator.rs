@@ -200,7 +200,7 @@ fn generate_measure(measure: &Measure, metadata: &gen::Metadata) -> String {
 
     // Repeat start
     if measure.repeat_start {
-        output.push_str("||: ");
+        output.push_str("<repeat> ");
     }
 
     // Ending marker
@@ -236,7 +236,7 @@ fn generate_measure(measure: &Measure, metadata: &gen::Metadata) -> String {
 
     // Repeat end
     if measure.repeat_end {
-        output.push_str(" :||");
+        output.push_str(" </repeat>");
     }
 
     // Additional voices
@@ -1010,7 +1010,7 @@ mod tests {
         };
 
         let result = generate_measure(&measure, &metadata);
-        assert!(result.starts_with("||: "));
+        assert!(result.starts_with("<repeat> "));
         assert!(result.contains("C"));
     }
 
@@ -1043,7 +1043,7 @@ mod tests {
         };
 
         let result = generate_measure(&measure, &metadata);
-        assert!(result.ends_with(":||"));
+        assert!(result.ends_with("</repeat>"));
     }
 
     #[test]

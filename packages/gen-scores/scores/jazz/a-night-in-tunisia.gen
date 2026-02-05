@@ -1,13 +1,13 @@
 @pickup      $/ _A/
-||: {Eb7} [_B Db F]3/ ^Cp [B F]/
+<repeat> {Eb7} [_B Db F]3/ ^Cp [B F]/
 {Dm7}     G#/ A*+A* _A/
 {Eb7}     [_B Db F]3/ ^Cp [B F]/
 {Dm7}     Ap $ $/ _A/
 {Eb7}     [_B Db F]3/ ^Cp [B F]/
 {Dm7}     G#/ A*+Ap
 {Eb7b5}p  [A B A G]/ {A7b5}p Eb [C# D+]/
-1. {Dm7}  Dp $ $/ _A/ :||
-2. {Dm7}  Dp* A
+<end:1> {Dm7}  Dp $ $/ _A/ </repeat> </end:1>
+<end:2> {Dm7}  Dp* A </end:2>
 {Am7b5}   ^Cp A* G/
 {D7b9}    F# [^Eb ^D+]/ ^D [^C A]/
 {Gm}      B/ G F#/+[F# G A G+]/

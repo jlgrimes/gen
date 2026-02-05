@@ -1,4 +1,4 @@
-||: {Eb}  Bo
+<repeat> {Eb}  Bo
 {Cm}      Eo
 {Fm7}     F G A G
 {Bb7}     Fo
@@ -13,8 +13,8 @@
 {Eb}      Eo+
 {Fm}p     E $ {Bb}p $p
 {Eb}      $o
-1. {Fm}p  $ C {Bb7}p D F :||
-2. {Fm}:$p {Bb7}:$p
+<end:1> {Fm}p  $ C {Bb7}p D F </repeat> </end:1>
+<end:2> {Fm}:$p {Bb7}:$p </end:2>
 {Gb}      Bp Bp
 {Gm7b5}   Bp Bp
 {Abm}     B ^Db ^Cb A+

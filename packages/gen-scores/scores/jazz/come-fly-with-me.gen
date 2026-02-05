@@ -1,5 +1,5 @@
 @pickup G
-||: [^D ^C $ ^C+]/ ^C [G ^D+]/
+<repeat> [^D ^C $ ^C+]/ ^C [G ^D+]/
 ^D [^C ^D+]/ ^D [^C F+]/
 F $p*
 $*p G
@@ -8,12 +8,12 @@ $*p G
 G* F/ ^C ^C
 ^Cp* C
 E [G C+]/ C [D Eb+]/
-1. Eb [G C+]/ C [D E%+]/
-1. Eo+
-1. Ep* G :||
-2. Eb [G C+]/ C [D C+]/
-2. Co
-2. $ C/* D// E G
+<end:1> Eb [G C+]/ C [D E%+]/
+Eo+
+Ep* G </repeat> </end:1>
+<end:2> Eb [G C+]/ C [D C+]/
+Co
+$ C/* D// E G </end:2>
 ^C* ^C/+^Cp
 $/ ^C Bb/ Ab Bb
 ^Cp ^C Db+

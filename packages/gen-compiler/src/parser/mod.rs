@@ -21,7 +21,7 @@
 //! Parses music using context from first pass:
 //! - Notes and rests with durations, dotted rhythms, tuplets
 //! - Ties (`-` prefix/suffix) and slurs (`(`, `)`)
-//! - Repeat markers (`||:`, `:||`) and endings (`|1`, `|2`)
+//! - Repeat markers (`<repeat>`, `</repeat>`) and endings (`<end:1>`, `<end:2>`)
 //! - Octave modifiers (`^`, `_`) and accidentals (`#`, `b`, `%`)
 //!
 //! ## Key Data Structures
@@ -1085,6 +1085,24 @@ impl Parser {
                 continue;
             }
 
+            // Handle equals sign for two-note tremolo connection (C=D syntax)
+            if t.token == Token::Equals {
+                if in_two_note_tremolo.is_some() {
+                    // Inside tremolo: = connects the two notes, just skip it
+                    self.advance();
+                    continue;
+                } else {
+                    // Outside tremolo: = is invalid
+                    let line = t.line;
+                    let column = t.column;
+                    return Err(GenError::ParseError {
+                        line,
+                        column,
+                        message: "'=' can only be used inside <trem>...</trem> to connect tremolo notes".to_string(),
+                    });
+                }
+            }
+
             // Check for repeat end (</repeat>) or ending close (</end:1>, </end:2>)
             if let Token::EndOperator(ref op) = t.token {
                 if op == "repeat" {
@@ -1359,7 +1377,7 @@ impl Parser {
                                         line: err_line,
                                         column: err_column,
                                         message: format!(
-                                            "Two-note tremolo requires exactly 2 notes or chords, found {}",
+                                            "Two-note tremolo requires exactly 2 notes or chords, found {}. Use syntax: <trem> Cp=Dp </trem>",
                                             two_note_tremolo_elements.len()
                                         ),
                                     });

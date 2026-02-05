@@ -84,7 +84,7 @@ $o
 $o
 $o
 $o
-$o
+\f <~><trem>^Fo=^Go</trem>
 $o
 $ _F $ _F
 $ _F $ _F
@@ -100,7 +100,7 @@ $o
 $o
 $o
 $o
-$o
+<trem>^Do=^Go</trem>
 $o
 _[F F/ F/ F]3 _[Bb B B]3
 _[F F/ F/ F]3 __[Bb B B]3
@@ -116,7 +116,7 @@ $o
 $o
 $o
 $o
-$o
+<trem>^Fo=^Go</trem>
 $o
 $ _F $ _F
 $ _F $ _F
@@ -132,7 +132,7 @@ $o
 $o
 $o
 $o
-<trem>^Do ^Go</trem>
+<trem>^Do=^Go</trem></~>
 $o
 _[F F/ F/ F]3 _[Bb B B]3
 _[F F/ F/ F]3 __[Bb B B]3
@@ -149,7 +149,7 @@ $o
 $o
 ^^[D C# D]3 ^Bp+
 ^[F E F]3 ^Dp+
-$o
+$p _G/ $/ $
 $p _F/ $/ $
 $p _F/ $/ $
 $o
@@ -165,7 +165,7 @@ $o
 $o
 ^Bp+^B/ $/ $
 ^Dp+^D/ $/ $
-$o
+<~>[G F# G A B ^C]6/ ^[D E F% G A B]6/
 $o
 $o
 $o
@@ -175,6 +175,23 @@ Gp+G/ $/ [G G G]3/
 (^C A)p+(^C A)/ $/ $
 F/ $/ [F F F]3/ F F
 $p _F _F
+
+$o
+$o
+$o
+$o
+$o
+^^C/</~>$/ $ $p
+$o
+$o
+$o
+$o
+$o
+$o
+$o
+$o
+$o
+
 ---
 title: Star Wars
 time-signature: 4/4

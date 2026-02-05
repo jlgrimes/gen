@@ -756,8 +756,9 @@ pub fn generate_playback_data(
                         });
                     } else if get_tremolo_stop(note).is_some() {
                         // End of two-note tremolo - generate alternating notes
+                        // Total duration equals ONE note's duration (both notes share the time)
                         if let Some(first) = pending_tremolo.take() {
-                            let total_duration = first.duration + duration;
+                            let total_duration = first.duration; // Use first note's duration as total
                             generate_tremolo_notes(
                                 &first,
                                 midi_note,
@@ -853,13 +854,14 @@ pub fn generate_playback_data(
                         }
                     } else if get_ornament_tremolo_stop(ornaments).is_some() {
                         // End of two-note tremolo - generate alternating notes
+                        // Total duration equals ONE chord's duration (both chords share the time)
                         if let Some(first) = pending_tremolo.take() {
                             if let Some(first_note) = chord_notes.first() {
                                 update_accidental_state(first_note, &mut accidental_state);
                                 let base_midi = first_note.to_midi_note(&current_key, octave_shift, &accidental_state);
                                 let midi_note = (base_midi as i16 + additional_chromatic as i16).clamp(0, 127) as u8;
                                 let display_midi = (base_midi as i16 + (clef_offset * 12 + total_chromatic_offset) as i16).clamp(0, 127) as u8;
-                                let total_duration = first.duration + duration;
+                                let total_duration = first.duration; // Use first chord's duration as total
                                 generate_tremolo_notes(
                                     &first,
                                     midi_note,
