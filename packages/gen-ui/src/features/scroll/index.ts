@@ -2,6 +2,7 @@
 
 export { useScrollController } from './useScrollController';
 export { useMeasurePosition } from './useMeasurePosition';
+export { useMeasureClick } from './useMeasureClick';
 export type {
   ScrollSource,
   ScrollConfig,

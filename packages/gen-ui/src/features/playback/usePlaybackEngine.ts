@@ -11,6 +11,8 @@ import { NoteheadColorStrategy } from './highlightStrategy';
 interface UsePlaybackEngineOptions {
   osmd: OpenSheetMusicDisplay | null;
   osmdRenderCount: number; // Re-initialize highlight when OSMD re-renders
+  /** Optional callback for external sync (e.g., scroll sync, editor cursor sync) */
+  onProgress?: (beat: number) => void;
 }
 
 interface UsePlaybackEngineReturn {
@@ -24,6 +26,7 @@ interface UsePlaybackEngineReturn {
 export function usePlaybackEngine({
   osmd,
   osmdRenderCount,
+  onProgress,
 }: UsePlaybackEngineOptions): UsePlaybackEngineReturn {
   const playbackEngineRef = useRef<PlaybackEngine | null>(null);
   const highlightControllerRef = useRef<PlaybackHighlightController | null>(null);
@@ -107,6 +110,7 @@ export function usePlaybackEngine({
         (beat: number) => {
           setCurrentBeat(beat);
           highlightControllerRef.current?.updateHighlight(beat);
+          onProgress?.(beat);
         },
         () => {
           setIsPlaying(false);
@@ -117,7 +121,7 @@ export function usePlaybackEngine({
     } catch (err: unknown) {
       console.error('Playback error:', err);
     }
-  }, [currentPlaybackData, instrumentIndex, setCurrentBeat, setIsPlaying]);
+  }, [currentPlaybackData, instrumentIndex, setCurrentBeat, setIsPlaying, onProgress]);
 
   // Pause handler
   const pause = useCallback(() => {
@@ -135,10 +139,11 @@ export function usePlaybackEngine({
 
   // Seek handler
   const seek = useCallback(async (beat: number) => {
-    if (!playbackEngineRef.current) return;
-    await playbackEngineRef.current.seek(beat);
+    if (!playbackEngineRef.current || !currentPlaybackData) return;
+    await playbackEngineRef.current.seek(beat, currentPlaybackData);
     setCurrentBeat(beat);
-  }, [setCurrentBeat]);
+    highlightControllerRef.current?.updateHighlight(beat);
+  }, [setCurrentBeat, currentPlaybackData]);
 
   const isReady = !!currentPlaybackData && !isLoadingPlayback;
 

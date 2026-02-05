@@ -24,7 +24,9 @@ import {
 } from '@/features/playback';
 import { useOSMD } from '@/features/sheet-music';
 import { GenMonacoEditor } from '@/features/editor';
-import { useScrollController } from '@/features/scroll';
+import { useMeasureClick } from '@/features/scroll';
+import { useSyncController } from '@/features/sync';
+import type * as monaco from 'monaco-editor';
 
 // Shared components and hooks
 import { EditorOverlay } from '@/components/ui/editor-overlay';
@@ -155,6 +157,7 @@ export function GenApp({
   // Refs
   const sheetMusicRef = useRef<HTMLDivElement>(null);
   const sheetMusicScrollRef = useRef<HTMLDivElement>(null);
+  const editorInstanceRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
 
   // Local UI state (not in stores)
   const [isEditorVisible, setIsEditorVisible] = useState(true);
@@ -215,12 +218,6 @@ export function GenApp({
     compiler,
   });
 
-  // Scroll controller for editor cursor -> sheet music sync
-  const { scrollToLine } = useScrollController({
-    osmd,
-    containerRef: sheetMusicScrollRef,
-  });
-
   // Playback
   const loadPlaybackData = usePlaybackStore(s => s.loadPlaybackData);
   const currentPlaybackData = usePlaybackStore(s => s.currentPlaybackData);
@@ -273,10 +270,46 @@ export function GenApp({
     resetPlaybackState,
   ]);
 
+  // Ref to store seek function for sync controller (avoid circular dependency)
+  const seekRef = useRef<((beat: number) => Promise<void>) | null>(null);
+
+  // Sync controller for bidirectional syncing between editor, sheet music, and playback
+  const {
+    handleEditorCursorChange,
+    handlePlaybackProgress,
+    handleSheetClick,
+  } = useSyncController({
+    osmd,
+    containerRef: sheetMusicScrollRef,
+    editorRef: editorInstanceRef,
+    seekPlayback: async (beat: number) => {
+      // Seek will be available after playback engine is initialized
+      if (seekRef.current) {
+        await seekRef.current(beat);
+      }
+    },
+  });
+
   // Playback engine hook
   const { play, pause, stop, seek, isReady } = usePlaybackEngine({
     osmd,
     osmdRenderCount: renderCount,
+    onProgress: handlePlaybackProgress,
+  });
+
+  // Store seek function in ref for sync controller
+  useEffect(() => {
+    seekRef.current = seek;
+  }, [seek]);
+
+  // Click-to-seek on sheet music (also syncs editor cursor via handleSheetClick)
+  useMeasureClick({
+    osmd,
+    containerRef: sheetMusicRef,
+    scrollRef: sheetMusicScrollRef,
+    playbackData: currentPlaybackData,
+    onSeek: seek,
+    onMeasureClick: handleSheetClick,
   });
 
   // Multi-part = more than one unique instrument (hide instrument dropdown)
@@ -439,7 +472,8 @@ export function GenApp({
               modPointsForGroup={modPointsForGroup}
               onModPointToggle={handleModPointToggle}
               autoFocus={shouldAutoFocus}
-              onCursorLineChange={scrollToLine}
+              onCursorLineChange={handleEditorCursorChange}
+              editorInstanceRef={editorInstanceRef}
             />
           </EditorOverlay>
         )}
@@ -480,7 +514,8 @@ export function GenApp({
                     modPointsForGroup={modPointsForGroup}
                     onModPointToggle={handleModPointToggle}
                     autoFocus={shouldAutoFocus}
-                    onCursorLineChange={scrollToLine}
+                    onCursorLineChange={handleEditorCursorChange}
+                    editorInstanceRef={editorInstanceRef}
                   />
                 </div>
               )}

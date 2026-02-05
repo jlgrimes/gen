@@ -96,5 +96,55 @@ export function useMeasurePosition(osmd: OpenSheetMusicDisplay | null) {
     return osmd?.GraphicSheet?.MeasureList?.length ?? 0;
   }, [osmd]);
 
-  return { getMeasurePosition, isMeasureVisible, getMeasureCount };
+  /**
+   * Get the measure index at a given position (relative to scroll container).
+   * Used for click-to-seek functionality.
+   *
+   * @param x - X position in pixels relative to the scroll container
+   * @param y - Y position in pixels relative to the scroll container (including scroll offset)
+   * @returns Measure index if found, null otherwise
+   */
+  const getMeasureAtPosition = useCallback(
+    (x: number, y: number): number | null => {
+      if (!osmd?.GraphicSheet?.MeasureList) return null;
+
+      const measureCount = osmd.GraphicSheet.MeasureList.length;
+
+      // Search through all measures to find one containing the click point
+      for (let i = 0; i < measureCount; i++) {
+        const pos = getMeasurePosition(i);
+        if (!pos) continue;
+
+        // Check if the click is within this measure's bounding box
+        // Use a generous vertical hit area (entire system height)
+        if (x >= pos.x && x <= pos.x + pos.width && y >= pos.y && y <= pos.y + pos.height) {
+          return i;
+        }
+      }
+
+      // If no exact match, find the closest measure on the same line (y position)
+      // This helps when clicking between measures
+      let closestMeasure: number | null = null;
+      let closestDistance = Infinity;
+
+      for (let i = 0; i < measureCount; i++) {
+        const pos = getMeasurePosition(i);
+        if (!pos) continue;
+
+        // Check if click is on the same vertical level (system)
+        if (y >= pos.y && y <= pos.y + pos.height) {
+          const distance = Math.abs(pos.x + pos.width / 2 - x);
+          if (distance < closestDistance) {
+            closestDistance = distance;
+            closestMeasure = i;
+          }
+        }
+      }
+
+      return closestMeasure;
+    },
+    [osmd, getMeasurePosition]
+  );
+
+  return { getMeasurePosition, isMeasureVisible, getMeasureCount, getMeasureAtPosition };
 }

@@ -75,6 +75,8 @@ interface GenMonacoEditorProps {
   autoFocus?: boolean;
   /** Called when cursor line changes (for scroll sync) */
   onCursorLineChange?: (line: number) => void;
+  /** Ref to expose the Monaco editor instance for external cursor control */
+  editorInstanceRef?: React.MutableRefObject<monaco.editor.IStandaloneCodeEditor | null>;
 }
 
 export function GenMonacoEditor({
@@ -87,6 +89,7 @@ export function GenMonacoEditor({
   onModPointToggle: _onModPointToggle,
   autoFocus = false,
   onCursorLineChange,
+  editorInstanceRef,
 }: GenMonacoEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -140,6 +143,11 @@ export function GenMonacoEditor({
 
       editorRef.current = editor;
 
+      // Expose editor instance to parent via ref
+      if (editorInstanceRef) {
+        editorInstanceRef.current = editor;
+      }
+
       // Force re-tokenization now that TextMate is wired up
       const model = editor.getModel();
       if (model) {
@@ -174,6 +182,9 @@ export function GenMonacoEditor({
       if (editorRef.current) {
         editorRef.current.dispose();
         editorRef.current = null;
+      }
+      if (editorInstanceRef) {
+        editorInstanceRef.current = null;
       }
     };
   }, []);

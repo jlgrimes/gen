@@ -418,22 +418,29 @@ export class PlaybackEngine {
     }
   }
 
-  async seek(beat: number): Promise<void> {
+  async seek(beat: number, playbackData?: PlaybackData): Promise<void> {
     const wasPlaying = this.state === 'playing';
 
     // Stop current playback
     this.stop();
 
-    if (!this.currentData) return;
+    // Use provided data or fall back to current data
+    const data = playbackData ?? this.currentData;
+    if (!data) return;
+
+    // Update current data if new data provided
+    if (playbackData) {
+      this.currentData = playbackData;
+    }
 
     // Set position - convert beat to seconds accounting for tempo changes
-    const tempoChanges = this.currentData.tempoChanges || [];
-    this.pausedAt = beatToSeconds(beat, this.currentData.tempo, tempoChanges);
+    const tempoChanges = data.tempoChanges || [];
+    this.pausedAt = beatToSeconds(beat, data.tempo, tempoChanges);
     this.currentBeat = beat;
 
     // Resume if was playing
     if (wasPlaying) {
-      await this.play(this.currentData, this.onProgressCallback, this.onEndCallback);
+      await this.play(data, this.onProgressCallback, this.onEndCallback);
     }
   }
 
