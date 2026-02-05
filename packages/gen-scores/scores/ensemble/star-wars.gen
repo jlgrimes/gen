@@ -1,17 +1,17 @@
-@part:flute     \sffz (Bb ^Bb)+(B ^B)/ $/ $p
-@part:oboe      \sffz ^Bb+^B/ $/ $p
-@part:oboe      \sffz Bb+B/ $/ $p
-@part:clarinet  \sffz ^^C+^^C/ $/ $p
-@part:clarinet  \sffz ^C+^C/ $/ $p
-@part:bassoon   \sffz _Bb+_B/ $/ $p
-@part:bassoon   \sffz __Bb+__B/ $/ $p
-@part:horn      \sffz (^F A)/ $/ F+[F F]/ [F F F]3/
-@part:horn      \sffz (F ^C)/ $/ F+[F F]/ [F F F]3/
-@part:trumpet   \sffz (^^C ^E)+(^^C ^E)/ $/ $p
-@part:trumpet   \sffz ^G+^G/ $/ $p
+@part:flute     \sffz:(Bb ^Bb)+(B ^B)/ $/ $p
+@part:oboe      \sffz:^Bb+^B/ $/ $p
+@part:oboe      \sffz:Bb+B/ $/ $p
+@part:clarinet  \sffz:^^C+^^C/ $/ $p
+@part:clarinet  \sffz:^C+^C/ $/ $p
+@part:bassoon   \sffz:_Bb+_B/ $/ $p
+@part:bassoon   \sffz:__Bb+__B/ $/ $p
+@part:horn      \sffz:(^F A)/ $/ F+[F F]/ [F F F]3/
+@part:horn      \sffz:(F ^C)/ $/ F+[F F]/ [F F F]3/
+@part:trumpet   \sffz:(^^C ^E)+(^^C ^E)/ $/ $p
+@part:trumpet   \sffz:^G+^G/ $/ $p
 @part:trombone  \ff   Bb* [B B B B]/// B* [B B B B]///
 @part:trombone  \ff   Bb* [B B B B]/// B* [B B B B]///
-@part:tuba      \sffz __Bb+__B/ $/ $p
+@part:tuba      \sffz:__Bb+__B/ $/ $p
 
 $o
 $p* [Ab A A]3/
@@ -124,7 +124,7 @@ $o
 $o
 $o
 $o
-$o
+<trem:3>^Do ^Go</trem:3>
 _[F F/ F/ F]3 _[Bb B B]3
 _[F F/ F/ F]3 __[Bb B B]3
 $o
@@ -138,8 +138,8 @@ _[F F/ F/ F]3 __[Bb B B]3
 $o
 $o
 $o
-$o
-$o
+^^[D C# D] ^Bp+
+^[F E F]3 ^Dp+
 $p _F/ $/ $
 $p _F/ $/ $
 $o
@@ -153,8 +153,8 @@ $p _F/ $/ $
 $o
 $o
 $o
-$o
-$o
+^Bp+^B/ $/ $
+^Dp+^D/ $/ $
 $o
 $o
 $o
