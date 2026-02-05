@@ -18,7 +18,7 @@ import type { CompilerAdapter, CompileError } from './types';
 MusicSheetCalculator.transposeCalculator = new TransposeCalculator();
 
 // Compilation cache to avoid redundant IPC calls
-type CacheEntry = { xml: string } | { error: CompileError };
+type CacheEntry = { xml: string; lineToMeasure?: Record<number, number> } | { error: CompileError };
 const compilationCache = new Map<string, CacheEntry>();
 const MAX_CACHE_SIZE = 15;
 
@@ -102,7 +102,8 @@ export function useOSMD({ containerRef, compiler }: UseOSMDOptions): UseOSMDRetu
 
   // Get state from stores
   const genSource = useDocumentStore(s => s.genSource);
-  const { octaveShift, clef, additionalTranspose, zoom, setZoom } =
+  const setLineToMeasure = useDocumentStore(s => s.setLineToMeasure);
+  const { octaveShift, clef, additionalTranspose, zoom, setZoom, setHasRenderedContent } =
     useInstrumentStore();
   const currentInstrumentGroup = useCurrentInstrumentGroup();
   const transposeKey = useTransposeKey();
@@ -120,6 +121,7 @@ export function useOSMD({ containerRef, compiler }: UseOSMDOptions): UseOSMDRetu
         osmdRef.current.clear();
       }
       setError(null);
+      setHasRenderedContent(false);
       return;
     }
 
@@ -136,13 +138,16 @@ export function useOSMD({ containerRef, compiler }: UseOSMDOptions): UseOSMDRetu
 
       // Check cache first
       let xml: string | undefined;
+      let lineToMeasureMapping: Record<number, number> | undefined;
       const cached = compilationCache.get(cacheKey);
       if (cached) {
         if ('error' in cached) {
           setError(cached.error);
+          setHasRenderedContent(false);
           return;
         }
         xml = cached.xml;
+        lineToMeasureMapping = cached.lineToMeasure;
         setError(null);
       } else {
         // Cache miss - compile
@@ -156,21 +161,26 @@ export function useOSMD({ containerRef, compiler }: UseOSMDOptions): UseOSMDRetu
             if (firstKey) compilationCache.delete(firstKey);
           }
           setError(result.error);
+          setHasRenderedContent(false);
           return;
         }
 
         setError(null);
         xml = result.xml;
+        lineToMeasureMapping = result.lineToMeasure;
 
         // Cache successful result
         if (xml) {
-          compilationCache.set(cacheKey, { xml });
+          compilationCache.set(cacheKey, { xml, lineToMeasure: lineToMeasureMapping });
           if (compilationCache.size > MAX_CACHE_SIZE) {
             const firstKey = compilationCache.keys().next().value;
             if (firstKey) compilationCache.delete(firstKey);
           }
         }
       }
+
+      // Update line-to-measure mapping in store
+      setLineToMeasure(lineToMeasureMapping ?? null);
 
       if (xml && containerRef.current) {
         if (!osmdRef.current) {
@@ -202,9 +212,11 @@ export function useOSMD({ containerRef, compiler }: UseOSMDOptions): UseOSMDRetu
 
         osmdRef.current.render();
         setRenderCount(prev => prev + 1);
+        setHasRenderedContent(true);
       }
     } catch (e) {
       setError({ message: String(e), line: null, column: null });
+      setHasRenderedContent(false);
     } finally {
       setIsCompiling(false);
     }

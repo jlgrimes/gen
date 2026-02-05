@@ -804,34 +804,34 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    #[test]
-    fn test_simple_parse() {
-        let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
-<score-partwise version="4.0">
-  <part-list>
-    <score-part id="P1">
-      <part-name>Piano</part-name>
-    </score-part>
-  </part-list>
+    /// Helper to create minimal MusicXML with custom note content
+    fn wrap_musicxml(note_content: &str) -> String {
+        format!(
+            r#"<?xml version="1.0"?>
+<score-partwise>
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
   <part id="P1">
     <measure number="1">
-      <attributes>
-        <divisions>1</divisions>
-        <key><fifths>0</fifths></key>
-        <time><beats>4</beats><beat-type>4</beat-type></time>
-      </attributes>
-      <note>
-        <pitch><step>C</step><octave>4</octave></pitch>
-        <duration>1</duration>
-        <type>quarter</type>
-      </note>
+      <attributes><divisions>1</divisions></attributes>
+      {}
     </measure>
   </part>
-</score-partwise>"#;
+</score-partwise>"#,
+            note_content
+        )
+    }
 
-        let cursor = Cursor::new(xml);
-        let score = parse_musicxml(cursor).unwrap();
+    #[test]
+    fn test_simple_parse() {
+        let xml = wrap_musicxml(
+            r#"<note>
+                <pitch><step>C</step><octave>4</octave></pitch>
+                <duration>1</duration>
+                <type>quarter</type>
+            </note>"#,
+        );
+
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
 
         assert_eq!(score.measures.len(), 1);
         assert_eq!(score.measures[0].elements.len(), 1);
@@ -843,5 +843,481 @@ mod tests {
         } else {
             panic!("Expected a note");
         }
+    }
+
+    #[test]
+    fn test_parse_different_octaves() {
+        // Test octave 3 (low)
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>3</octave></pitch><duration>1</duration><type>quarter</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.octave, Octave::Low);
+        }
+
+        // Test octave 5 (high)
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><type>quarter</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.octave, Octave::High);
+        }
+
+        // Test octave 2 (double low)
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>2</octave></pitch><duration>1</duration><type>quarter</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.octave, Octave::DoubleLow);
+        }
+
+        // Test octave 6 (double high)
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>6</octave></pitch><duration>1</duration><type>quarter</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.octave, Octave::DoubleHigh);
+        }
+    }
+
+    #[test]
+    fn test_parse_accidentals() {
+        // Sharp
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.name, NoteName::F);
+            assert_eq!(note.accidental, Accidental::Sharp);
+        }
+
+        // Flat
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>B</step><alter>-1</alter><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.name, NoteName::B);
+            assert_eq!(note.accidental, Accidental::Flat);
+        }
+    }
+
+    #[test]
+    fn test_parse_rest() {
+        let xml = wrap_musicxml(
+            r#"<note><rest/><duration>1</duration><type>quarter</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        if let Element::Rest { duration, .. } = &score.measures[0].elements[0] {
+            assert_eq!(*duration, Duration::Quarter);
+        } else {
+            panic!("Expected a rest");
+        }
+    }
+
+    #[test]
+    fn test_parse_different_durations() {
+        // Whole note
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>4</octave></pitch><duration>4</duration><type>whole</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.duration, Duration::Whole);
+        }
+
+        // Half note
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>4</octave></pitch><duration>2</duration><type>half</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.duration, Duration::Half);
+        }
+
+        // Eighth note
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>eighth</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.duration, Duration::Eighth);
+        }
+
+        // Sixteenth note
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>16th</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.duration, Duration::Sixteenth);
+        }
+    }
+
+    #[test]
+    fn test_parse_dotted_note() {
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><dot/></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert!(note.dotted);
+        } else {
+            panic!("Expected a note");
+        }
+    }
+
+    #[test]
+    fn test_parse_chord() {
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+            <note><chord/><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+            <note><chord/><pitch><step>G</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        assert_eq!(score.measures[0].elements.len(), 1);
+
+        if let Element::Chord { notes, duration, .. } = &score.measures[0].elements[0] {
+            assert_eq!(notes.len(), 3);
+            assert_eq!(notes[0].name, NoteName::C);
+            assert_eq!(notes[1].name, NoteName::E);
+            assert_eq!(notes[2].name, NoteName::G);
+            assert_eq!(*duration, Duration::Quarter);
+        } else {
+            panic!("Expected a chord");
+        }
+    }
+
+    #[test]
+    fn test_parse_tie() {
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><tie type="start"/></note>
+            <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><tie type="stop"/></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        assert_eq!(score.measures[0].elements.len(), 2);
+
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert!(note.tie_start);
+            assert!(!note.tie_stop);
+        }
+        if let Element::Note(note) = &score.measures[0].elements[1] {
+            assert!(!note.tie_start);
+            assert!(note.tie_stop);
+        }
+    }
+
+    #[test]
+    fn test_parse_slur() {
+        let xml = wrap_musicxml(
+            r#"<note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><slur type="start"/></note>
+            <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+            <note><pitch><step>E</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type><slur type="stop"/></note>"#,
+        );
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        assert_eq!(score.measures[0].elements.len(), 3);
+
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert!(note.slur_start);
+        }
+        if let Element::Note(note) = &score.measures[0].elements[2] {
+            assert!(note.slur_stop);
+        }
+    }
+
+    #[test]
+    fn test_parse_repeat() {
+        let xml = r#"<?xml version="1.0"?>
+<score-partwise>
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions></attributes>
+      <barline location="left"><repeat direction="forward"/></barline>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+    <measure number="2">
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+      <barline location="right"><repeat direction="backward"/></barline>
+    </measure>
+  </part>
+</score-partwise>"#;
+
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        assert_eq!(score.measures.len(), 2);
+        assert!(score.measures[0].repeat_start);
+        assert!(score.measures[1].repeat_end);
+    }
+
+    #[test]
+    fn test_parse_endings() {
+        // The parser uses <ending> element with start+end tags, not self-closing
+        let xml = r#"<?xml version="1.0"?>
+<score-partwise>
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions></attributes>
+      <barline location="left">
+        <ending number="1" type="start">1.</ending>
+      </barline>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+    <measure number="2">
+      <barline location="left">
+        <ending number="2" type="start">2.</ending>
+      </barline>
+      <note><pitch><step>D</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        assert_eq!(score.measures.len(), 2);
+        assert_eq!(score.measures[0].ending, Some(Ending::First));
+        assert_eq!(score.measures[1].ending, Some(Ending::Second));
+    }
+
+    #[test]
+    fn test_parse_key_signature() {
+        let xml = r#"<?xml version="1.0"?>
+<score-partwise>
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key><fifths>2</fifths><mode>major</mode></key>
+      </attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        assert_eq!(score.metadata.key_signature.fifths, 2);
+        assert_eq!(score.metadata.key_signature.mode, Mode::Major);
+    }
+
+    #[test]
+    fn test_parse_minor_key() {
+        let xml = r#"<?xml version="1.0"?>
+<score-partwise>
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <key><fifths>0</fifths><mode>minor</mode></key>
+      </attributes>
+      <note><pitch><step>A</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        assert_eq!(score.metadata.key_signature.fifths, 0);
+        assert_eq!(score.metadata.key_signature.mode, Mode::Minor);
+    }
+
+    #[test]
+    fn test_parse_time_signature() {
+        let xml = r#"<?xml version="1.0"?>
+<score-partwise>
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes>
+        <divisions>1</divisions>
+        <time><beats>3</beats><beat-type>4</beat-type></time>
+      </attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        assert_eq!(score.metadata.time_signature.beats, 3);
+        assert_eq!(score.metadata.time_signature.beat_type, 4);
+    }
+
+    #[test]
+    fn test_parse_tempo() {
+        let xml = r#"<?xml version="1.0"?>
+<score-partwise>
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions></attributes>
+      <direction>
+        <direction-type>
+          <metronome><beat-unit>quarter</beat-unit><per-minute>120</per-minute></metronome>
+        </direction-type>
+      </direction>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        assert!(score.metadata.tempo.is_some());
+        assert_eq!(score.metadata.tempo.as_ref().unwrap().bpm, 120);
+    }
+
+    #[test]
+    fn test_parse_dynamics() {
+        // Test using <mf></mf> (start+end) instead of <mf/> (empty element)
+        // The parser currently only handles Event::Start, not Event::Empty for dynamics
+        let xml = r#"<?xml version="1.0"?>
+<score-partwise>
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions></attributes>
+      <direction>
+        <direction-type><dynamics><mf></mf></dynamics></direction-type>
+      </direction>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        if let Element::Note(note) = &score.measures[0].elements[0] {
+            assert_eq!(note.dynamic, DynamicMarking::MezzoForte);
+        } else {
+            panic!("Expected a note");
+        }
+    }
+
+    #[test]
+    fn test_parse_triplet() {
+        let xml = wrap_musicxml(
+            r#"<note>
+                <pitch><step>C</step><octave>4</octave></pitch>
+                <duration>1</duration>
+                <type>eighth</type>
+                <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+            </note>
+            <note>
+                <pitch><step>D</step><octave>4</octave></pitch>
+                <duration>1</duration>
+                <type>eighth</type>
+                <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+            </note>
+            <note>
+                <pitch><step>E</step><octave>4</octave></pitch>
+                <duration>1</duration>
+                <type>eighth</type>
+                <time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>
+            </note>"#,
+        );
+
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        assert_eq!(score.measures[0].elements.len(), 3);
+
+        for elem in &score.measures[0].elements {
+            if let Element::Note(note) = elem {
+                assert!(note.tuplet.is_some());
+                let tuplet = note.tuplet.as_ref().unwrap();
+                assert_eq!(tuplet.actual_notes, 3);
+                assert_eq!(tuplet.normal_notes, 2);
+            }
+        }
+    }
+
+    #[test]
+    fn test_parse_multi_voice() {
+        let xml = wrap_musicxml(
+            r#"<note>
+                <pitch><step>C</step><octave>4</octave></pitch>
+                <duration>4</duration>
+                <type>whole</type>
+                <voice>1</voice>
+            </note>
+            <note>
+                <pitch><step>G</step><octave>4</octave></pitch>
+                <duration>1</duration>
+                <type>quarter</type>
+                <voice>2</voice>
+            </note>
+            <note>
+                <pitch><step>A</step><octave>4</octave></pitch>
+                <duration>1</duration>
+                <type>quarter</type>
+                <voice>2</voice>
+            </note>"#,
+        );
+
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        // Voice 1 goes to elements, voice 2 goes to voices[0]
+        assert_eq!(score.measures[0].elements.len(), 1);
+        assert_eq!(score.measures[0].voices.len(), 1);
+        assert_eq!(score.measures[0].voices[0].len(), 2);
+    }
+
+    #[test]
+    fn test_parse_title_and_composer() {
+        let xml = r#"<?xml version="1.0"?>
+<score-partwise>
+  <work><work-title>Test Piece</work-title></work>
+  <identification><creator type="composer">Test Composer</creator></identification>
+  <part-list><score-part id="P1"><part-name>P</part-name></score-part></part-list>
+  <part id="P1">
+    <measure number="1">
+      <attributes><divisions>1</divisions></attributes>
+      <note><pitch><step>C</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>
+    </measure>
+  </part>
+</score-partwise>"#;
+
+        let score = parse_musicxml(Cursor::new(xml)).unwrap();
+
+        assert_eq!(score.metadata.title, Some("Test Piece".to_string()));
+        assert_eq!(score.metadata.composer, Some("Test Composer".to_string()));
+    }
+
+    #[test]
+    fn test_musicxml_octave_to_gen() {
+        assert_eq!(musicxml_octave_to_gen(0), Octave::DoubleLow);
+        assert_eq!(musicxml_octave_to_gen(2), Octave::DoubleLow);
+        assert_eq!(musicxml_octave_to_gen(3), Octave::Low);
+        assert_eq!(musicxml_octave_to_gen(4), Octave::Middle);
+        assert_eq!(musicxml_octave_to_gen(5), Octave::High);
+        assert_eq!(musicxml_octave_to_gen(6), Octave::DoubleHigh);
+        assert_eq!(musicxml_octave_to_gen(7), Octave::DoubleHigh);
+    }
+
+    #[test]
+    fn test_infer_duration_from_divisions() {
+        // With divisions=1, duration=1 is quarter note
+        assert_eq!(infer_duration_from_divisions(1, 1, false), Duration::Quarter);
+        // With divisions=1, duration=2 is half note
+        assert_eq!(infer_duration_from_divisions(2, 1, false), Duration::Half);
+        // With divisions=1, duration=4 is whole note
+        assert_eq!(infer_duration_from_divisions(4, 1, false), Duration::Whole);
+        // With divisions=2, duration=1 is eighth note
+        assert_eq!(infer_duration_from_divisions(1, 2, false), Duration::Eighth);
+        // Edge case: divisions=0 should return Quarter
+        assert_eq!(infer_duration_from_divisions(1, 0, false), Duration::Quarter);
     }
 }

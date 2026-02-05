@@ -24,6 +24,7 @@ import {
 } from '@/features/playback';
 import { useOSMD } from '@/features/sheet-music';
 import { GenMonacoEditor } from '@/features/editor';
+import { useScrollController } from '@/features/scroll';
 
 // Shared components and hooks
 import { EditorOverlay } from '@/components/ui/editor-overlay';
@@ -153,6 +154,7 @@ export function GenApp({
 
   // Refs
   const sheetMusicRef = useRef<HTMLDivElement>(null);
+  const sheetMusicScrollRef = useRef<HTMLDivElement>(null);
 
   // Local UI state (not in stores)
   const [isEditorVisible, setIsEditorVisible] = useState(true);
@@ -211,6 +213,12 @@ export function GenApp({
   const { osmd, isCompiling, error, renderCount } = useOSMD({
     containerRef: sheetMusicRef,
     compiler,
+  });
+
+  // Scroll controller for editor cursor -> sheet music sync
+  const { scrollToLine } = useScrollController({
+    osmd,
+    containerRef: sheetMusicScrollRef,
   });
 
   // Playback
@@ -431,6 +439,7 @@ export function GenApp({
               modPointsForGroup={modPointsForGroup}
               onModPointToggle={handleModPointToggle}
               autoFocus={shouldAutoFocus}
+              onCursorLineChange={scrollToLine}
             />
           </EditorOverlay>
         )}
@@ -471,6 +480,7 @@ export function GenApp({
                     modPointsForGroup={modPointsForGroup}
                     onModPointToggle={handleModPointToggle}
                     autoFocus={shouldAutoFocus}
+                    onCursorLineChange={scrollToLine}
                   />
                 </div>
               )}
@@ -489,7 +499,7 @@ export function GenApp({
                     source={genSource}
                     isMultiPart={isMultiPart}
                   />
-                  <div className='flex-1 overflow-auto p-4'>
+                  <div ref={sheetMusicScrollRef} className='flex-1 overflow-auto p-4'>
                     <div ref={sheetMusicRef} className='w-full' />
                   </div>
                 </div>

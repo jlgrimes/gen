@@ -520,3 +520,8 @@ let musicxml = gen::compile(source)?;
 3. Update parser in `parser.rs`
 4. Update `musicxml_type()` in `ast.rs`
 5. Update documentation
+
+## UI Guidelines
+
+### Tailwind CSS Colors
+When fixing styling issues in components (e.g., missing colors, black outlines), edit the component's Tailwind classes directly rather than adding new CSS variables to `index.css`. Use existing theme colors like `border-border`, `bg-background`, `text-foreground`, `focus-visible:border-primary`, etc.

@@ -16,13 +16,7 @@ import {
 import { parseKeySignatureFromSource, getTransposedKeyInfo } from './utils';
 import type { Clef } from './types';
 import { PlaybackControls } from '@/features/playback/PlaybackControls';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { NativeSelect } from '@/components/ui/native-select';
 
 // Zoom and playback controls for the menubar
 interface ZoomPlaybackControlsProps {
@@ -90,6 +84,7 @@ export function InstrumentToolbar({
     octaveShift,
     clef,
     additionalTranspose,
+    hasRenderedContent,
     setInstrument,
     setTransposeIndex,
     setOctaveShift,
@@ -135,10 +130,11 @@ export function InstrumentToolbar({
         <label className="text-xs font-medium text-gray-600">
           Instrument:
         </label>
-        <select
+        <NativeSelect
           value={instrumentIndex}
           onChange={e => setInstrument(Number(e.target.value))}
-          className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          disabled={!hasRenderedContent}
+          selectSize="sm"
         >
           {INSTRUMENT_PRESETS.map((preset, index) => (
             <option key={preset.id} value={index}>
@@ -146,23 +142,7 @@ export function InstrumentToolbar({
             </option>
           ))}
           <option value={CUSTOM_PRESET_INDEX}>Custom</option>
-        </select>
-      </div>
-
-      {/* Octave control */}
-      <div className="flex items-center gap-2">
-        <label className="text-xs font-medium text-gray-600">Octave:</label>
-        <select
-          value={octaveShift}
-          onChange={e => setOctaveShift(Number(e.target.value))}
-          className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-        >
-          {OCTAVE_OPTIONS.map(option => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
+        </NativeSelect>
       </div>
 
       {/* Additional transpose control */}
@@ -170,17 +150,35 @@ export function InstrumentToolbar({
         <label className="text-xs font-medium text-gray-600">
           Transpose:
         </label>
-        <select
+        <NativeSelect
           value={additionalTranspose}
           onChange={e => setAdditionalTranspose(Number(e.target.value))}
-          className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+          disabled={!hasRenderedContent}
+          selectSize="sm"
         >
           {transposeOptionsWithKeys.map(option => (
             <option key={option.value} value={option.value}>
               {option.label}
             </option>
           ))}
-        </select>
+        </NativeSelect>
+      </div>
+
+      {/* Octave control */}
+      <div className="flex items-center gap-2">
+        <label className="text-xs font-medium text-gray-600">Octave:</label>
+        <NativeSelect
+          value={octaveShift}
+          onChange={e => setOctaveShift(Number(e.target.value))}
+          disabled={!hasRenderedContent}
+          selectSize="sm"
+        >
+          {OCTAVE_OPTIONS.map(option => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </NativeSelect>
       </div>
 
       {/* Custom controls - only shown when Custom is selected */}
@@ -190,33 +188,35 @@ export function InstrumentToolbar({
             <label className="text-xs font-medium text-gray-600">
               Transpose:
             </label>
-            <select
+            <NativeSelect
               value={transposeIndex}
               onChange={e => setTransposeIndex(Number(e.target.value))}
-              className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              disabled={!hasRenderedContent}
+              selectSize="sm"
             >
               {TRANSPOSE_OPTIONS.map((option, index) => (
                 <option key={option.label} value={index}>
                   {option.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
           <div className="flex items-center gap-2">
             <label className="text-xs font-medium text-gray-600">
               Clef:
             </label>
-            <select
+            <NativeSelect
               value={clef}
               onChange={e => setClef(e.target.value as Clef)}
-              className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+              disabled={!hasRenderedContent}
+              selectSize="sm"
             >
               {CLEF_OPTIONS.map(option => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
               ))}
-            </select>
+            </NativeSelect>
           </div>
         </>
       )}

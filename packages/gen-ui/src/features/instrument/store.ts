@@ -16,6 +16,7 @@ interface InstrumentState {
   clef: Clef;
   additionalTranspose: number;
   zoom: number;
+  hasRenderedContent: boolean;
 }
 
 interface InstrumentActions {
@@ -28,6 +29,7 @@ interface InstrumentActions {
   setClef: (clef: Clef) => void;
   setAdditionalTranspose: (semitones: number) => void;
   setZoom: (zoom: number) => void;
+  setHasRenderedContent: (hasContent: boolean) => void;
 
   // Initialize from URL params
   initFromUrl: (instrumentId: string | null) => void;
@@ -50,6 +52,7 @@ export const useInstrumentStore = create<InstrumentStore>((set, _get) => ({
   clef: 'treble',
   additionalTranspose: 0,
   zoom: 0.75,
+  hasRenderedContent: false,
 
   // Initialize from URL
   initFromUrl: (instrumentId) => {
@@ -89,6 +92,7 @@ export const useInstrumentStore = create<InstrumentStore>((set, _get) => ({
   setAdditionalTranspose: (semitones) =>
     set({ additionalTranspose: semitones }),
   setZoom: (zoom) => set({ zoom }),
+  setHasRenderedContent: (hasContent) => set({ hasRenderedContent: hasContent }),
 }));
 
 // Derived state selectors

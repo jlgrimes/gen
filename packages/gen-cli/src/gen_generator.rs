@@ -704,14 +704,13 @@ fn get_element_octave(element: &Element) -> Option<Octave> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_note_generation() {
-        let key = KeySignature::default();
-        let note = Note {
-            name: NoteName::C,
+    /// Helper to create a default note with specified fields
+    fn make_note(name: NoteName, octave: Octave, duration: Duration) -> Note {
+        Note {
+            name,
             accidental: Accidental::Natural,
-            octave: Octave::Middle,
-            duration: Duration::Quarter,
+            octave,
+            duration,
             dotted: false,
             tuplet: None,
             tie_start: false,
@@ -723,81 +722,448 @@ mod tests {
             chord: None,
             dynamic: DynamicMarking::None,
             articulations: Vec::new(),
-        };
+        }
+    }
 
+    #[test]
+    fn test_note_generation() {
+        let key = KeySignature::default();
+        let note = make_note(NoteName::C, Octave::Middle, Duration::Quarter);
         assert_eq!(generate_note(&note, &key), "C");
     }
 
     #[test]
     fn test_note_with_octave() {
         let key = KeySignature::default();
-        let note = Note {
-            name: NoteName::G,
-            accidental: Accidental::Natural,
-            octave: Octave::High,
-            duration: Duration::Eighth,
-            dotted: false,
-            tuplet: None,
-            tie_start: false,
-            tie_stop: false,
-            slur_start: false,
-            slur_stop: false,
-            pedal_start: false,
-            pedal_stop: false,
-            chord: None,
-            dynamic: DynamicMarking::None,
-            articulations: Vec::new(),
-        };
-
+        let note = make_note(NoteName::G, Octave::High, Duration::Eighth);
         assert_eq!(generate_note(&note, &key), "^G/");
+    }
+
+    #[test]
+    fn test_all_octave_prefixes() {
+        let key = KeySignature::default();
+
+        let note = make_note(NoteName::C, Octave::DoubleLow, Duration::Quarter);
+        assert_eq!(generate_note(&note, &key), "__C");
+
+        let note = make_note(NoteName::C, Octave::Low, Duration::Quarter);
+        assert_eq!(generate_note(&note, &key), "_C");
+
+        let note = make_note(NoteName::C, Octave::Middle, Duration::Quarter);
+        assert_eq!(generate_note(&note, &key), "C");
+
+        let note = make_note(NoteName::C, Octave::High, Duration::Quarter);
+        assert_eq!(generate_note(&note, &key), "^C");
+
+        let note = make_note(NoteName::C, Octave::DoubleHigh, Duration::Quarter);
+        assert_eq!(generate_note(&note, &key), "^^C");
+    }
+
+    #[test]
+    fn test_all_duration_suffixes() {
+        let key = KeySignature::default();
+
+        let note = make_note(NoteName::C, Octave::Middle, Duration::Whole);
+        assert_eq!(generate_note(&note, &key), "Co");
+
+        let note = make_note(NoteName::C, Octave::Middle, Duration::Half);
+        assert_eq!(generate_note(&note, &key), "Cp");
+
+        let note = make_note(NoteName::C, Octave::Middle, Duration::Quarter);
+        assert_eq!(generate_note(&note, &key), "C");
+
+        let note = make_note(NoteName::C, Octave::Middle, Duration::Eighth);
+        assert_eq!(generate_note(&note, &key), "C/");
+
+        let note = make_note(NoteName::C, Octave::Middle, Duration::Sixteenth);
+        assert_eq!(generate_note(&note, &key), "C//");
+
+        let note = make_note(NoteName::C, Octave::Middle, Duration::ThirtySecond);
+        assert_eq!(generate_note(&note, &key), "C///");
+    }
+
+    #[test]
+    fn test_dotted_note() {
+        let key = KeySignature::default();
+        let mut note = make_note(NoteName::C, Octave::Middle, Duration::Half);
+        note.dotted = true;
+        assert_eq!(generate_note(&note, &key), "Cp*");
+    }
+
+    #[test]
+    fn test_note_with_sharp() {
+        let key = KeySignature::default();
+        let mut note = make_note(NoteName::F, Octave::Middle, Duration::Quarter);
+        note.accidental = Accidental::Sharp;
+        assert_eq!(generate_note(&note, &key), "F#");
+    }
+
+    #[test]
+    fn test_note_with_flat() {
+        let key = KeySignature::default();
+        let mut note = make_note(NoteName::B, Octave::Middle, Duration::Quarter);
+        note.accidental = Accidental::Flat;
+        assert_eq!(generate_note(&note, &key), "Bb");
+    }
+
+    #[test]
+    fn test_note_accidental_respects_key() {
+        // In G major (1 sharp = F#), F# should not show accidental
+        let key = KeySignature { fifths: 1, mode: Mode::Major };
+        let mut note = make_note(NoteName::F, Octave::Middle, Duration::Quarter);
+        note.accidental = Accidental::Sharp;
+        // Should NOT include # because F# is in key
+        assert_eq!(generate_note(&note, &key), "F");
+    }
+
+    #[test]
+    fn test_natural_in_sharp_key() {
+        // In G major (1 sharp = F#), F natural needs explicit natural
+        let key = KeySignature { fifths: 1, mode: Mode::Major };
+        let mut note = make_note(NoteName::F, Octave::Middle, Duration::Quarter);
+        note.accidental = Accidental::Natural;
+        // Should include % to cancel the F# from key signature
+        assert_eq!(generate_note(&note, &key), "F%");
+    }
+
+    #[test]
+    fn test_note_with_tie() {
+        let key = KeySignature::default();
+        let mut note = make_note(NoteName::C, Octave::Middle, Duration::Quarter);
+        note.tie_start = true;
+        assert_eq!(generate_note(&note, &key), "C-");
     }
 
     #[test]
     fn test_note_with_dynamic() {
         let key = KeySignature::default();
-        let note = Note {
-            name: NoteName::C,
-            accidental: Accidental::Natural,
-            octave: Octave::Middle,
-            duration: Duration::Quarter,
-            dotted: false,
-            tuplet: None,
-            tie_start: false,
-            tie_stop: false,
-            slur_start: false,
-            slur_stop: false,
-            pedal_start: false,
-            pedal_stop: false,
-            chord: None,
-            dynamic: DynamicMarking::MezzoForte,
-            articulations: Vec::new(),
-        };
-
+        let mut note = make_note(NoteName::C, Octave::Middle, Duration::Quarter);
+        note.dynamic = DynamicMarking::MezzoForte;
         assert_eq!(generate_note(&note, &key), "C.mf");
     }
 
     #[test]
+    fn test_all_dynamics() {
+        assert_eq!(dynamic_suffix(DynamicMarking::None), "");
+        assert_eq!(dynamic_suffix(DynamicMarking::Pianississimo), ".ppp");
+        assert_eq!(dynamic_suffix(DynamicMarking::Pianissimo), ".pp");
+        assert_eq!(dynamic_suffix(DynamicMarking::Piano), ".p");
+        assert_eq!(dynamic_suffix(DynamicMarking::MezzoPiano), ".mp");
+        assert_eq!(dynamic_suffix(DynamicMarking::MezzoForte), ".mf");
+        assert_eq!(dynamic_suffix(DynamicMarking::Forte), ".f");
+        assert_eq!(dynamic_suffix(DynamicMarking::Fortissimo), ".ff");
+        assert_eq!(dynamic_suffix(DynamicMarking::Fortississimo), ".fff");
+    }
+
+    #[test]
+    fn test_generate_rest() {
+        let key = KeySignature::default();
+        let element = Element::Rest {
+            duration: Duration::Quarter,
+            dotted: false,
+            tuplet: None,
+            chord: None,
+            dynamic: DynamicMarking::None,
+        };
+        assert_eq!(generate_element(&element, &key), "$");
+    }
+
+    #[test]
+    fn test_generate_rest_with_duration() {
+        let key = KeySignature::default();
+        let element = Element::Rest {
+            duration: Duration::Eighth,
+            dotted: false,
+            tuplet: None,
+            chord: None,
+            dynamic: DynamicMarking::None,
+        };
+        assert_eq!(generate_element(&element, &key), "$/");
+    }
+
+    #[test]
+    fn test_generate_chord() {
+        let key = KeySignature::default();
+        let notes = vec![
+            make_note(NoteName::C, Octave::Middle, Duration::Quarter),
+            make_note(NoteName::E, Octave::Middle, Duration::Quarter),
+            make_note(NoteName::G, Octave::Middle, Duration::Quarter),
+        ];
+        let element = Element::Chord {
+            notes,
+            duration: Duration::Quarter,
+            dotted: false,
+            tuplet: None,
+            chord_annotation: None,
+            slur_start: false,
+            slur_stop: false,
+            pedal_start: false,
+            pedal_stop: false,
+            dynamic: DynamicMarking::None,
+            articulations: Vec::new(),
+        };
+        assert_eq!(generate_element(&element, &key), "(C E G)");
+    }
+
+    #[test]
+    fn test_generate_chord_with_duration() {
+        let key = KeySignature::default();
+        let notes = vec![
+            make_note(NoteName::C, Octave::Middle, Duration::Half),
+            make_note(NoteName::E, Octave::Middle, Duration::Half),
+        ];
+        let element = Element::Chord {
+            notes,
+            duration: Duration::Half,
+            dotted: false,
+            tuplet: None,
+            chord_annotation: None,
+            slur_start: false,
+            slur_stop: false,
+            pedal_start: false,
+            pedal_stop: false,
+            dynamic: DynamicMarking::None,
+            articulations: Vec::new(),
+        };
+        assert_eq!(generate_element(&element, &key), "(C E)p");
+    }
+
+    #[test]
     fn test_key_signature_string() {
-        assert_eq!(
-            key_signature_to_string(&KeySignature {
-                fifths: 1,
-                mode: Mode::Major
-            }),
-            "G"
-        );
-        assert_eq!(
-            key_signature_to_string(&KeySignature {
-                fifths: -2,
-                mode: Mode::Major
-            }),
-            "Bb"
-        );
-        assert_eq!(
-            key_signature_to_string(&KeySignature {
-                fifths: 0,
-                mode: Mode::Minor
-            }),
-            "Am"
-        );
+        // Major keys
+        assert_eq!(key_signature_to_string(&KeySignature { fifths: 0, mode: Mode::Major }), "C");
+        assert_eq!(key_signature_to_string(&KeySignature { fifths: 1, mode: Mode::Major }), "G");
+        assert_eq!(key_signature_to_string(&KeySignature { fifths: 2, mode: Mode::Major }), "D");
+        assert_eq!(key_signature_to_string(&KeySignature { fifths: -1, mode: Mode::Major }), "F");
+        assert_eq!(key_signature_to_string(&KeySignature { fifths: -2, mode: Mode::Major }), "Bb");
+
+        // Minor keys
+        assert_eq!(key_signature_to_string(&KeySignature { fifths: 0, mode: Mode::Minor }), "Am");
+        assert_eq!(key_signature_to_string(&KeySignature { fifths: 1, mode: Mode::Minor }), "Em");
+        assert_eq!(key_signature_to_string(&KeySignature { fifths: -1, mode: Mode::Minor }), "Dm");
+    }
+
+    #[test]
+    fn test_tempo_to_string() {
+        // Simple quarter note tempo
+        let tempo = Tempo { bpm: 120, duration: Duration::Quarter, dotted: false };
+        assert_eq!(tempo_to_string(&tempo), "120");
+
+        // Half note tempo
+        let tempo = Tempo { bpm: 60, duration: Duration::Half, dotted: false };
+        assert_eq!(tempo_to_string(&tempo), "60p");
+
+        // Eighth note tempo
+        let tempo = Tempo { bpm: 160, duration: Duration::Eighth, dotted: false };
+        assert_eq!(tempo_to_string(&tempo), "160/");
+
+        // Dotted quarter tempo (needs quotes)
+        let tempo = Tempo { bpm: 120, duration: Duration::Quarter, dotted: true };
+        assert_eq!(tempo_to_string(&tempo), "\"120*\"");
+    }
+
+    #[test]
+    fn test_generate_measure_with_repeat_start() {
+        let key = KeySignature::default();
+        let metadata = gen::Metadata {
+            title: None,
+            composer: None,
+            time_signature: TimeSignature { beats: 4, beat_type: 4, symbol: gen::TimeSignatureSymbol::Normal },
+            key_signature: key.clone(),
+            written_notation: gen::WrittenNotation::Concert,
+            tempo: None,
+            swing: None,
+        };
+        let measure = Measure {
+            elements: vec![Element::Note(make_note(NoteName::C, Octave::Middle, Duration::Quarter))],
+            voices: vec![],
+            repeat_start: true,
+            repeat_end: false,
+            ending: None,
+            key_change: None,
+            tempo_change: None,
+            time_sig_change: None,
+            is_pickup: false,
+            treble_elements: None,
+            bass_elements: None,
+            treble_voices: vec![],
+            bass_voices: vec![],
+        };
+
+        let result = generate_measure(&measure, &metadata);
+        assert!(result.starts_with("||: "));
+        assert!(result.contains("C"));
+    }
+
+    #[test]
+    fn test_generate_measure_with_repeat_end() {
+        let key = KeySignature::default();
+        let metadata = gen::Metadata {
+            title: None,
+            composer: None,
+            time_signature: TimeSignature { beats: 4, beat_type: 4, symbol: gen::TimeSignatureSymbol::Normal },
+            key_signature: key.clone(),
+            written_notation: gen::WrittenNotation::Concert,
+            tempo: None,
+            swing: None,
+        };
+        let measure = Measure {
+            elements: vec![Element::Note(make_note(NoteName::C, Octave::Middle, Duration::Quarter))],
+            voices: vec![],
+            repeat_start: false,
+            repeat_end: true,
+            ending: None,
+            key_change: None,
+            tempo_change: None,
+            time_sig_change: None,
+            is_pickup: false,
+            treble_elements: None,
+            bass_elements: None,
+            treble_voices: vec![],
+            bass_voices: vec![],
+        };
+
+        let result = generate_measure(&measure, &metadata);
+        assert!(result.ends_with(":||"));
+    }
+
+    #[test]
+    fn test_generate_measure_with_ending() {
+        let key = KeySignature::default();
+        let metadata = gen::Metadata {
+            title: None,
+            composer: None,
+            time_signature: TimeSignature { beats: 4, beat_type: 4, symbol: gen::TimeSignatureSymbol::Normal },
+            key_signature: key.clone(),
+            written_notation: gen::WrittenNotation::Concert,
+            tempo: None,
+            swing: None,
+        };
+        let measure = Measure {
+            elements: vec![Element::Note(make_note(NoteName::C, Octave::Middle, Duration::Quarter))],
+            voices: vec![],
+            repeat_start: false,
+            repeat_end: false,
+            ending: Some(Ending::First),
+            key_change: None,
+            tempo_change: None,
+            time_sig_change: None,
+            is_pickup: false,
+            treble_elements: None,
+            bass_elements: None,
+            treble_voices: vec![],
+            bass_voices: vec![],
+        };
+
+        let result = generate_measure(&measure, &metadata);
+        assert!(result.contains("@1."));
+    }
+
+    #[test]
+    fn test_generate_measure_with_key_change() {
+        let key = KeySignature::default();
+        let metadata = gen::Metadata {
+            title: None,
+            composer: None,
+            time_signature: TimeSignature { beats: 4, beat_type: 4, symbol: gen::TimeSignatureSymbol::Normal },
+            key_signature: key.clone(),
+            written_notation: gen::WrittenNotation::Concert,
+            tempo: None,
+            swing: None,
+        };
+        let measure = Measure {
+            elements: vec![Element::Note(make_note(NoteName::C, Octave::Middle, Duration::Quarter))],
+            voices: vec![],
+            repeat_start: false,
+            repeat_end: false,
+            ending: None,
+            key_change: Some(KeySignature { fifths: 1, mode: Mode::Major }),
+            tempo_change: None,
+            time_sig_change: None,
+            is_pickup: false,
+            treble_elements: None,
+            bass_elements: None,
+            treble_voices: vec![],
+            bass_voices: vec![],
+        };
+
+        let result = generate_measure(&measure, &metadata);
+        assert!(result.contains("@key:G"));
+    }
+
+    #[test]
+    fn test_generate_metadata() {
+        let metadata = gen::Metadata {
+            title: Some("Test Song".to_string()),
+            composer: Some("Test Composer".to_string()),
+            time_signature: TimeSignature { beats: 3, beat_type: 4, symbol: gen::TimeSignatureSymbol::Normal },
+            key_signature: KeySignature { fifths: 2, mode: Mode::Major },
+            written_notation: gen::WrittenNotation::Concert,
+            tempo: Some(Tempo { bpm: 120, duration: Duration::Quarter, dotted: false }),
+            swing: None,
+        };
+
+        let result = generate_metadata(&metadata);
+        assert!(result.contains("title: Test Song"));
+        assert!(result.contains("composer: Test Composer"));
+        assert!(result.contains("time-signature: 3/4"));
+        assert!(result.contains("key-signature: D"));
+        assert!(result.contains("tempo: 120"));
+    }
+
+    #[test]
+    fn test_generate_metadata_defaults_omitted() {
+        // Default 4/4 time and C major should not be included
+        let metadata = gen::Metadata {
+            title: None,
+            composer: None,
+            time_signature: TimeSignature { beats: 4, beat_type: 4, symbol: gen::TimeSignatureSymbol::Normal },
+            key_signature: KeySignature { fifths: 0, mode: Mode::Major },
+            written_notation: gen::WrittenNotation::Concert,
+            tempo: None,
+            swing: None,
+        };
+
+        let result = generate_metadata(&metadata);
+        assert!(result.is_empty());
+    }
+
+    #[test]
+    fn test_generate_voice_continuation() {
+        let key = KeySignature::default();
+        let metadata = gen::Metadata {
+            title: None,
+            composer: None,
+            time_signature: TimeSignature { beats: 4, beat_type: 4, symbol: gen::TimeSignatureSymbol::Normal },
+            key_signature: key.clone(),
+            written_notation: gen::WrittenNotation::Concert,
+            tempo: None,
+            swing: None,
+        };
+        let measure = Measure {
+            elements: vec![Element::Note(make_note(NoteName::C, Octave::Middle, Duration::Whole))],
+            voices: vec![
+                vec![
+                    Element::Note(make_note(NoteName::G, Octave::Middle, Duration::Quarter)),
+                    Element::Note(make_note(NoteName::A, Octave::Middle, Duration::Quarter)),
+                ]
+            ],
+            repeat_start: false,
+            repeat_end: false,
+            ending: None,
+            key_change: None,
+            tempo_change: None,
+            time_sig_change: None,
+            is_pickup: false,
+            treble_elements: None,
+            bass_elements: None,
+            treble_voices: vec![],
+            bass_voices: vec![],
+        };
+
+        let result = generate_measure(&measure, &metadata);
+        assert!(result.contains("&&"));
+        assert!(result.contains("G"));
+        assert!(result.contains("A"));
     }
 }

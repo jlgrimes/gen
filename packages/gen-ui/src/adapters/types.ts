@@ -24,6 +24,8 @@ export interface CompileResult {
   status: 'success' | 'error';
   xml?: string;
   error?: CompileError;
+  /** Maps source line number (1-indexed) to measure index (0-indexed) */
+  lineToMeasure?: Record<number, number>;
 }
 
 export interface CompilerAdapter {

@@ -1,4 +1,5 @@
 use serde::Serialize;
+use std::collections::HashMap;
 use tauri::command;
 
 #[derive(Serialize)]
@@ -12,7 +13,11 @@ struct CompileError {
 #[serde(tag = "status")]
 enum CompileResult {
     #[serde(rename = "success")]
-    Success { xml: String },
+    Success {
+        xml: String,
+        #[serde(rename = "lineToMeasure")]
+        line_to_measure: HashMap<usize, usize>,
+    },
     #[serde(rename = "error")]
     Error { error: CompileError },
 }
@@ -20,8 +25,17 @@ enum CompileResult {
 #[command]
 fn compile_gen(source: &str, display_pitch: Option<&str>) -> CompileResult {
     let dp = display_pitch.unwrap_or("concert");
-    match gen::compile_with_display_pitch(source, dp) {
-        Ok(xml) => CompileResult::Success { xml },
+    // Parse first to get line_to_measure mapping
+    match gen::parse(source) {
+        Ok(score) => {
+            let line_to_measure = score.line_to_measure.clone();
+            match gen::compile_with_display_pitch(source, dp) {
+                Ok(xml) => CompileResult::Success { xml, line_to_measure },
+                Err(e) => CompileResult::Error {
+                    error: error_to_compile_error(e),
+                },
+            }
+        }
         Err(e) => CompileResult::Error {
             error: error_to_compile_error(e),
         },
@@ -30,8 +44,17 @@ fn compile_gen(source: &str, display_pitch: Option<&str>) -> CompileResult {
 
 #[command]
 fn compile_gen_unchecked(source: &str) -> CompileResult {
-    match gen::compile_unchecked(source) {
-        Ok(xml) => CompileResult::Success { xml },
+    // Parse first to get line_to_measure mapping
+    match gen::parse(source) {
+        Ok(score) => {
+            let line_to_measure = score.line_to_measure.clone();
+            match gen::compile_unchecked(source) {
+                Ok(xml) => CompileResult::Success { xml, line_to_measure },
+                Err(e) => CompileResult::Error {
+                    error: error_to_compile_error(e),
+                },
+            }
+        }
         Err(e) => CompileResult::Error {
             error: error_to_compile_error(e),
         },
@@ -41,8 +64,17 @@ fn compile_gen_unchecked(source: &str) -> CompileResult {
 #[command]
 fn compile_gen_with_options(source: &str, clef: &str, octave_shift: i8, transpose_key: Option<&str>) -> CompileResult {
     let transposition = transpose_key.and_then(gen::Transposition::for_key);
-    match gen::compile_with_options(source, clef, octave_shift, transposition) {
-        Ok(xml) => CompileResult::Success { xml },
+    // Parse first to get line_to_measure mapping
+    match gen::parse(source) {
+        Ok(score) => {
+            let line_to_measure = score.line_to_measure.clone();
+            match gen::compile_with_options(source, clef, octave_shift, transposition) {
+                Ok(xml) => CompileResult::Success { xml, line_to_measure },
+                Err(e) => CompileResult::Error {
+                    error: error_to_compile_error(e),
+                },
+            }
+        }
         Err(e) => CompileResult::Error {
             error: error_to_compile_error(e),
         },
@@ -58,8 +90,17 @@ fn compile_gen_with_mod_points(
     transpose_key: Option<&str>,
     additional_transpose: Option<i8>,
 ) -> CompileResult {
-    match gen::compile_with_mod_points(source, clef, octave_shift, instrument_group, transpose_key, additional_transpose) {
-        Ok(xml) => CompileResult::Success { xml },
+    // Parse first to get line_to_measure mapping
+    match gen::parse(source) {
+        Ok(score) => {
+            let line_to_measure = score.line_to_measure.clone();
+            match gen::compile_with_mod_points(source, clef, octave_shift, instrument_group, transpose_key, additional_transpose) {
+                Ok(xml) => CompileResult::Success { xml, line_to_measure },
+                Err(e) => CompileResult::Error {
+                    error: error_to_compile_error(e),
+                },
+            }
+        }
         Err(e) => CompileResult::Error {
             error: error_to_compile_error(e),
         },

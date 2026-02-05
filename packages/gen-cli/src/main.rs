@@ -330,3 +330,200 @@ fn transpose_element(element: &mut gen::Element, semitones: i8) {
         gen::Element::Rest { .. } => {}
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_wrap_fifths_positive_overflow() {
+        // 8 should wrap to -4 (8 - 12 = -4)
+        assert_eq!(wrap_fifths(8), -4);
+        // 9 should wrap to -3
+        assert_eq!(wrap_fifths(9), -3);
+        // 12 should wrap to 0
+        assert_eq!(wrap_fifths(12), 0);
+    }
+
+    #[test]
+    fn test_wrap_fifths_negative_overflow() {
+        // -8 should wrap to 4 (-8 + 12 = 4)
+        assert_eq!(wrap_fifths(-8), 4);
+        // -9 should wrap to 3
+        assert_eq!(wrap_fifths(-9), 3);
+        // -12 should wrap to 0
+        assert_eq!(wrap_fifths(-12), 0);
+    }
+
+    #[test]
+    fn test_wrap_fifths_no_change() {
+        // Values in range should not change
+        assert_eq!(wrap_fifths(0), 0);
+        assert_eq!(wrap_fifths(7), 7);
+        assert_eq!(wrap_fifths(-7), -7);
+        assert_eq!(wrap_fifths(3), 3);
+        assert_eq!(wrap_fifths(-3), -3);
+    }
+
+    #[test]
+    fn test_get_transposition_concert() {
+        // Concert pitch should return 0 (no transposition)
+        assert_eq!(get_transposition_to_concert("concert").unwrap(), 0);
+        assert_eq!(get_transposition_to_concert("Concert").unwrap(), 0);
+    }
+
+    #[test]
+    fn test_get_transposition_alto_sax() {
+        // Alto sax is in Eb, transposition should be +9 semitones (major 6th up)
+        // Written C sounds as Eb, so to get concert pitch we add 9
+        let result = get_transposition_to_concert("alto-sax");
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_get_transposition_trumpet() {
+        // Trumpet is in Bb, transposition should be +2 semitones (major 2nd up)
+        let result = get_transposition_to_concert("trumpet");
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_get_transposition_clarinet() {
+        // Clarinet is in Bb
+        let result = get_transposition_to_concert("clarinet");
+        assert!(result.is_ok());
+    }
+
+    #[test]
+    fn test_get_transposition_unknown() {
+        // Unknown instrument should error
+        let result = get_transposition_to_concert("kazoo");
+        assert!(result.is_err());
+    }
+
+    #[test]
+    fn test_get_transposition_flute() {
+        // Flute is concert pitch (no transposition)
+        let result = get_transposition_to_concert("flute");
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap(), 0);
+    }
+
+    #[test]
+    fn test_get_transposition_piano() {
+        // Piano is concert pitch
+        let result = get_transposition_to_concert("piano");
+        assert!(result.is_ok());
+        assert_eq!(result.unwrap(), 0);
+    }
+
+    #[test]
+    fn test_transpose_element_note() {
+        let mut element = gen::Element::Note(gen::Note {
+            name: gen::NoteName::C,
+            accidental: gen::Accidental::Natural,
+            octave: gen::Octave::Middle,
+            duration: gen::Duration::Quarter,
+            dotted: false,
+            tuplet: None,
+            tie_start: false,
+            tie_stop: false,
+            slur_start: false,
+            slur_stop: false,
+            pedal_start: false,
+            pedal_stop: false,
+            chord: None,
+            dynamic: gen::DynamicMarking::None,
+            articulations: Vec::new(),
+        });
+
+        transpose_element(&mut element, 2); // Up a whole step
+
+        if let gen::Element::Note(note) = element {
+            assert_eq!(note.name, gen::NoteName::D);
+        } else {
+            panic!("Expected a note");
+        }
+    }
+
+    #[test]
+    fn test_transpose_element_chord() {
+        let mut element = gen::Element::Chord {
+            notes: vec![
+                gen::Note {
+                    name: gen::NoteName::C,
+                    accidental: gen::Accidental::Natural,
+                    octave: gen::Octave::Middle,
+                    duration: gen::Duration::Quarter,
+                    dotted: false,
+                    tuplet: None,
+                    tie_start: false,
+                    tie_stop: false,
+                    slur_start: false,
+                    slur_stop: false,
+                    pedal_start: false,
+                    pedal_stop: false,
+                    chord: None,
+                    dynamic: gen::DynamicMarking::None,
+                    articulations: Vec::new(),
+                },
+                gen::Note {
+                    name: gen::NoteName::E,
+                    accidental: gen::Accidental::Natural,
+                    octave: gen::Octave::Middle,
+                    duration: gen::Duration::Quarter,
+                    dotted: false,
+                    tuplet: None,
+                    tie_start: false,
+                    tie_stop: false,
+                    slur_start: false,
+                    slur_stop: false,
+                    pedal_start: false,
+                    pedal_stop: false,
+                    chord: None,
+                    dynamic: gen::DynamicMarking::None,
+                    articulations: Vec::new(),
+                },
+            ],
+            duration: gen::Duration::Quarter,
+            dotted: false,
+            tuplet: None,
+            chord_annotation: None,
+            slur_start: false,
+            slur_stop: false,
+            pedal_start: false,
+            pedal_stop: false,
+            dynamic: gen::DynamicMarking::None,
+            articulations: Vec::new(),
+        };
+
+        transpose_element(&mut element, 2); // Up a whole step
+
+        if let gen::Element::Chord { notes, .. } = element {
+            assert_eq!(notes[0].name, gen::NoteName::D);
+            assert_eq!(notes[1].name, gen::NoteName::F);
+        } else {
+            panic!("Expected a chord");
+        }
+    }
+
+    #[test]
+    fn test_transpose_element_rest() {
+        let mut element = gen::Element::Rest {
+            duration: gen::Duration::Quarter,
+            dotted: false,
+            tuplet: None,
+            chord: None,
+            dynamic: gen::DynamicMarking::None,
+        };
+
+        // Transposing a rest should do nothing
+        transpose_element(&mut element, 2);
+
+        if let gen::Element::Rest { duration, .. } = element {
+            assert_eq!(duration, gen::Duration::Quarter);
+        } else {
+            panic!("Expected a rest");
+        }
+    }
+}

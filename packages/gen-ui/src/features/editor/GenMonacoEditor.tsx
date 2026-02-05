@@ -73,6 +73,8 @@ interface GenMonacoEditorProps {
   modPointsForGroup?: Map<number, number>;
   onModPointToggle?: (line: number, currentShift: number | null) => void;
   autoFocus?: boolean;
+  /** Called when cursor line changes (for scroll sync) */
+  onCursorLineChange?: (line: number) => void;
 }
 
 export function GenMonacoEditor({
@@ -84,11 +86,18 @@ export function GenMonacoEditor({
   modPointsForGroup: _modPointsForGroup,
   onModPointToggle: _onModPointToggle,
   autoFocus = false,
+  onCursorLineChange,
 }: GenMonacoEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const valueRef = useRef(value);
   const isInternalChange = useRef(false);
+  const onCursorLineChangeRef = useRef(onCursorLineChange);
+
+  // Keep callback ref updated
+  useEffect(() => {
+    onCursorLineChangeRef.current = onCursorLineChange;
+  }, [onCursorLineChange]);
 
   // Initialize editor
   useEffect(() => {
@@ -145,6 +154,13 @@ export function GenMonacoEditor({
         const newValue = editor.getValue();
         valueRef.current = newValue;
         onChange(newValue);
+      });
+
+      // Listen for cursor position changes (for scroll sync)
+      editor.onDidChangeCursorPosition((e) => {
+        if (onCursorLineChangeRef.current) {
+          onCursorLineChangeRef.current(e.position.lineNumber);
+        }
       });
 
       // Auto-focus if requested

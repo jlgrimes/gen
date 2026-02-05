@@ -12,6 +12,8 @@ interface DocumentState {
   selectedExample: string | null;
   isDirty: boolean;
   examples: ScoreInfo[];
+  /** Maps source line number (1-indexed) to measure index (0-indexed) */
+  lineToMeasure: Record<number, number> | null;
 
   // Adapter (set once on init)
   storage: StorageAdapter | null;
@@ -23,6 +25,7 @@ interface DocumentActions {
 
   // Source editing
   setGenSource: (source: string) => void;
+  setLineToMeasure: (mapping: Record<number, number> | null) => void;
 
   // Document operations
   newDocument: (skipConfirmation?: boolean) => boolean;
@@ -50,6 +53,7 @@ export const useDocumentStore = create<DocumentStore>((set, get) => ({
   selectedExample: null,
   isDirty: false,
   examples: [],
+  lineToMeasure: null,
   storage: null,
 
   // Initialize with adapter and examples
@@ -68,6 +72,11 @@ export const useDocumentStore = create<DocumentStore>((set, get) => ({
       ? source !== currentDocument.content
       : source.trim() !== '';
     set({ genSource: source, isDirty });
+  },
+
+  // Set line-to-measure mapping (from compilation result)
+  setLineToMeasure: (mapping) => {
+    set({ lineToMeasure: mapping });
   },
 
   // Helper to confirm before losing unsaved changes
