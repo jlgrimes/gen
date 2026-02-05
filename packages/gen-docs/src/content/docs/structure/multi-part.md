@@ -2,7 +2,7 @@
 title: Multi-Part Scores
 description: Writing for multiple instruments in Gen
 sidebar:
-  order: 4
+  order: 3
 ---
 
 Gen supports writing music for multiple instruments with automatic transposition for Bb, Eb, and F instruments.
@@ -42,30 +42,9 @@ The `\\` lines are paired in order with the original `@part:` definitions:
 - First `\\` continues trumpet
 - Second `\\` continues trombone
 
-### Multi-Measure Example
-
-```
----
-title: Brass Fanfare
-time-signature: 4/4
-key-signature: Bb
----
-
-@part:trumpet ^F ^G ^Ap ^F
-@part:trombone Bb ^C ^Dp Bb
-
-\\ ^F ^G ^A ^Bb
-\\ Bb ^C ^D ^Eb
-
-\\ ^Ao $ $ $
-\\ ^Do $ $ $
-```
-
 ## Supported Instruments
 
 ### Concert Pitch (C)
-
-These instruments read at concert pitch:
 
 | Instrument | Clef | Gen Name |
 |------------|------|----------|
@@ -74,7 +53,7 @@ These instruments read at concert pitch:
 | Bassoon | Bass | `bassoon` |
 | Trombone | Bass | `trombone` |
 | Tuba | Bass | `tuba` |
-| Piano | Treble | `piano` |
+| Piano | Grand | `piano` |
 | Violin | Treble | `violin` |
 | Viola | Alto | `viola` |
 | Cello | Bass | `cello` |
@@ -83,7 +62,7 @@ These instruments read at concert pitch:
 
 ### Bb Instruments
 
-These instruments transpose down a major 2nd:
+Transpose down a major 2nd (written C sounds as Bb):
 
 | Instrument | Clef | Gen Name |
 |------------|------|----------|
@@ -92,18 +71,12 @@ These instruments transpose down a major 2nd:
 | Soprano Sax | Treble | `soprano-sax` |
 | Tenor Sax | Treble | `tenor-sax` |
 
-Written C sounds as Bb.
-
 ### Eb Instruments
-
-These instruments transpose:
 
 | Instrument | Clef | Gen Name |
 |------------|------|----------|
 | Alto Sax | Treble | `alto-sax` |
 | Baritone Sax | Treble | `baritone-sax` |
-
-Written C sounds as Eb (alto) or Eb an octave lower (bari).
 
 ### F Instruments
 
@@ -111,7 +84,17 @@ Written C sounds as Eb (alto) or Eb an octave lower (bari).
 |------------|------|----------|
 | French Horn | Treble | `french-horn` |
 
-Written C sounds as F.
+## Piano (Grand Staff)
+
+For piano, specify treble and bass staves separately:
+
+```
+@part:piano:treble ^C ^E ^G ^^C
+@part:piano:bass C E G ^C
+
+\\ ^^D ^^E ^^F ^^G
+\\ ^D ^E ^F ^G
+```
 
 ## Written Notation Mode
 
@@ -127,7 +110,7 @@ written-notation: concert
 @part:trumpet C D E F
 ```
 
-Notes are in **concert pitch**. A `C` for trumpet sounds as C concert and will be written as D on the trumpet part.
+Notes are in **concert pitch**. A `C` for trumpet sounds as C concert and displays as D on the trumpet part.
 
 ### Transposed Mode
 
@@ -139,7 +122,7 @@ written-notation: transposed
 @part:trumpet C D E F
 ```
 
-Notes are **as written** on the part. A `C` for trumpet IS C on the page (sounds as Bb concert). Use this when transcribing from conductor's scores where parts are already transposed.
+Notes are **as written** on the part. A `C` for trumpet IS C on the page (sounds as Bb). Use this when transcribing from conductor's scores where parts are already transposed.
 
 ## Mod Points
 
@@ -150,8 +133,8 @@ C D E F @Bb:^ @Eb:_
 ```
 
 This means:
-- Bb instruments (trumpet, clarinet, sax) play one octave up
-- Eb instruments (alto sax, bari sax) play one octave down
+- Bb instruments play one octave up
+- Eb instruments play one octave down
 - Concert pitch instruments play as written
 
 ### Mod Point Syntax
@@ -164,25 +147,6 @@ This means:
 | `@Eb:_` | Eb instruments down one octave |
 | `@F:^` | F instruments up one octave |
 | `@F:_` | F instruments down one octave |
-
-### When to Use Mod Points
-
-Mod points are useful for:
-- Lead sheets where all parts are on one line
-- Quick sketches before separating into parts
-- Scores where instruments double at different octaves
-
-```
----
-title: Lead Sheet
-time-signature: 4/4
----
-
-{Cmaj7} C E G B @Bb:^ @Eb:_
-{Am7} A ^C ^E ^G @Bb:^ @Eb:_
-{Dm7} D F A ^C @Bb:^ @Eb:_
-{G7} G B ^D ^F @Bb:^ @Eb:_
-```
 
 ## Measure Octave Modifiers
 
@@ -197,12 +161,13 @@ Shift all notes in a measure regardless of instrument:
 - `@:_` shifts all notes down one octave
 - `@:^^` and `@:__` for two octaves
 
-## Full Example: Brass Quartet
+## Examples
+
+### Brass Quartet
 
 ```
 ---
-title: Simple Brass Quartet
-composer: Example
+title: Brass Quartet
 time-signature: 4/4
 key-signature: Bb
 tempo: 100
@@ -218,21 +183,52 @@ tempo: 100
 \\ Fp Ebp Dp C
 \\ Dp Cp Bbp Ab
 
-\\ ^Bbo $ $ $
-\\ Fo $ $ $
-\\ Do $ $ $
-\\ Bbo $ $ $
+\\ ^Bbo
+\\ Fo
+\\ Do
+\\ Bbo
+```
+
+### Woodwind Trio
+
+```
+---
+title: Woodwind Trio
+time-signature: 4/4
+key-signature: G
+---
+
+@part:flute ^G ^A ^B ^^C
+@part:clarinet ^D ^E ^F# ^G
+@part:bassoon G A B ^C
+
+\\ ^^D ^^E ^^F# ^^G
+\\ ^A ^B ^^C ^^D
+\\ ^D ^E ^F# ^G
+
+\\ ^^Go
+\\ ^^Do
+\\ ^Go
+```
+
+### Lead Sheet with Mod Points
+
+```
+---
+title: Jazz Lead Sheet
+time-signature: 4/4
+swing: /
+---
+
+{Cmaj7} C E G B @Bb:^ @Eb:_
+{Am7} A ^C ^E ^G @Bb:^ @Eb:_
+{Dm7} D F A ^C @Bb:^ @Eb:_
+{G7} G B ^D ^F @Bb:^ @Eb:_
 ```
 
 ## Tips
 
 1. **Keep parts aligned**: Each measure should have the same number of `\\` lines as `@part:` definitions
 2. **Use blank lines**: Separate measures with blank lines for readability
-3. **Concert pitch by default**: Unless you're transcribing transposed parts, write in concert pitch
+3. **Concert pitch by default**: Unless transcribing transposed parts, write in concert pitch
 4. **Check instrument names**: Use exact names like `trumpet`, `alto-sax`, `french-horn`
-
-## Next Steps
-
-- **[Advanced Features](/guide/advanced/)** — Swing, pickup measures, and more
-- **[Tablature](/reference/tablature/)** — Guitar TAB output
-- **[Examples](/guide/examples/)** — Complete multi-part scores

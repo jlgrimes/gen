@@ -451,7 +451,7 @@ let musicxml = gen::compile(source)?;
 2. Add parsed field to `Metadata` struct
 3. Update parser in `parser.rs` to handle the field
 4. Update `musicxml.rs` if it affects XML output
-5. Update documentation in `gen-docs/v1/gen basics.md`
+5. Update documentation in `gen-docs/src/content/docs/`
 
 ### Add a new rhythm modifier
 1. Update `lexer.rs` to recognize the token
