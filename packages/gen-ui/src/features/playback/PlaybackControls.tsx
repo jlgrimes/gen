@@ -23,9 +23,8 @@ export function PlaybackControls({
   const { isPlaying, currentBeat, totalBeats, currentPlaybackData, isLoadingPlayback } =
     usePlaybackStore();
 
-  if (!isReady && !currentPlaybackData) {
-    return null;
-  }
+  // Disabled when no playback data available
+  const isDisabled = !isReady && !currentPlaybackData;
 
   // Format time display
   const formatTime = () => {
@@ -43,7 +42,7 @@ export function PlaybackControls({
         {!isPlaying ? (
           <button
             onClick={onPlay}
-            disabled={isLoadingPlayback || !isReady}
+            disabled={isDisabled || isLoadingPlayback || !isReady}
             className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed rounded-md transition-colors"
             title="Play"
           >
@@ -52,7 +51,8 @@ export function PlaybackControls({
         ) : (
           <button
             onClick={onPause}
-            className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md transition-colors"
+            disabled={isDisabled}
+            className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed rounded-md transition-colors"
             title="Pause"
           >
             <Pause size={14} />
@@ -60,7 +60,7 @@ export function PlaybackControls({
         )}
         <button
           onClick={onStop}
-          disabled={!isPlaying && currentBeat === 0}
+          disabled={isDisabled || (!isPlaying && currentBeat === 0)}
           className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed rounded-md transition-colors"
           title="Stop"
         >
@@ -76,7 +76,7 @@ export function PlaybackControls({
       {!isPlaying ? (
         <button
           onClick={onPlay}
-          disabled={isLoadingPlayback || !isReady}
+          disabled={isDisabled || isLoadingPlayback || !isReady}
           className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed rounded-md transition-colors"
           title="Play"
         >
@@ -85,7 +85,8 @@ export function PlaybackControls({
       ) : (
         <button
           onClick={onPause}
-          className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md transition-colors"
+          disabled={isDisabled}
+          className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed rounded-md transition-colors"
           title="Pause"
         >
           <Pause size={14} />
@@ -93,7 +94,7 @@ export function PlaybackControls({
       )}
       <button
         onClick={onStop}
-        disabled={!isPlaying && currentBeat === 0}
+        disabled={isDisabled || (!isPlaying && currentBeat === 0)}
         className="flex items-center gap-1 px-2 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed rounded-md transition-colors"
         title="Stop"
       >
@@ -102,11 +103,12 @@ export function PlaybackControls({
       <input
         type="range"
         min={0}
-        max={totalBeats}
+        max={totalBeats || 1}
         step={0.01}
         value={currentBeat}
         onChange={e => onSeek(Number(e.target.value))}
-        className="w-32 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+        disabled={isDisabled}
+        className="w-32 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         title="Seek"
       />
       <span className="text-xs text-gray-500 min-w-12 text-right">

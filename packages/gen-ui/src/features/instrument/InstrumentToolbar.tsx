@@ -15,6 +15,58 @@ import {
 } from './constants';
 import { parseKeySignatureFromSource, getTransposedKeyInfo } from './utils';
 import type { Clef } from './types';
+import { PlaybackControls } from '@/features/playback/PlaybackControls';
+
+// Zoom and playback controls for the menubar
+interface ZoomPlaybackControlsProps {
+  onPlay?: () => void;
+  onPause?: () => void;
+  onStop?: () => void;
+  onSeek?: (beat: number) => void;
+  isPlaybackReady?: boolean;
+}
+
+export function ZoomPlaybackControls({
+  onPlay,
+  onPause,
+  onStop,
+  onSeek,
+  isPlaybackReady = false,
+}: ZoomPlaybackControlsProps) {
+  const { zoom, setZoom } = useInstrumentStore();
+
+  return (
+    <div className="flex items-center gap-4">
+      {/* Zoom control */}
+      <div className="flex items-center gap-2">
+        <label className="text-xs font-medium text-gray-600">Zoom:</label>
+        <input
+          type="range"
+          min="0.3"
+          max="1.5"
+          step="0.05"
+          value={zoom}
+          onChange={e => setZoom(Number(e.target.value))}
+          className="w-20 md:w-24 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+        />
+        <span className="text-xs text-gray-500 w-10">
+          {Math.round(zoom * 100)}%
+        </span>
+      </div>
+
+      {/* Playback controls - always shown, disabled when no data */}
+      {onPlay && onPause && onStop && onSeek && (
+        <PlaybackControls
+          onPlay={onPlay}
+          onPause={onPause}
+          onStop={onStop}
+          onSeek={onSeek}
+          isReady={isPlaybackReady}
+        />
+      )}
+    </div>
+  );
+}
 
 interface InstrumentToolbarProps {
   source: string; // For key signature detection
@@ -31,13 +83,11 @@ export function InstrumentToolbar({
     octaveShift,
     clef,
     additionalTranspose,
-    zoom,
     setInstrument,
     setTransposeIndex,
     setOctaveShift,
     setClef,
     setAdditionalTranspose,
-    setZoom,
   } = useInstrumentStore();
 
   const isCustom = useIsCustomPreset();
@@ -66,120 +116,103 @@ export function InstrumentToolbar({
     });
   }, [currentKeySignature, transposeIndex]);
 
+  // Don't render if multi-part (no transposition controls needed)
+  if (isMultiPart) {
+    return null;
+  }
+
   return (
     <div className="px-4 py-2 border-b border-border bg-gray-50 flex items-center gap-4 md:gap-6 flex-wrap">
-      {/* Lead Toggles - only show for single-part scores */}
-      {!isMultiPart && (
+      {/* Instrument preset dropdown */}
+      <div className="flex items-center gap-2">
+        <label className="text-xs font-medium text-gray-600">
+          Instrument:
+        </label>
+        <select
+          value={instrumentIndex}
+          onChange={e => setInstrument(Number(e.target.value))}
+          className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+        >
+          {INSTRUMENT_PRESETS.map((preset, index) => (
+            <option key={preset.id} value={index}>
+              {preset.label}
+            </option>
+          ))}
+          <option value={CUSTOM_PRESET_INDEX}>Custom</option>
+        </select>
+      </div>
+
+      {/* Octave control */}
+      <div className="flex items-center gap-2">
+        <label className="text-xs font-medium text-gray-600">Octave:</label>
+        <select
+          value={octaveShift}
+          onChange={e => setOctaveShift(Number(e.target.value))}
+          className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+        >
+          {OCTAVE_OPTIONS.map(option => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Additional transpose control */}
+      <div className="flex items-center gap-2">
+        <label className="text-xs font-medium text-gray-600">
+          Transpose:
+        </label>
+        <select
+          value={additionalTranspose}
+          onChange={e => setAdditionalTranspose(Number(e.target.value))}
+          className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+        >
+          {transposeOptionsWithKeys.map(option => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {/* Custom controls - only shown when Custom is selected */}
+      {isCustom && (
         <>
-          {/* Instrument preset dropdown */}
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-medium text-gray-600">
-              Instrument:
-            </label>
-            <select
-              value={instrumentIndex}
-              onChange={e => setInstrument(Number(e.target.value))}
-              className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              {INSTRUMENT_PRESETS.map((preset, index) => (
-                <option key={preset.id} value={index}>
-                  {preset.label}
-                </option>
-              ))}
-              <option value={CUSTOM_PRESET_INDEX}>Custom</option>
-            </select>
-          </div>
-
-          {/* Octave control */}
-          <div className="flex items-center gap-2">
-            <label className="text-xs font-medium text-gray-600">Octave:</label>
-            <select
-              value={octaveShift}
-              onChange={e => setOctaveShift(Number(e.target.value))}
-              className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-            >
-              {OCTAVE_OPTIONS.map(option => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Additional transpose control */}
           <div className="flex items-center gap-2">
             <label className="text-xs font-medium text-gray-600">
               Transpose:
             </label>
             <select
-              value={additionalTranspose}
-              onChange={e => setAdditionalTranspose(Number(e.target.value))}
+              value={transposeIndex}
+              onChange={e => setTransposeIndex(Number(e.target.value))}
               className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             >
-              {transposeOptionsWithKeys.map(option => (
+              {TRANSPOSE_OPTIONS.map((option, index) => (
+                <option key={option.label} value={index}>
+                  {option.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <label className="text-xs font-medium text-gray-600">
+              Clef:
+            </label>
+            <select
+              value={clef}
+              onChange={e => setClef(e.target.value as Clef)}
+              className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+            >
+              {CLEF_OPTIONS.map(option => (
                 <option key={option.value} value={option.value}>
                   {option.label}
                 </option>
               ))}
             </select>
           </div>
-
-          {/* Custom controls - only shown when Custom is selected */}
-          {isCustom && (
-            <>
-              <div className="flex items-center gap-2">
-                <label className="text-xs font-medium text-gray-600">
-                  Transpose:
-                </label>
-                <select
-                  value={transposeIndex}
-                  onChange={e => setTransposeIndex(Number(e.target.value))}
-                  className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                >
-                  {TRANSPOSE_OPTIONS.map((option, index) => (
-                    <option key={option.label} value={index}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex items-center gap-2">
-                <label className="text-xs font-medium text-gray-600">
-                  Clef:
-                </label>
-                <select
-                  value={clef}
-                  onChange={e => setClef(e.target.value as Clef)}
-                  className="px-2 py-1 text-xs border border-gray-300 rounded-md bg-white focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
-                >
-                  {CLEF_OPTIONS.map(option => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </>
-          )}
         </>
       )}
-
-      {/* Zoom control - always visible */}
-      <div className="flex items-center gap-2">
-        <label className="text-xs font-medium text-gray-600">Zoom:</label>
-        <input
-          type="range"
-          min="0.3"
-          max="1.5"
-          step="0.05"
-          value={zoom}
-          onChange={e => setZoom(Number(e.target.value))}
-          className="w-20 md:w-24 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"
-        />
-        <span className="text-xs text-gray-500 w-10">
-          {Math.round(zoom * 100)}%
-        </span>
-      </div>
     </div>
   );
 }

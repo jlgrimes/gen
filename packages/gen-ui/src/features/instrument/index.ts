@@ -10,7 +10,7 @@ export {
 } from './store';
 export type { InstrumentStore } from './store';
 
-export { InstrumentToolbar } from './InstrumentToolbar';
+export { InstrumentToolbar, ZoomPlaybackControls } from './InstrumentToolbar';
 
 export type { Clef, InstrumentPreset } from './types';
 

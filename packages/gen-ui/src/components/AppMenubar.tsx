@@ -35,6 +35,9 @@ export interface AppMenubarProps {
 
   // Help menu
   onOpenDocs?: () => void;
+
+  // Right side content (toolbar controls)
+  children?: React.ReactNode;
 }
 
 export function AppMenubar({
@@ -47,9 +50,11 @@ export function AppMenubar({
   isEditorVisible,
   onToggleEditor,
   onOpenDocs,
+  children,
 }: AppMenubarProps) {
   return (
-    <Menubar className="rounded-none border-t-0 border-l-0 border-r-0 px-2 shrink-0">
+    <div className="flex items-center border-b border-border shrink-0">
+      <Menubar className="rounded-none border-0 px-2">
       {/* File Menu */}
       <MenubarMenu>
         <MenubarTrigger className="font-medium">File</MenubarTrigger>
@@ -137,5 +142,13 @@ export function AppMenubar({
         </MenubarContent>
       </MenubarMenu>
     </Menubar>
+
+      {/* Right side controls */}
+      {children && (
+        <div className="flex-1 flex items-center justify-end gap-4 px-4">
+          {children}
+        </div>
+      )}
+    </div>
   );
 }

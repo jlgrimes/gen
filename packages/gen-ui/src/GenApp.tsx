@@ -12,6 +12,7 @@ import {
   useInstrumentStore,
   useCurrentInstrumentGroup,
   InstrumentToolbar,
+  ZoomPlaybackControls,
   parseModPointsFromSource,
   getModPointsForGroup,
   updateSourceWithModPoint,
@@ -101,18 +102,16 @@ export function GenApp({
     initInstrument(params.get('instrument'));
   }, [initInstrument]);
 
-  // Get state from stores
-  const {
-    genSource,
-    currentDocument,
-    selectedExample,
-    isDirty,
-    setGenSource,
-    saveDocument,
-    newDocument: handleNewDocument,
-    importDocument,
-    importMidiFromFile,
-  } = useDocumentStore();
+  // Get state from stores (use individual selectors to prevent unnecessary re-renders)
+  const genSource = useDocumentStore(s => s.genSource);
+  const currentDocument = useDocumentStore(s => s.currentDocument);
+  const selectedExample = useDocumentStore(s => s.selectedExample);
+  const isDirty = useDocumentStore(s => s.isDirty);
+  const setGenSource = useDocumentStore(s => s.setGenSource);
+  const saveDocument = useDocumentStore(s => s.saveDocument);
+  const handleNewDocument = useDocumentStore(s => s.newDocument);
+  const importDocument = useDocumentStore(s => s.importDocument);
+  const importMidiFromFile = useDocumentStore(s => s.importMidiFromFile);
 
   // Check if MIDI import is available
   const hasMidiImport = !!storage?.convertMidiData;
@@ -137,13 +136,22 @@ export function GenApp({
   // Playback
   const loadPlaybackData = usePlaybackStore(s => s.loadPlaybackData);
   const currentPlaybackData = usePlaybackStore(s => s.currentPlaybackData);
-  const { clef, octaveShift, additionalTranspose, transposeIndex } =
-    useInstrumentStore();
+  const clef = useInstrumentStore(s => s.clef);
+  const octaveShift = useInstrumentStore(s => s.octaveShift);
+  const additionalTranspose = useInstrumentStore(s => s.additionalTranspose);
+  const transposeIndex = useInstrumentStore(s => s.transposeIndex);
+
+  // Get playback reset function
+  const resetPlaybackState = usePlaybackStore(s => s.resetPlaybackState);
 
   // Load playback data when source or settings change
   useEffect(() => {
-    if (!playback || !genSource.trim()) return;
+    if (!playback) return;
 
+    // Reset playback state when source changes (stop playback, reset position)
+    resetPlaybackState();
+
+    // If source is empty, loadPlaybackData will clear the data
     const TRANSPOSE_OPTIONS = [
       { label: 'C' },
       { label: 'Bb' },
@@ -174,6 +182,7 @@ export function GenApp({
     transposeIndex,
     additionalTranspose,
     loadPlaybackData,
+    resetPlaybackState,
   ]);
 
   // Playback engine hook
@@ -310,7 +319,17 @@ export function GenApp({
         isEditorVisible={isEditorVisible}
         onToggleEditor={() => setIsEditorVisible(!isEditorVisible)}
         onOpenDocs={url ? handleOpenDocs : undefined}
-      />
+      >
+        {!isMobileOrTablet && (
+          <ZoomPlaybackControls
+            onPlay={play}
+            onPause={pause}
+            onStop={stop}
+            onSeek={seek}
+            isPlaybackReady={isReady}
+          />
+        )}
+      </AppMenubar>
 
       {/* MIDI Import Dialog */}
       <MidiImportDialog
@@ -442,6 +461,7 @@ export function GenApp({
               }
             >
               <div className='h-full flex flex-col'>
+                {/* Instrument transposition toolbar */}
                 <InstrumentToolbar
                   source={genSource}
                   isMultiPart={isMultiPart}
