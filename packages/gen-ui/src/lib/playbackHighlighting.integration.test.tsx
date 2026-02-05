@@ -12,7 +12,8 @@ import type { PlaybackData, PlaybackNote } from '@/adapters/types';
  */
 
 // Helper to create a complete PlaybackNote with default values for required fields
-function createNote(midiNote: number, startTime: number, duration = 1.0): PlaybackNote {
+// Key format matches OSMDNoteMapper: partIdx_staffIdx_midiNote_timestamp
+function createNote(midiNote: number, startTime: number, duration = 1.0, partIdx = 0, staffIdx = 0): PlaybackNote {
   return {
     midiNote,
     displayMidiNote: midiNote,
@@ -24,7 +25,7 @@ function createNote(midiNote: number, startTime: number, duration = 1.0): Playba
     measureNumber: 1,
     beatInMeasure: startTime % 4,
     osmdTimestamp: startTime,
-    osmdMatchKey: `1_${midiNote}_${startTime.toFixed(3)}`,
+    osmdMatchKey: `${partIdx}_${staffIdx}_${midiNote}_${startTime.toFixed(3)}`,
   };
 }
 
