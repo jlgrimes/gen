@@ -1,32 +1,32 @@
 ^D [^F ^D ^E ^D B ^D]/
 $/ [^C A ^C]/ $/ [B G]/ $/
-{Em7}:A* {Em7}:A/ $ {Em7}:A-
+{Em7}:A* {Em7}:A/ $ {Em7}:A+
 Ap {F#sus4}:F* {F#sus4}:F/
-$ {F#sus4}:Fp*-
+$ {F#sus4}:Fp*+
 {F#7}   Fp $ F
-{G}     G* A/-A B
-        C* D/-D E             @:^
-{F#7}   D* C/-Cp-             @:^
+{G}     G* A/+A B
+        C* D/+D E             @:^
+{F#7}   D* C/+Cp+             @:^
         ^C $ $ F
-{Em7}   G* A/-A B
-{A7}    C* D/-D E             @:^
-{DM7}   D E/ F/-Fp            @:^
+{Em7}   G* A/+A B
+{A7}    C* D/+D E             @:^
+{DM7}   D E/ F/+Fp            @:^
 {GM7}   $p $/ E/ $/ D/        @:^
-{C#7}   C* D/-D E             @:^
+{C#7}   C* D/+D E             @:^
 {F#7}   Dp Cp                 @:^
-{Bsus4} ^C* B/-Bp-
+{Bsus4} ^C* B/+Bp+
 {B}     Bp $p
 B $/ ^E/ $ $/ ^G/     @Eb:_
 ^F ^D/ B/ ^E $/ A/    @Eb:_
 $ $/ ^D/ ^C $         @Eb:_
-A/ B/ $/ G/-G/ G/ ^D  @Eb:_
+A/ B/ $/ G/+G/ G/ ^D  @Eb:_
 ^E $/ ^E/ ^G ^F/ ^D/  @Eb:_
 B ^D/ B/ ^E ^C/ B/    @Eb:_
-$/ F/ E-E/ F B/
-^C* A#/-A#/ G#/ F
-[$ C F C G# C A# A%-]/
+$/ F/ E+E/ F B/
+^C* A#/+A#/ G#/ F
+[$ C F C G# C A# A%+]/
 A%/ F ^F/ $ ^F
-{GM7}:^Ep {F#7}:^D* {Bsus4}:B/-
+{GM7}:^Ep {F#7}:^D* {Bsus4}:B/+
 Bo
 ---
 title: Spain

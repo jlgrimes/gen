@@ -38,6 +38,7 @@ interface SidebarProps {
   variant?: 'fixed' | 'drawer';
   onClose?: () => void;
   onOpenDocs?: () => void;
+  onOpenMidiDialog?: () => void; // If provided, use external MIDI dialog
 }
 
 // Internal types
@@ -247,6 +248,7 @@ export function Sidebar({
   variant = 'fixed',
   onClose,
   onOpenDocs,
+  onOpenMidiDialog,
 }: SidebarProps) {
   // Get state and actions from store
   const {
@@ -449,7 +451,7 @@ export function Sidebar({
             </button>
             {hasMidiImport && (
               <button
-                onClick={() => setMidiDialogOpen(true)}
+                onClick={() => onOpenMidiDialog ? onOpenMidiDialog() : setMidiDialogOpen(true)}
                 className="flex items-center justify-center gap-1.5 px-3 py-2 text-sm rounded-md hover:bg-sidebar-accent text-sidebar-foreground transition-colors"
                 title="Import MIDI file"
               >
@@ -603,7 +605,7 @@ export function Sidebar({
             </button>
             {hasMidiImport && (
               <button
-                onClick={() => setMidiDialogOpen(true)}
+                onClick={() => onOpenMidiDialog ? onOpenMidiDialog() : setMidiDialogOpen(true)}
                 className="p-1.5 rounded-md hover:bg-sidebar-accent text-sidebar-foreground"
                 title="Import MIDI file"
               >

@@ -27,6 +27,8 @@ import { GenMonacoEditor } from '@/features/editor';
 // Shared components and hooks
 import { SideDrawer } from '@/components/ui/side-drawer';
 import { EditorOverlay } from '@/components/ui/editor-overlay';
+import { AppMenubar } from '@/components/AppMenubar';
+import { MidiImportDialog, type MidiImportMode } from '@/components/MidiImportDialog';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 
@@ -70,6 +72,7 @@ export function GenApp({
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isEditorVisible, setIsEditorVisible] = useState(true);
   const [isEditorOverlayOpen, setIsEditorOverlayOpen] = useState(false);
+  const [midiDialogOpen, setMidiDialogOpen] = useState(false);
 
   // Container width for OSMD re-render (triggers re-render on resize)
   useContainerWidth(sheetMusicRef);
@@ -105,7 +108,20 @@ export function GenApp({
     saveDocument,
     newDocument: handleNewDocument,
     importDocument,
+    importMidiFromFile,
   } = useDocumentStore();
+
+  // Check if MIDI import is available
+  const hasMidiImport = !!storage?.convertMidiData;
+
+  // Handle MIDI import from dialog
+  const handleMidiImport = useCallback(
+    async (file: File, mode: MidiImportMode) => {
+      await importMidiFromFile(file, { mode });
+      setMidiDialogOpen(false);
+    },
+    [importMidiFromFile],
+  );
 
   const currentInstrumentGroup = useCurrentInstrumentGroup();
 
@@ -279,8 +295,32 @@ export function GenApp({
 
   // Render
   return (
-    <div className="flex h-screen w-screen">
-      {/* Side Drawer for mobile/tablet */}
+    <div className="flex flex-col h-screen w-screen">
+      {/* Menubar - desktop only */}
+      {!isMobileOrTablet && (
+        <AppMenubar
+          onNew={handleNewDocument}
+          onOpen={importDocument}
+          onImportMidi={() => setMidiDialogOpen(true)}
+          onSave={saveDocument}
+          onExportPdf={exportToPdf}
+          hasMidiImport={hasMidiImport}
+          isEditorVisible={isEditorVisible}
+          onToggleEditor={() => setIsEditorVisible(!isEditorVisible)}
+          onOpenDocs={url ? handleOpenDocs : undefined}
+        />
+      )}
+
+      {/* MIDI Import Dialog */}
+      <MidiImportDialog
+        open={midiDialogOpen}
+        onOpenChange={setMidiDialogOpen}
+        onImport={handleMidiImport}
+      />
+
+      {/* Main content area */}
+      <div className="flex flex-1 min-h-0">
+        {/* Side Drawer for mobile/tablet */}
       {isMobileOrTablet && (
         <SideDrawer
           isOpen={isDrawerOpen}
@@ -318,7 +358,11 @@ export function GenApp({
 
       {/* Desktop Sidebar */}
       {!isMobileOrTablet && (
-        <Sidebar variant="fixed" onOpenDocs={url ? handleOpenDocs : undefined} />
+        <Sidebar
+          variant="fixed"
+          onOpenDocs={url ? handleOpenDocs : undefined}
+          onOpenMidiDialog={() => setMidiDialogOpen(true)}
+        />
       )}
 
       {/* Main content */}
@@ -450,6 +494,7 @@ export function GenApp({
             </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );
