@@ -211,8 +211,8 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
   const [examplesOpen, setExamplesOpen] = useState(true);
 
   // Derived state
-  const hasUnsavedNewDocument = !currentDocument && !selectedExample && isDirty;
-  const isUnsavedNewDocumentActive = !currentDocument && !selectedExample;
+  const isNewDocument = !currentDocument && !selectedExample;
+  const hasUnsavedNewDocument = isNewDocument && isDirty;
 
   // Execute a pending action (called when user confirms)
   const executePendingAction = (action: PendingAction) => {
@@ -363,20 +363,22 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
                 <SidebarGroupContent>
                   <SidebarMenu>
                     {/* Unsaved new document */}
-                    {hasUnsavedNewDocument && (
+                    {isNewDocument && (
                       <SidebarMenuItem>
                         <SidebarMenuButton
-                          isActive={isUnsavedNewDocumentActive}
+                          isActive={isNewDocument}
                           onClick={handleUnsavedClick}
                         >
                           <File className='h-4 w-4' />
                           <span className='flex-1 truncate italic'>
                             Untitled
                           </span>
-                          <span
-                            className='w-2 h-2 rounded-full bg-blue-500'
-                            title='Unsaved'
-                          />
+                          {hasUnsavedNewDocument && (
+                            <span
+                              className='w-2 h-2 rounded-full bg-blue-500'
+                              title='Unsaved'
+                            />
+                          )}
                         </SidebarMenuButton>
                       </SidebarMenuItem>
                     )}
@@ -389,7 +391,7 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
                         onDelete={() => deleteDocument(doc.id)}
                       />
                     ))}
-                    {userDocuments.length === 0 && !hasUnsavedNewDocument && (
+                    {userDocuments.length === 0 && !isNewDocument && (
                       <p className='text-sm text-muted-foreground px-2 py-2'>
                         No saved documents
                       </p>
