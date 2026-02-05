@@ -641,13 +641,34 @@ pub fn generate_playback_data(
                     };
                     process_note_with_ties(note, &ctx, &mut note_index, &mut notes, &mut pending_ties);
                 }
-                Element::Rest { chord, .. } => {
+                Element::Rest { chord, source_span, .. } => {
                     // Handle chord symbol on rest if present
                     if let Some(chord_ann) = chord {
                         process_chord_annotation(chord_ann, current_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                     }
-                    // Rests just advance time, clear any pending ties for this staff
+                    // Rests clear any pending ties for this staff
                     clear_ties_for_staff(&mut pending_ties, 0, 0);
+
+                    // Emit rest as a PlaybackNote with midi_note=0 for editor highlighting
+                    // (midiNote 0 is never a playable note, so it's a safe marker for rests)
+                    let beat_in_measure = current_time - measure_start_time;
+                    notes.push(PlaybackNote {
+                        midi_note: 0,           // Marker for rest
+                        display_midi_note: 0,
+                        start_time: current_time,
+                        swung_start_time: current_time, // Rests don't swing
+                        duration,
+                        audio_duration: 0.0,    // No audio for rests
+                        velocity: 0,
+                        note_index,
+                        measure_number,
+                        beat_in_measure,
+                        osmd_timestamp: osmd_quarter_time,
+                        osmd_match_key: String::new(), // No OSMD matching for rests
+                        instrument: None,
+                        source_span: *source_span,
+                    });
+                    note_index += 1;
                 }
                 Element::Chord { notes: chord_notes, dynamic, source_span, .. } => {
                     // Update velocity if this chord has a dynamic marking
@@ -846,12 +867,32 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 };
                                 process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
                             }
-                            Element::Rest { chord, .. } => {
+                            Element::Rest { chord, source_span, .. } => {
                                 if let Some(chord_ann) = chord {
                                     process_chord_annotation(chord_ann, treble_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                                 }
                                 // Only clear ties for treble staff (staff_idx 0), not bass
                                 clear_ties_for_staff(&mut pending_ties, part_idx, 0);
+
+                                // Emit rest as a PlaybackNote with midi_note=0 for editor highlighting
+                                let beat_in_measure = treble_time - measure_start_time;
+                                notes.push(PlaybackNote {
+                                    midi_note: 0,
+                                    display_midi_note: 0,
+                                    start_time: treble_time,
+                                    swung_start_time: treble_time,
+                                    duration,
+                                    audio_duration: 0.0,
+                                    velocity: 0,
+                                    note_index: global_note_index,
+                                    measure_number,
+                                    beat_in_measure,
+                                    osmd_timestamp: osmd_quarter_time,
+                                    osmd_match_key: String::new(),
+                                    instrument: Some(instrument_id.clone()),
+                                    source_span: *source_span,
+                                });
+                                global_note_index += 1;
                             }
                             Element::Chord { notes: chord_notes, dynamic, source_span, .. } => {
                                 if let Some(vel) = dynamic.to_velocity() {
@@ -936,12 +977,32 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 };
                                 process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
                             }
-                            Element::Rest { chord, .. } => {
+                            Element::Rest { chord, source_span, .. } => {
                                 if let Some(chord_ann) = chord {
                                     process_chord_annotation(chord_ann, bass_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                                 }
                                 // Only clear ties for bass staff (staff_idx 1), not treble
                                 clear_ties_for_staff(&mut pending_ties, part_idx, 1);
+
+                                // Emit rest as a PlaybackNote with midi_note=0 for editor highlighting
+                                let beat_in_measure = bass_time - measure_start_time;
+                                notes.push(PlaybackNote {
+                                    midi_note: 0,
+                                    display_midi_note: 0,
+                                    start_time: bass_time,
+                                    swung_start_time: bass_time,
+                                    duration,
+                                    audio_duration: 0.0,
+                                    velocity: 0,
+                                    note_index: global_note_index,
+                                    measure_number,
+                                    beat_in_measure,
+                                    osmd_timestamp: osmd_quarter_time,
+                                    osmd_match_key: String::new(),
+                                    instrument: Some(instrument_id.clone()),
+                                    source_span: *source_span,
+                                });
+                                global_note_index += 1;
                             }
                             Element::Chord { notes: chord_notes, dynamic, source_span, .. } => {
                                 if let Some(vel) = dynamic.to_velocity() {
@@ -1030,13 +1091,33 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         };
                         process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
                     }
-                    Element::Rest { chord, .. } => {
+                    Element::Rest { chord, source_span, .. } => {
                         // Handle chord on rest
                         if let Some(chord_ann) = chord {
                             process_chord_annotation(chord_ann, current_time, osmd_quarter_time, &score.metadata.time_signature, &mut chords);
                         }
                         // Clear ties for this part's staff
                         clear_ties_for_staff(&mut pending_ties, part_idx, 0);
+
+                        // Emit rest as a PlaybackNote with midi_note=0 for editor highlighting
+                        let beat_in_measure = current_time - measure_start_time;
+                        notes.push(PlaybackNote {
+                            midi_note: 0,
+                            display_midi_note: 0,
+                            start_time: current_time,
+                            swung_start_time: current_time,
+                            duration,
+                            audio_duration: 0.0,
+                            velocity: 0,
+                            note_index: global_note_index,
+                            measure_number,
+                            beat_in_measure,
+                            osmd_timestamp: osmd_quarter_time,
+                            osmd_match_key: String::new(),
+                            instrument: Some(instrument_id.clone()),
+                            source_span: *source_span,
+                        });
+                        global_note_index += 1;
                     }
                     Element::Chord { notes: chord_notes, dynamic, source_span, .. } => {
                         // Update velocity if this chord has a dynamic marking
