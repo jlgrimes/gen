@@ -1,5 +1,5 @@
 @part:piano:treble  $o
-@part:piano:bass    (_G G)o-
+@part:piano:bass    (_G G)o+
 
 $o
 (_G G)o
