@@ -31,15 +31,58 @@ interface UseOSMDOptions {
   compiler: CompilerAdapter;
 }
 
-// Calculate default zoom based on number of parts
-// Single part: 75%, then scale down as parts increase
-function getDefaultZoomForParts(partCount: number): number {
-  if (partCount <= 1) return 0.75;
-  if (partCount === 2) return 0.65;
-  if (partCount === 3) return 0.55;
-  if (partCount === 4) return 0.45;
-  // 5+ parts: continue scaling down, minimum 0.3
-  return Math.max(0.3, 0.75 - (partCount - 1) * 0.1);
+// Calculate average notes per measure across all parts
+function getAverageNotesPerMeasure(sheet: OpenSheetMusicDisplay['Sheet']): number {
+  if (!sheet?.SourceMeasures?.length) return 0;
+
+  let totalNotes = 0;
+  for (const measure of sheet.SourceMeasures) {
+    // VerticalSourceStaffEntryContainers contains all entries at each beat position
+    for (const container of measure.VerticalSourceStaffEntryContainers) {
+      if (!container?.StaffEntries) continue;
+      for (const staffEntry of container.StaffEntries) {
+        if (!staffEntry?.VoiceEntries) continue;
+        for (const voiceEntry of staffEntry.VoiceEntries) {
+          // Count non-rest notes
+          totalNotes += voiceEntry.Notes?.filter(n => !n.isRest()).length ?? 0;
+        }
+      }
+    }
+  }
+
+  return totalNotes / sheet.SourceMeasures.length;
+}
+
+// Calculate default zoom based on number of parts and note density
+function getDefaultZoom(sheet: OpenSheetMusicDisplay['Sheet']): number {
+  const partCount = sheet?.Parts?.length ?? 1;
+  const avgNotesPerMeasure = getAverageNotesPerMeasure(sheet);
+
+  // Base zoom from part count
+  let baseZoom: number;
+  if (partCount <= 1) baseZoom = 0.75;
+  else if (partCount === 2) baseZoom = 0.65;
+  else if (partCount === 3) baseZoom = 0.55;
+  else if (partCount === 4) baseZoom = 0.45;
+  else baseZoom = Math.max(0.3, 0.75 - (partCount - 1) * 0.1);
+
+  // Adjust for note density
+  // ~4-8 notes/measure is sparse (simple melodies) - no adjustment
+  // ~12-20 notes/measure is moderate - slight reduction
+  // ~24+ notes/measure is dense (fast passages, tuplets) - more reduction
+  let densityFactor = 1.0;
+  if (avgNotesPerMeasure > 24) {
+    // Dense: reduce by up to 25%
+    densityFactor = 0.75;
+  } else if (avgNotesPerMeasure > 16) {
+    // Moderately dense: reduce by up to 15%
+    densityFactor = 0.85;
+  } else if (avgNotesPerMeasure > 10) {
+    // Slightly dense: reduce by up to 8%
+    densityFactor = 0.92;
+  }
+
+  return Math.max(0.3, baseZoom * densityFactor);
 }
 
 interface UseOSMDReturn {
@@ -64,8 +107,8 @@ export function useOSMD({ containerRef, compiler }: UseOSMDOptions): UseOSMDRetu
   const currentInstrumentGroup = useCurrentInstrumentGroup();
   const transposeKey = useTransposeKey();
 
-  // Track the last part count to detect when we need to adjust zoom
-  const lastPartCountRef = useRef<number>(0);
+  // Track the last computed default zoom to detect when we need to adjust
+  const lastDefaultZoomRef = useRef<number>(0);
 
   // Compile and render function
   const compileAndRender = useCallback(async () => {
@@ -147,11 +190,10 @@ export function useOSMD({ containerRef, compiler }: UseOSMDOptions): UseOSMDRetu
 
         await osmdRef.current.load(xml);
 
-        // Adjust default zoom based on number of parts
-        const partCount = osmdRef.current.Sheet?.Parts?.length ?? 1;
-        if (partCount !== lastPartCountRef.current) {
-          lastPartCountRef.current = partCount;
-          const defaultZoom = getDefaultZoomForParts(partCount);
+        // Adjust default zoom based on number of parts and note density
+        const defaultZoom = getDefaultZoom(osmdRef.current.Sheet);
+        if (defaultZoom !== lastDefaultZoomRef.current) {
+          lastDefaultZoomRef.current = defaultZoom;
           setZoom(defaultZoom);
           osmdRef.current.Zoom = defaultZoom;
         } else {

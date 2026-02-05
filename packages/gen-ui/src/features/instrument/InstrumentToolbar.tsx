@@ -16,6 +16,13 @@ import {
 import { parseKeySignatureFromSource, getTransposedKeyInfo } from './utils';
 import type { Clef } from './types';
 import { PlaybackControls } from '@/features/playback/PlaybackControls';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 
 // Zoom and playback controls for the menubar
 interface ZoomPlaybackControlsProps {
