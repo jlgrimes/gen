@@ -35,7 +35,6 @@ import {
 import {
   SidebarProvider,
   SidebarInset,
-  SidebarTrigger,
   useSidebar,
 } from '@/components/ui/sidebar';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
@@ -397,7 +396,6 @@ export function GenApp({
           onOpenDocs={url ? handleOpenDocs : undefined}
         >
           <div className='flex items-center gap-2'>
-            <SidebarTrigger className='-ml-1' />
             {!isMobileOrTablet && (
               <ZoomPlaybackControls
                 onPlay={play}
