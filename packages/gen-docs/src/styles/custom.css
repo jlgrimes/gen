@@ -6,6 +6,12 @@
   --sl-color-accent-high: #0a0a0a;
 }
 
+:root[data-theme="dark"] {
+  --sl-color-accent: #e5e5e5;
+  --sl-color-accent-low: #262626;
+  --sl-color-accent-high: #fafafa;
+}
+
 pre code {
   font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
 }
