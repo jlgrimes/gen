@@ -369,10 +369,15 @@ export function useSyncController({
     };
   }, []);
 
-  // Reset sync state when playback stops
+  // Reset sync state when playback starts or stops
   useEffect(() => {
-    if (!isPlaying) {
-      lastSyncedMeasureRef.current = -1;
+    // Reset on start so first progress update scrolls to current position
+    // Reset on stop to clear state
+    lastSyncedMeasureRef.current = -1;
+    if (isPlaying) {
+      // Clear user scroll tracking so playback can scroll immediately
+      lastUserScrollRef.current = 0;
+    } else {
       setPlaybackHighlightLine(null);
     }
   }, [isPlaying]);
