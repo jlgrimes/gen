@@ -236,6 +236,119 @@ fn process_note_with_ties(
     }
 }
 
+/// Pending two-note tremolo information
+/// Stores the first note of a two-note tremolo pair while waiting for the second note
+struct PendingTremolo {
+    midi_note: u8,
+    display_midi: u8,
+    start_time: f64,
+    duration: f64,
+    strokes: u8,
+    velocity: u8,
+    measure_number: usize,
+    beat_in_measure: f64,
+    osmd_quarter_time: f64,
+    instrument: Option<String>,
+    source_span: Option<SourceSpan>,
+}
+
+/// Generate playback notes for a two-note tremolo (rapid alternation between two pitches)
+///
+/// The tremolo stroke count determines the subdivision:
+/// - 1 stroke = eighth note alternations
+/// - 2 strokes = sixteenth note alternations
+/// - 3 strokes = 32nd note alternations
+fn generate_tremolo_notes(
+    first: &PendingTremolo,
+    second_midi: u8,
+    second_display_midi: u8,
+    total_duration: f64,
+    note_index: &mut usize,
+    notes: &mut Vec<PlaybackNote>,
+    swing: Option<SwingType>,
+    part_idx: usize,
+    staff_idx: usize,
+) {
+    // Calculate alternation duration based on stroke count
+    // Strokes: 1 = eighths (0.5 beats), 2 = sixteenths (0.25 beats), 3 = 32nds (0.125 beats)
+    let alternation_duration = match first.strokes {
+        1 => 0.5,
+        2 => 0.25,
+        3 => 0.125,
+        _ => 0.25, // Default to sixteenths
+    };
+
+    // Calculate number of alternations that fit in the total duration
+    let num_alternations = (total_duration / alternation_duration).round() as usize;
+    let num_alternations = num_alternations.max(2); // At least 2 notes
+
+    // Adjust duration to evenly divide
+    let actual_duration = total_duration / num_alternations as f64;
+
+    let mut current_time = first.start_time;
+
+    for i in 0..num_alternations {
+        let is_first_pitch = i % 2 == 0;
+        let (midi, display_midi) = if is_first_pitch {
+            (first.midi_note, first.display_midi)
+        } else {
+            (second_midi, second_display_midi)
+        };
+
+        let swung_start_time = apply_swing(current_time, swing);
+        let beat_in_measure = first.beat_in_measure + (i as f64 * actual_duration);
+        let osmd_match_key = format!("{}_{}_{:.3}_{:.3}", part_idx, staff_idx, display_midi, first.osmd_quarter_time);
+
+        notes.push(PlaybackNote {
+            midi_note: midi,
+            display_midi_note: display_midi,
+            start_time: current_time,
+            swung_start_time,
+            duration: actual_duration,
+            audio_duration: actual_duration,
+            velocity: first.velocity,
+            note_index: *note_index,
+            measure_number: first.measure_number,
+            beat_in_measure,
+            osmd_timestamp: first.osmd_quarter_time,
+            osmd_match_key,
+            instrument: first.instrument.clone(),
+            source_span: first.source_span,
+        });
+
+        *note_index += 1;
+        current_time += actual_duration;
+    }
+}
+
+/// Check if a note has TremoloStart ornament and return stroke count if so
+fn get_tremolo_start(note: &Note) -> Option<u8> {
+    note.ornaments.iter().find_map(|o| {
+        if let Ornament::TremoloStart(strokes) = o { Some(*strokes) } else { None }
+    })
+}
+
+/// Check if a note has TremoloStop ornament and return stroke count if so
+fn get_tremolo_stop(note: &Note) -> Option<u8> {
+    note.ornaments.iter().find_map(|o| {
+        if let Ornament::TremoloStop(strokes) = o { Some(*strokes) } else { None }
+    })
+}
+
+/// Check if ornaments slice has TremoloStart and return stroke count if so
+fn get_ornament_tremolo_start(ornaments: &[Ornament]) -> Option<u8> {
+    ornaments.iter().find_map(|o| {
+        if let Ornament::TremoloStart(strokes) = o { Some(*strokes) } else { None }
+    })
+}
+
+/// Check if ornaments slice has TremoloStop and return stroke count if so
+fn get_ornament_tremolo_stop(ornaments: &[Ornament]) -> Option<u8> {
+    ornaments.iter().find_map(|o| {
+        if let Ornament::TremoloStop(strokes) = o { Some(*strokes) } else { None }
+    })
+}
+
 /// Apply swing timing to a note's start time.
 ///
 /// Swing delays off-beat notes to create a triplet feel. Standard jazz swing uses
@@ -546,6 +659,8 @@ pub fn generate_playback_data(
     let mut note_index = 0usize;
     // Track current velocity (persists until next dynamic marking)
     let mut current_velocity: u8 = 80; // Default to mf
+    // Track pending two-note tremolo (first note waiting for second)
+    let mut pending_tremolo: Option<PendingTremolo> = None;
 
     // Calculate conversion factor from time-signature beats to quarter-note beats for OSMD matching
     // For 12/8 (beat_type=8): eighth note = 1 TS beat = 0.5 quarter notes, so multiply by 0.5
@@ -617,29 +732,66 @@ pub fn generate_playback_data(
 
                     update_accidental_state(note, &mut accidental_state);
 
-                    // For single-part: base_octave_shift handles octave_shift in to_midi_note
-                    // Then playback adds additional_chromatic, display adds total_chromatic_offset
-                    // But display also needs clef_offset, so we need different base_octave_shift for display
-                    // Solution: use octave_shift for base, then add clef semitones to display offset
-                    let ctx = NoteContext {
-                        current_key: &current_key,
-                        accidental_state: &accidental_state,
-                        base_octave_shift: octave_shift,
-                        playback_semitone_offset: additional_chromatic as i16,
-                        display_semitone_offset: (clef_offset * 12 + total_chromatic_offset) as i16,
-                        current_time,
-                        measure_start_time,
-                        measure_number,
-                        osmd_quarter_time,
-                        duration,
-                        velocity: current_velocity,
-                        swing,
-                        part_idx: 0,
-                        staff_idx: 0,
-                        instrument: None,
-                        source_span: note.source_span,
-                    };
-                    process_note_with_ties(note, &ctx, &mut note_index, &mut notes, &mut pending_ties);
+                    // Calculate MIDI notes for this note
+                    let base_midi = note.to_midi_note(&current_key, octave_shift, &accidental_state);
+                    let midi_note = (base_midi as i16 + additional_chromatic as i16).clamp(0, 127) as u8;
+                    let display_midi = (base_midi as i16 + (clef_offset * 12 + total_chromatic_offset) as i16).clamp(0, 127) as u8;
+
+                    // Check for two-note tremolo
+                    if let Some(strokes) = get_tremolo_start(note) {
+                        // Start of two-note tremolo - store first note info
+                        let beat_in_measure = current_time - measure_start_time;
+                        pending_tremolo = Some(PendingTremolo {
+                            midi_note,
+                            display_midi,
+                            start_time: current_time,
+                            duration,
+                            strokes,
+                            velocity: current_velocity,
+                            measure_number,
+                            beat_in_measure,
+                            osmd_quarter_time,
+                            instrument: None,
+                            source_span: note.source_span,
+                        });
+                    } else if get_tremolo_stop(note).is_some() {
+                        // End of two-note tremolo - generate alternating notes
+                        if let Some(first) = pending_tremolo.take() {
+                            let total_duration = first.duration + duration;
+                            generate_tremolo_notes(
+                                &first,
+                                midi_note,
+                                display_midi,
+                                total_duration,
+                                &mut note_index,
+                                &mut notes,
+                                swing,
+                                0,
+                                0,
+                            );
+                        }
+                    } else {
+                        // Regular note processing
+                        let ctx = NoteContext {
+                            current_key: &current_key,
+                            accidental_state: &accidental_state,
+                            base_octave_shift: octave_shift,
+                            playback_semitone_offset: additional_chromatic as i16,
+                            display_semitone_offset: (clef_offset * 12 + total_chromatic_offset) as i16,
+                            current_time,
+                            measure_start_time,
+                            measure_number,
+                            osmd_quarter_time,
+                            duration,
+                            velocity: current_velocity,
+                            swing,
+                            part_idx: 0,
+                            staff_idx: 0,
+                            instrument: None,
+                            source_span: note.source_span,
+                        };
+                        process_note_with_ties(note, &ctx, &mut note_index, &mut notes, &mut pending_ties);
+                    }
                 }
                 Element::Rest { chord, source_span, .. } => {
                     // Handle chord symbol on rest if present
@@ -670,36 +822,83 @@ pub fn generate_playback_data(
                     });
                     note_index += 1;
                 }
-                Element::Chord { notes: chord_notes, dynamic, source_span, .. } => {
+                Element::Chord { notes: chord_notes, dynamic, ornaments, source_span, .. } => {
                     // Update velocity if this chord has a dynamic marking
                     if let Some(vel) = dynamic.to_velocity() {
                         current_velocity = vel;
                     }
 
-                    // Simultaneous notes - handle ties for each note in the chord
-                    // All notes in the chord share the chord's source_span
-                    for note in chord_notes {
-                        update_accidental_state(note, &mut accidental_state);
+                    // Check for two-note tremolo on the chord
+                    if let Some(strokes) = get_ornament_tremolo_start(ornaments) {
+                        // Start of two-note tremolo - store first chord's info (use first note's pitch)
+                        if let Some(first_note) = chord_notes.first() {
+                            update_accidental_state(first_note, &mut accidental_state);
+                            let base_midi = first_note.to_midi_note(&current_key, octave_shift, &accidental_state);
+                            let midi_note = (base_midi as i16 + additional_chromatic as i16).clamp(0, 127) as u8;
+                            let display_midi = (base_midi as i16 + (clef_offset * 12 + total_chromatic_offset) as i16).clamp(0, 127) as u8;
+                            let beat_in_measure = current_time - measure_start_time;
+                            pending_tremolo = Some(PendingTremolo {
+                                midi_note,
+                                display_midi,
+                                start_time: current_time,
+                                duration,
+                                strokes,
+                                velocity: current_velocity,
+                                measure_number,
+                                beat_in_measure,
+                                osmd_quarter_time,
+                                instrument: None,
+                                source_span: *source_span,
+                            });
+                        }
+                    } else if get_ornament_tremolo_stop(ornaments).is_some() {
+                        // End of two-note tremolo - generate alternating notes
+                        if let Some(first) = pending_tremolo.take() {
+                            if let Some(first_note) = chord_notes.first() {
+                                update_accidental_state(first_note, &mut accidental_state);
+                                let base_midi = first_note.to_midi_note(&current_key, octave_shift, &accidental_state);
+                                let midi_note = (base_midi as i16 + additional_chromatic as i16).clamp(0, 127) as u8;
+                                let display_midi = (base_midi as i16 + (clef_offset * 12 + total_chromatic_offset) as i16).clamp(0, 127) as u8;
+                                let total_duration = first.duration + duration;
+                                generate_tremolo_notes(
+                                    &first,
+                                    midi_note,
+                                    display_midi,
+                                    total_duration,
+                                    &mut note_index,
+                                    &mut notes,
+                                    swing,
+                                    0,
+                                    0,
+                                );
+                            }
+                        }
+                    } else {
+                        // Regular chord processing - handle ties for each note in the chord
+                        // All notes in the chord share the chord's source_span
+                        for note in chord_notes {
+                            update_accidental_state(note, &mut accidental_state);
 
-                        let ctx = NoteContext {
-                            current_key: &current_key,
-                            accidental_state: &accidental_state,
-                            base_octave_shift: octave_shift,
-                            playback_semitone_offset: additional_chromatic as i16,
-                            display_semitone_offset: (clef_offset * 12 + total_chromatic_offset) as i16,
-                            current_time,
-                            measure_start_time,
-                            measure_number,
-                            osmd_quarter_time,
-                            duration,
-                            velocity: current_velocity,
-                            swing,
-                            part_idx: 0,
-                            staff_idx: 0,
-                            instrument: None,
-                            source_span: *source_span,
-                        };
-                        process_note_with_ties(note, &ctx, &mut note_index, &mut notes, &mut pending_ties);
+                            let ctx = NoteContext {
+                                current_key: &current_key,
+                                accidental_state: &accidental_state,
+                                base_octave_shift: octave_shift,
+                                playback_semitone_offset: additional_chromatic as i16,
+                                display_semitone_offset: (clef_offset * 12 + total_chromatic_offset) as i16,
+                                current_time,
+                                measure_start_time,
+                                measure_number,
+                                osmd_quarter_time,
+                                duration,
+                                velocity: current_velocity,
+                                swing,
+                                part_idx: 0,
+                                staff_idx: 0,
+                                instrument: None,
+                                source_span: *source_span,
+                            };
+                            process_note_with_ties(note, &ctx, &mut note_index, &mut notes, &mut pending_ties);
+                        }
                     }
                 }
             }

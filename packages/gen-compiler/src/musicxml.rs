@@ -1806,7 +1806,17 @@ fn write_note<W: std::io::Write>(
             .unwrap();
     }
 
-    // Time modification for tuplets
+    // Check for two-note tremolo ornaments
+    let two_note_tremolo_start = note.ornaments.iter().find_map(|o| {
+        if let Ornament::TremoloStart(strokes) = o { Some(*strokes) } else { None }
+    });
+    let two_note_tremolo_stop = note.ornaments.iter().find_map(|o| {
+        if let Ornament::TremoloStop(strokes) = o { Some(*strokes) } else { None }
+    });
+    let is_two_note_tremolo = two_note_tremolo_start.is_some() || two_note_tremolo_stop.is_some();
+
+    // Time modification for tuplets OR two-note tremolo
+    // Two-note tremolo: each note is played as 2 in the time of 1 (alternating)
     if let Some(tuplet_info) = note.tuplet {
         writer
             .write_event(Event::Start(BytesStart::new("time-modification")))
@@ -1816,10 +1826,28 @@ fn write_note<W: std::io::Write>(
         writer
             .write_event(Event::End(BytesEnd::new("time-modification")))
             .unwrap();
+    } else if is_two_note_tremolo {
+        // Two-note tremolo requires time-modification: 2 notes in the time of 1
+        writer
+            .write_event(Event::Start(BytesStart::new("time-modification")))
+            .unwrap();
+        write_text_element(writer, "actual-notes", "2");
+        write_text_element(writer, "normal-notes", "1");
+        writer
+            .write_event(Event::End(BytesEnd::new("time-modification")))
+            .unwrap();
     }
 
     // Beam (for eighth notes and shorter)
-    match beam_state {
+    // Two-note tremolo forces beam begin/end regardless of normal beam state
+    let effective_beam_state = if two_note_tremolo_start.is_some() {
+        BeamState::Begin
+    } else if two_note_tremolo_stop.is_some() {
+        BeamState::End
+    } else {
+        beam_state
+    };
+    match effective_beam_state {
         BeamState::Begin => write_beam(writer, "begin"),
         BeamState::Continue => write_beam(writer, "continue"),
         BeamState::End => write_beam(writer, "end"),
@@ -2351,7 +2379,16 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
             }
         }
 
-        // Time modification for tuplets
+        // Check for two-note tremolo ornaments (on the chord)
+        let two_note_tremolo_start = ornaments.iter().find_map(|o| {
+            if let Ornament::TremoloStart(strokes) = o { Some(*strokes) } else { None }
+        });
+        let two_note_tremolo_stop = ornaments.iter().find_map(|o| {
+            if let Ornament::TremoloStop(strokes) = o { Some(*strokes) } else { None }
+        });
+        let is_two_note_tremolo = two_note_tremolo_start.is_some() || two_note_tremolo_stop.is_some();
+
+        // Time modification for tuplets OR two-note tremolo
         if let Some(tuplet_info) = tuplet {
             writer
                 .write_event(Event::Start(BytesStart::new("time-modification")))
@@ -2361,11 +2398,28 @@ fn write_chord_group_with_dynamic<W: std::io::Write>(
             writer
                 .write_event(Event::End(BytesEnd::new("time-modification")))
                 .unwrap();
+        } else if is_two_note_tremolo {
+            writer
+                .write_event(Event::Start(BytesStart::new("time-modification")))
+                .unwrap();
+            write_text_element(writer, "actual-notes", "2");
+            write_text_element(writer, "normal-notes", "1");
+            writer
+                .write_event(Event::End(BytesEnd::new("time-modification")))
+                .unwrap();
         }
 
         // Beam (only for eighth notes or shorter, only on first note of chord)
-        if is_first_note && (duration == Duration::Eighth || duration == Duration::Sixteenth || duration == Duration::ThirtySecond) {
-            match beam_state {
+        // Two-note tremolo forces beam begin/end
+        let effective_beam_state = if two_note_tremolo_start.is_some() {
+            BeamState::Begin
+        } else if two_note_tremolo_stop.is_some() {
+            BeamState::End
+        } else {
+            beam_state
+        };
+        if is_first_note && (duration == Duration::Eighth || duration == Duration::Sixteenth || duration == Duration::ThirtySecond || is_two_note_tremolo) {
+            match effective_beam_state {
                 BeamState::Begin => {
                     write_beam(writer, "begin");
                 }
@@ -4332,7 +4386,16 @@ fn write_note_with_staff<W: std::io::Write>(
             .unwrap();
     }
 
-    // Time modification for tuplets
+    // Check for two-note tremolo ornaments
+    let two_note_tremolo_start = note.ornaments.iter().find_map(|o| {
+        if let Ornament::TremoloStart(strokes) = o { Some(*strokes) } else { None }
+    });
+    let two_note_tremolo_stop = note.ornaments.iter().find_map(|o| {
+        if let Ornament::TremoloStop(strokes) = o { Some(*strokes) } else { None }
+    });
+    let is_two_note_tremolo = two_note_tremolo_start.is_some() || two_note_tremolo_stop.is_some();
+
+    // Time modification for tuplets OR two-note tremolo
     if let Some(tuplet_info) = note.tuplet {
         writer
             .write_event(Event::Start(BytesStart::new("time-modification")))
@@ -4342,10 +4405,26 @@ fn write_note_with_staff<W: std::io::Write>(
         writer
             .write_event(Event::End(BytesEnd::new("time-modification")))
             .unwrap();
+    } else if is_two_note_tremolo {
+        writer
+            .write_event(Event::Start(BytesStart::new("time-modification")))
+            .unwrap();
+        write_text_element(writer, "actual-notes", "2");
+        write_text_element(writer, "normal-notes", "1");
+        writer
+            .write_event(Event::End(BytesEnd::new("time-modification")))
+            .unwrap();
     }
 
-    // Beam
-    match beam_state {
+    // Beam - two-note tremolo forces beam begin/end
+    let effective_beam_state = if two_note_tremolo_start.is_some() {
+        BeamState::Begin
+    } else if two_note_tremolo_stop.is_some() {
+        BeamState::End
+    } else {
+        beam_state
+    };
+    match effective_beam_state {
         BeamState::Begin => write_beam(writer, "begin"),
         BeamState::Continue => write_beam(writer, "continue"),
         BeamState::End => write_beam(writer, "end"),
@@ -4676,7 +4755,16 @@ fn write_chord_group_with_staff<W: std::io::Write>(
                 .unwrap();
         }
 
-        // Time modification for tuplets
+        // Check for two-note tremolo ornaments (on the chord)
+        let two_note_tremolo_start = ornaments.iter().find_map(|o| {
+            if let Ornament::TremoloStart(strokes) = o { Some(*strokes) } else { None }
+        });
+        let two_note_tremolo_stop = ornaments.iter().find_map(|o| {
+            if let Ornament::TremoloStop(strokes) = o { Some(*strokes) } else { None }
+        });
+        let is_two_note_tremolo = two_note_tremolo_start.is_some() || two_note_tremolo_stop.is_some();
+
+        // Time modification for tuplets OR two-note tremolo
         if let Some(tuplet_info) = tuplet {
             writer
                 .write_event(Event::Start(BytesStart::new("time-modification")))
@@ -4686,11 +4774,28 @@ fn write_chord_group_with_staff<W: std::io::Write>(
             writer
                 .write_event(Event::End(BytesEnd::new("time-modification")))
                 .unwrap();
+        } else if is_two_note_tremolo {
+            writer
+                .write_event(Event::Start(BytesStart::new("time-modification")))
+                .unwrap();
+            write_text_element(writer, "actual-notes", "2");
+            write_text_element(writer, "normal-notes", "1");
+            writer
+                .write_event(Event::End(BytesEnd::new("time-modification")))
+                .unwrap();
         }
 
         // Beam (only on first note of chord)
-        if !is_chord_member {
-            match beam_state {
+        // Two-note tremolo forces beam begin/end
+        let effective_beam_state = if two_note_tremolo_start.is_some() {
+            BeamState::Begin
+        } else if two_note_tremolo_stop.is_some() {
+            BeamState::End
+        } else {
+            beam_state
+        };
+        if !is_chord_member || is_two_note_tremolo {
+            match effective_beam_state {
                 BeamState::Begin => write_beam(writer, "begin"),
                 BeamState::Continue => write_beam(writer, "continue"),
                 BeamState::End => write_beam(writer, "end"),

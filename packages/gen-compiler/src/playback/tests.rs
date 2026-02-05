@@ -1451,3 +1451,71 @@ tempo: 120
         assert!(note.instrument.is_none());
     }
 }
+
+#[test]
+fn test_bass_clarinet_transposition() {
+    // Bass clarinet sounds an octave + M2 lower than written
+    // Written ^C (C5, MIDI 72) should sound as Bb3 (MIDI 58)
+    let source = r#"@part:bass-clarinet  ^C
+---
+written-notation: transposed
+---"#;
+    
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+    
+    println!("\n=== Bass Clarinet Transposition Test ===");
+    for (i, note) in data.notes.iter().enumerate() {
+        println!(
+            "Note {}: midi_note={}, display_midi={}, instrument={:?}",
+            i, note.midi_note, note.display_midi_note, note.instrument
+        );
+    }
+    
+    // Bass clarinet transposition is -14 semitones
+    // Written ^C (72) should play as Bb3 (58)
+    assert_eq!(data.notes[0].midi_note, 58, "Written ^C on bass clarinet should sound as Bb3 (MIDI 58)");
+}
+
+#[test]
+fn test_star_wars_bass_clarinet() {
+    // Test the actual star wars bass clarinet line
+    let source = r#"@part:bass-clarinet  \sffz:^C+^C/ $/ $p
+---
+title: Star Wars
+time-signature: 4/4
+tempo: 108
+written-notation: transposed
+---"#;
+    
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+    
+    println!("\n=== Star Wars Bass Clarinet ===");
+    for (i, note) in data.notes.iter().enumerate() {
+        println!(
+            "Note {}: midi_note={}, display_midi={}, start={:.3}, duration={:.3}, audio_duration={:.3}",
+            i, note.midi_note, note.display_midi_note, note.start_time, note.duration, note.audio_duration
+        );
+    }
+}
+
+#[test]
+fn test_bass_clarinet_is_multi_part() {
+    let source = r#"@part:bass-clarinet  \sffz:^C+^C/ $/ $p
+---
+written-notation: transposed
+---"#;
+    
+    let score = crate::parse(source).unwrap();
+    println!("is_multi_part: {}", score.is_multi_part());
+    println!("parts.len: {}", score.parts.len());
+    if !score.parts.is_empty() {
+        println!("First part instrument: {:?}", score.parts[0].instrument);
+    }
+    
+    assert!(score.is_multi_part(), "Score should be recognized as multi-part");
+    assert_eq!(score.parts.len(), 1);
+}

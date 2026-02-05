@@ -3,6 +3,7 @@
 @part:oboe      \sffz:Bb+B/ $/ $p
 @part:clarinet  \sffz:^^C+^^C/ $/ $p
 @part:clarinet  \sffz:^C+^C/ $/ $p
+@part:bass-clarinet  \sffz:^C+^C/ $/ $p
 @part:bassoon   \sffz:_Bb+_B/ $/ $p
 @part:bassoon   \sffz:__Bb+__B/ $/ $p
 @part:horn      \sffz:(^F A)/ $/ F+[F F]/ [F F F]3/
@@ -20,6 +21,7 @@ $p* [C C C]3/
 $o
 $o
 $o
+$o
 F* ^C/ ^F ^[Eb E E]3/
 F* (F ^C)/ (F ^C) [(Bb F) (B F) (B F)]3/
 $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
@@ -33,6 +35,7 @@ F [F F F]3/ F/ $/ <~>[B% ^C ^D ^Eb ^F ^G ^A ^B]///
 Eb [E E E]3/ E/ $/ <~>[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
 _Bb [C C C]3/ C/ $/ <~>[A% Bb ^C ^Db ^Eb ^F ^G ^A]///
 $p* <~>[_B C D Eb F G A B]///
+$o
 $p $ [F F F]3/
 $p $ _[F F F]3/
 [^F ^F ^F]3/ ^F ^C [^C ^C ^C]3/
@@ -50,6 +53,7 @@ Bb [B B B]3/ B E%
 ^Bbo</~>
 ^^C/</~> $/ $ $p
 ^C/</~> $/ $ $p
+$o
 _[$ $ Bb/ B/]3 _Bp-
 _[$ $ Bb/ B/]3 _Bp-
 (^F F)/ $/ $ $p
@@ -60,6 +64,7 @@ F/ $/ $ $p
 [$ $ D/ D/]3 Dp-
 [$ $ __Bb/ __B/]3 __Bp-
 
+$o
 $o
 $o
 $o
@@ -80,6 +85,7 @@ $o
 $o
 $o
 $o
+$o
 $ _F $ _F
 $ _F $ _F
 $o
@@ -90,6 +96,7 @@ $ (Bb Ab) $ (^Eb B)
 $ Eb $ Ab
 $ _F $ _F
 
+$o
 $o
 $o
 $o
@@ -110,6 +117,7 @@ $o
 $o
 $o
 $o
+$o
 $ _F $ _F
 $ _F $ _F
 $o
@@ -125,6 +133,7 @@ $o
 $o
 $o
 <trem>^Do ^Go</trem>
+$o
 _[F F/ F/ F]3 _[Bb B B]3
 _[F F/ F/ F]3 __[Bb B B]3
 $o
@@ -140,6 +149,7 @@ $o
 $o
 ^^[D C# D]3 ^Bp+
 ^[F E F]3 ^Dp+
+$o
 $p _F/ $/ $
 $p _F/ $/ $
 $o
@@ -155,6 +165,7 @@ $o
 $o
 ^Bp+^B/ $/ $
 ^Dp+^D/ $/ $
+$o
 $o
 $o
 $o

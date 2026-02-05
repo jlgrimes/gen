@@ -1238,8 +1238,7 @@ impl Instrument {
             | Instrument::Trombone
             | Instrument::Tuba
             | Instrument::Cello
-            | Instrument::Bass
-            | Instrument::BassClarinet => Clef::Bass,
+            | Instrument::Bass => Clef::Bass,
             Instrument::Viola => Clef::Alto,
             _ => Clef::Treble,
         }
