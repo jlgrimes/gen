@@ -194,6 +194,38 @@ impl Parser {
         token
     }
 
+    /// Calculate source span from start position to current position.
+    /// Used for mapping playback notes back to source code for editor highlighting.
+    fn calculate_source_span(&self, start_line: usize, start_column: usize) -> Option<SourceSpan> {
+        // Get the current position (after parsing the element)
+        // The span goes from start to just before current token (or end of previous token)
+        let end_column = if let Some(t) = self.current() {
+            if t.line == start_line {
+                // Same line: span ends just before current token
+                t.column.saturating_sub(1).max(start_column)
+            } else {
+                // Different line: use a reasonable estimate for length
+                // For notes this is typically 1-4 characters
+                start_column + 1
+            }
+        } else {
+            // At end of tokens: estimate length
+            start_column + 1
+        };
+
+        let length = if end_column >= start_column {
+            end_column - start_column + 1
+        } else {
+            1 // Minimum length of 1
+        };
+
+        Some(SourceSpan {
+            line: start_line,
+            column: start_column,
+            length,
+        })
+    }
+
     fn skip_whitespace_and_newlines(&mut self) {
         while let Some(t) = self.current() {
             if t.token == Token::Whitespace || t.token == Token::Newline {
@@ -1595,7 +1627,7 @@ impl Parser {
 
                         Element::Note(note)
                     }
-                    Element::Rest { duration, dotted, dynamic, .. } => {
+                    Element::Rest { duration, dotted, dynamic, source_span, .. } => {
                         // If rest doesn't have explicit duration, use tuplet's default
                         let final_duration = if duration == Duration::Quarter {
                             tuplet_context.default_duration
@@ -1608,9 +1640,10 @@ impl Parser {
                             tuplet: Some(tuplet_info),
                             chord: None,
                             dynamic,
+                            source_span,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic, articulations, .. } => {
+                    Element::Chord { mut notes, duration, dotted, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic, articulations, source_span, .. } => {
                         // If chord doesn't have explicit duration, use tuplet's default
                         let final_duration = if duration == Duration::Quarter {
                             tuplet_context.default_duration
@@ -1635,6 +1668,7 @@ impl Parser {
                             pedal_stop,
                             dynamic,
                             articulations,
+                            source_span,
                         }
                     }
                 };
@@ -1663,7 +1697,7 @@ impl Parser {
 
                         Element::Note(note)
                     }
-                    Element::Rest { duration, dotted, tuplet, dynamic, .. } => {
+                    Element::Rest { duration, dotted, tuplet, dynamic, source_span, .. } => {
                         // If rest doesn't have explicit duration, use group's rhythm
                         let final_duration = if duration == Duration::Quarter && group_duration != Duration::Quarter {
                             group_duration
@@ -1681,9 +1715,10 @@ impl Parser {
                             tuplet,
                             chord: None,
                             dynamic,
+                            source_span,
                         }
                     }
-                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic, articulations } => {
+                    Element::Chord { mut notes, duration, dotted, tuplet, chord_annotation, slur_start, slur_stop, pedal_start, pedal_stop, dynamic, articulations, source_span } => {
                         // If chord doesn't have explicit duration, use group's rhythm
                         let final_duration = if duration == Duration::Quarter && group_duration != Duration::Quarter {
                             group_duration
@@ -1713,6 +1748,7 @@ impl Parser {
                             pedal_stop,
                             dynamic,
                             articulations,
+                            source_span,
                         }
                     }
                 };
@@ -1727,7 +1763,7 @@ impl Parser {
     /// group_octave_offset: octave modifier parsed before the parenthesis
     /// dynamic: dynamic marking parsed before the chord
     fn parse_chord_group(&mut self, group_octave_offset: i8, dynamic: DynamicMarking) -> Result<Element, GenError> {
-        let (line, column) = self
+        let (start_line, start_column) = self
             .current()
             .map(|t| (t.line, t.column))
             .unwrap_or((0, 0));
@@ -1748,8 +1784,8 @@ impl Parser {
             }
             if t.token == Token::Newline {
                 return Err(GenError::ParseError {
-                    line,
-                    column,
+                    line: start_line,
+                    column: start_column,
                     message: "Unexpected newline inside chord group".to_string(),
                 });
             }
@@ -1759,8 +1795,8 @@ impl Parser {
 
             // Parse note name
             let current = self.current().ok_or(GenError::ParseError {
-                line,
-                column,
+                line: start_line,
+                column: start_column,
                 message: "Expected note in chord group".to_string(),
             })?;
 
@@ -1787,6 +1823,7 @@ impl Parser {
                         chord: None,
                         dynamic: DynamicMarking::None,
                         articulations: Vec::new(),
+                        source_span: None, // Individual chord notes don't get spans; the chord does
                     };
 
                     // Apply group octave offset
@@ -1812,8 +1849,8 @@ impl Parser {
                 self.advance();
             } else {
                 return Err(GenError::ParseError {
-                    line,
-                    column,
+                    line: start_line,
+                    column: start_column,
                     message: "Expected closing parenthesis )".to_string(),
                 });
             }
@@ -1821,8 +1858,8 @@ impl Parser {
 
         if notes.is_empty() {
             return Err(GenError::ParseError {
-                line,
-                column,
+                line: start_line,
+                column: start_column,
                 message: "Chord group cannot be empty".to_string(),
             });
         }
@@ -1831,6 +1868,8 @@ impl Parser {
         let (duration, dotted) = self.parse_rhythm()?;
         // Parse articulations AFTER rhythm
         let articulations = self.parse_articulations();
+        // Calculate source span for the entire chord group
+        let source_span = self.calculate_source_span(start_line, start_column);
 
         Ok(Element::Chord {
             notes,
@@ -1844,6 +1883,7 @@ impl Parser {
             pedal_stop: false,
             dynamic,
             articulations,
+            source_span,
         })
     }
 
@@ -1852,7 +1892,7 @@ impl Parser {
     /// Examples: \ff ^C#/ (forte eighth C# up), \p _Bbp (piano half Bb down), C (quarter C)
     /// Dynamics are prefix tokens (\mf) and persist until the next dynamic marking
     fn parse_element(&mut self, tuplet_info: Option<TupletInfo>) -> Result<Element, GenError> {
-        let (line, column) = self
+        let (start_line, start_column) = self
             .current()
             .map(|t| (t.line, t.column))
             .unwrap_or((0, 0));
@@ -1865,8 +1905,8 @@ impl Parser {
 
         // Parse note or rest
         let current = self.current().ok_or(GenError::ParseError {
-            line,
-            column,
+            line: start_line,
+            column: start_column,
             message: "Expected note or rest".to_string(),
         })?;
 
@@ -1875,7 +1915,9 @@ impl Parser {
                 self.advance();
                 // Parse rhythm suffix
                 let (duration, dotted) = self.parse_rhythm()?;
-                Ok(Element::Rest { duration, dotted, tuplet: tuplet_info, chord: None, dynamic })
+                // Calculate source span
+                let source_span = self.calculate_source_span(start_line, start_column);
+                Ok(Element::Rest { duration, dotted, tuplet: tuplet_info, chord: None, dynamic, source_span })
             }
             Token::NoteA | Token::NoteB | Token::NoteC | Token::NoteD | Token::NoteE
             | Token::NoteF | Token::NoteG => {
@@ -1886,6 +1928,8 @@ impl Parser {
                 let (duration, dotted) = self.parse_rhythm()?;
                 // Parse articulations (after rhythm)
                 let articulations = self.parse_articulations();
+                // Calculate source span
+                let source_span = self.calculate_source_span(start_line, start_column);
 
                 Ok(Element::Note(Note {
                     name,
@@ -1903,6 +1947,7 @@ impl Parser {
                     chord: None,
                     dynamic,
                     articulations,
+                    source_span,
                 }))
             }
             _ => Err(GenError::ParseError {

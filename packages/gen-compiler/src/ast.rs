@@ -70,8 +70,21 @@
 //! - `musicxml` - Generates MusicXML from these types
 //! - `lib` - Uses these types for playback data generation
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+/// Source position span for a note or element in the Gen source code.
+/// Used to map playback notes back to their source text for highlighting.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceSpan {
+    /// 1-indexed line number in the source
+    pub line: usize,
+    /// 1-indexed column number (start of the element)
+    pub column: usize,
+    /// Length in characters (for highlighting the full element)
+    pub length: usize,
+}
 
 /// Time signature symbol for common/cut time display
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
@@ -790,6 +803,7 @@ pub struct Note {
     pub chord: Option<ChordAnnotation>,  // Optional chord symbol with independent duration
     pub dynamic: DynamicMarking,  // Dynamic marking (pp, p, mp, mf, f, ff)
     pub articulations: Vec<Articulation>,  // Articulations (staccato, accent, tenuto, marcato)
+    pub source_span: Option<SourceSpan>,  // Source position for editor highlighting during playback
 }
 
 impl Note {
@@ -919,6 +933,7 @@ impl Note {
             chord: self.chord.clone(),
             dynamic: self.dynamic,
             articulations: self.articulations.clone(),
+            source_span: self.source_span,
         }
     }
 }
@@ -927,7 +942,7 @@ impl Note {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Element {
     Note(Note),
-    Rest { duration: Duration, dotted: bool, tuplet: Option<TupletInfo>, chord: Option<ChordAnnotation>, dynamic: DynamicMarking },
+    Rest { duration: Duration, dotted: bool, tuplet: Option<TupletInfo>, chord: Option<ChordAnnotation>, dynamic: DynamicMarking, source_span: Option<SourceSpan> },
     /// Simultaneous notes (chord voicing) - all notes play at the same time
     Chord {
         notes: Vec<Note>,
@@ -941,6 +956,7 @@ pub enum Element {
         pedal_stop: bool,
         dynamic: DynamicMarking,
         articulations: Vec<Articulation>,
+        source_span: Option<SourceSpan>,
     },
 }
 

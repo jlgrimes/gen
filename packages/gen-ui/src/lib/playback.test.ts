@@ -19,6 +19,7 @@ function createMockNote(overrides: Partial<PlaybackNote> = {}): PlaybackNote {
     startTime: 0,
     swungStartTime: 0,
     duration: 1,
+    audioDuration: 1,
     velocity: 80,
     noteIndex: 0,
     measureNumber: 1,

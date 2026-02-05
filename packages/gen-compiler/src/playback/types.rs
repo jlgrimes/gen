@@ -2,6 +2,7 @@
 //!
 //! This module defines the types used for MIDI playback and visual note highlighting.
 
+use crate::ast::SourceSpan;
 use serde::Serialize;
 
 /// Tie type for notes
@@ -56,6 +57,9 @@ pub struct PlaybackNote {
     /// Start time with swing applied (same as start_time for triplets, swung for regular notes)
     pub swung_start_time: f64,
     pub duration: f64,
+    /// Duration for audio playback in beats. For tied notes, this is the combined duration
+    /// on the first note and 0 on continuation notes. For regular notes, equals `duration`.
+    pub audio_duration: f64,
     /// MIDI velocity (0-127) derived from dynamic markings. Defaults to 80 (mf).
     pub velocity: u8,
     pub note_index: usize,
@@ -65,6 +69,9 @@ pub struct PlaybackNote {
     pub osmd_match_key: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instrument: Option<String>,
+    /// Source position in the Gen source code for editor highlighting during playback
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source_span: Option<SourceSpan>,
 }
 
 /// Playback data for a chord (multiple notes played simultaneously)

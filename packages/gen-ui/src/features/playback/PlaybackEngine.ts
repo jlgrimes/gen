@@ -278,30 +278,33 @@ export class PlaybackEngine {
 
         if (startSeconds > targetSeconds) break;
 
-        const endBeat = startBeat + note.duration;
-        const endSeconds = beatToSeconds(endBeat, data.tempo, tempoChanges);
-        const durationInSeconds = endSeconds - startSeconds;
+        // Skip tied continuation notes (audioDuration === 0) - they're for visual highlighting only
+        if (note.audioDuration > 0) {
+          const endBeat = startBeat + note.audioDuration;
+          const endSeconds = beatToSeconds(endBeat, data.tempo, tempoChanges);
+          const durationInSeconds = endSeconds - startSeconds;
 
-        const absoluteTime = this.startTime + startBuffer + startSeconds;
+          const absoluteTime = this.startTime + startBuffer + startSeconds;
 
-        // Only schedule if not already passed
-        if (absoluteTime > currentTime) {
-          const noteName = midiToNoteName(note.midiNote);
+          // Only schedule if not already passed
+          if (absoluteTime > currentTime) {
+            const noteName = midiToNoteName(note.midiNote);
 
-          let instrument: any;
-          if (note.instrument) {
-            instrument = this.instruments.get(note.instrument);
-            if (!instrument) {
+            let instrument: any;
+            if (note.instrument) {
+              instrument = this.instruments.get(note.instrument);
+              if (!instrument) {
+                instrument = this.defaultInstrument || pianoInstrument;
+              }
+            } else {
               instrument = this.defaultInstrument || pianoInstrument;
             }
-          } else {
-            instrument = this.defaultInstrument || pianoInstrument;
+
+            const velocity = note.velocity ?? 80;
+            const gain = Math.pow(velocity / 127, 0.7);
+
+            instrument.play(noteName, absoluteTime, { duration: durationInSeconds, gain });
           }
-
-          const velocity = note.velocity ?? 80;
-          const gain = Math.pow(velocity / 127, 0.7);
-
-          instrument.play(noteName, absoluteTime, { duration: durationInSeconds, gain });
         }
 
         this.nextNoteIndex++;

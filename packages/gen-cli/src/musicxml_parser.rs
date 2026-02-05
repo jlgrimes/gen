@@ -491,6 +491,7 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                                     tuplet: note_tuplet,
                                     chord: None,
                                     dynamic: note_dynamic,
+                                    source_span: None,
                                 };
                                 add_element_to_voice(
                                     &mut current_elements,
@@ -524,6 +525,7 @@ pub fn parse_musicxml<R: BufRead>(reader: R) -> Result<Score> {
                                     chord: None,
                                     dynamic: note_dynamic,
                                     articulations: Vec::new(),
+                                    source_span: None,
                                 };
 
                                 if note_is_chord {
@@ -793,6 +795,7 @@ fn create_chord_element(
             pedal_stop: false,
             dynamic: first.dynamic,
             articulations: Vec::new(),
+            source_span: None,
         })
     } else {
         None

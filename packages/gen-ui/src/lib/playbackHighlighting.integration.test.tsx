@@ -20,6 +20,7 @@ function createNote(midiNote: number, startTime: number, duration = 1.0, partIdx
     startTime,
     swungStartTime: startTime,
     duration,
+    audioDuration: duration,
     velocity: 80,
     noteIndex: 0,
     measureNumber: 1,

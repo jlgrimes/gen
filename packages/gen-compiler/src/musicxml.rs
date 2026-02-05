@@ -1503,6 +1503,7 @@ fn write_element<W: std::io::Write>(
             tuplet,
             chord,
             dynamic,
+            ..
         } => {
             // Write harmony before rest if chord symbol exists
             if let Some(ref chord_ann) = chord {
@@ -1523,6 +1524,7 @@ fn write_element<W: std::io::Write>(
             pedal_stop,
             dynamic,
             articulations,
+            ..
         } => {
             // Write pedal start direction if this chord starts a pedal
             if *pedal_start {
@@ -1578,6 +1580,7 @@ fn write_element_with_staff<W: std::io::Write>(
             tuplet,
             chord,
             dynamic,
+            ..
         } => {
             // Write harmony before rest if chord symbol exists
             if let Some(ref chord_ann) = chord {
@@ -1598,6 +1601,7 @@ fn write_element_with_staff<W: std::io::Write>(
             pedal_stop,
             dynamic,
             articulations,
+            ..
         } => {
             // Write pedal start direction if this chord starts a pedal
             // For grand staff, pedal goes on staff 2 (bass clef)

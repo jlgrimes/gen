@@ -43,12 +43,20 @@ export interface FileAdapter {
   savePdf(data: Uint8Array, suggestedName: string): Promise<void>;
 }
 
+// Source position for editor highlighting during playback
+export interface SourceSpan {
+  line: number;    // 1-indexed line number
+  column: number;  // 1-indexed column number
+  length: number;  // Length in characters
+}
+
 export interface PlaybackNote {
   midiNote: number;         // Concert pitch (for audio playback)
   displayMidiNote: number;  // Display pitch (transposed, for matching with sheet music)
   startTime: number;        // Actual playback start time in beats (with triplet calculations)
   swungStartTime: number;   // Start time with swing applied (same as startTime for non-swung notes)
-  duration: number;         // Actual playback duration in beats (with triplet calculations)
+  duration: number;         // Visual duration in beats (for highlighting)
+  audioDuration: number;    // Audio duration in beats (extended for tie starts, 0 for continuations)
   velocity: number;         // MIDI velocity (0-127) from dynamics, persists until next dynamic marking
   noteIndex: number;        // Sequential index (0, 1, 2, ...) for matching with OSMD note order
   measureNumber: number;    // Which measure this note is in (1-indexed)
@@ -56,6 +64,7 @@ export interface PlaybackNote {
   osmdTimestamp: number;    // OSMD's display timestamp (different from startTime for triplets)
   osmdMatchKey: string;     // Pre-computed key for matching with OSMD: "{osmd_midi}_{osmdTimestamp}"
   instrument?: string;      // Soundfont instrument ID for multi-part scores (e.g., "trumpet", "trombone")
+  sourceSpan?: SourceSpan;  // Source position in Gen code for editor highlighting during playback
 }
 
 export interface PlaybackChord {

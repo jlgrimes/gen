@@ -37,6 +37,13 @@ export interface FileAdapter {
   savePdf(data: Uint8Array, suggestedName: string): Promise<void>;
 }
 
+// Source position for editor highlighting during playback
+export interface SourceSpan {
+  line: number;    // 1-indexed line number
+  column: number;  // 1-indexed column number
+  length: number;  // Length in characters
+}
+
 // Playback types
 export interface PlaybackNote {
   midiNote: number;
@@ -44,6 +51,8 @@ export interface PlaybackNote {
   startTime: number;
   swungStartTime: number;
   duration: number;
+  /** Duration for audio playback. For tied notes, first note has combined duration, continuations have 0. */
+  audioDuration: number;
   velocity: number;
   noteIndex: number;
   measureNumber: number;
@@ -51,6 +60,8 @@ export interface PlaybackNote {
   osmdTimestamp: number;
   osmdMatchKey: string;
   instrument?: string;
+  /** Source position in the Gen source code for editor highlighting during playback */
+  sourceSpan?: SourceSpan;
 }
 
 export interface PlaybackChord {

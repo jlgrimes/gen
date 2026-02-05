@@ -27,6 +27,7 @@ const mockPlaybackData = {
       startTime: 0,
       swungStartTime: 0,
       duration: 4,
+      audioDuration: 4,
       velocity: 80,
       noteIndex: 0,
       measureNumber: 1,

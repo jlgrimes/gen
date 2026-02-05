@@ -5,7 +5,7 @@ import * as monaco from 'monaco-editor';
 import { Registry } from 'monaco-textmate';
 import { wireTmGrammars } from 'monaco-editor-textmate';
 import { loadWASM } from 'onigasm';
-import type { CompileError, InstrumentGroup } from '@/adapters/types';
+import type { CompileError, InstrumentGroup, SourceSpan } from '@/adapters/types';
 
 // Import grammar as raw JSON
 import genGrammar from '../../../../../grammar/gen.tmLanguage.json';
@@ -27,6 +27,11 @@ function injectMonacoStyles() {
       background-color: rgba(59, 130, 246, 0.5);
       width: 3px !important;
       margin-left: 3px;
+    }
+    /* Per-note highlighting during playback */
+    .playback-note-highlight {
+      background-color: rgba(59, 130, 246, 0.45) !important;
+      border-radius: 2px;
     }
   `;
   document.head.appendChild(style);
@@ -99,8 +104,10 @@ interface GenMonacoEditorProps {
   onCursorLineChange?: (line: number) => void;
   /** Ref to expose the Monaco editor instance for external cursor control */
   editorInstanceRef?: React.MutableRefObject<monaco.editor.IStandaloneCodeEditor | null>;
-  /** Line to highlight during playback (doesn't move cursor) */
-  playbackHighlightLine?: number | null;
+  /** Lines to highlight during playback (doesn't move cursor) - can be multiple for multi-line measures */
+  playbackHighlightLines?: number[];
+  /** Source spans of notes to highlight during playback */
+  playbackHighlightNotes?: SourceSpan[];
 }
 
 export function GenMonacoEditor({
@@ -114,13 +121,15 @@ export function GenMonacoEditor({
   autoFocus = false,
   onCursorLineChange,
   editorInstanceRef,
-  playbackHighlightLine,
+  playbackHighlightLines,
+  playbackHighlightNotes,
 }: GenMonacoEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const valueRef = useRef(value);
   const isInternalChange = useRef(false);
   const onCursorLineChangeRef = useRef(onCursorLineChange);
+  const noteHighlightDecorationsRef = useRef<string[]>([]);
   const playbackHighlightDecorationsRef = useRef<string[]>([]);
 
   // Keep callback ref updated
@@ -262,30 +271,62 @@ export function GenMonacoEditor({
     }
   }, [error]);
 
-  // Update playback highlight decoration
+  // Update playback line highlight decorations (can be multiple lines)
   useEffect(() => {
     const editor = editorRef.current;
     if (!editor) return;
 
     const newDecorations: monaco.editor.IModelDeltaDecoration[] = [];
 
-    if (playbackHighlightLine && playbackHighlightLine >= 1) {
-      newDecorations.push({
-        range: new monaco.Range(playbackHighlightLine, 1, playbackHighlightLine, 1),
-        options: {
-          isWholeLine: true,
-          linesDecorationsClassName: 'playback-highlight-gutter',
-          className: 'playback-highlight-line',
-        },
-      });
-      console.log('[Gen] Setting playback highlight on line', playbackHighlightLine);
+    if (playbackHighlightLines && playbackHighlightLines.length > 0) {
+      for (const line of playbackHighlightLines) {
+        if (line >= 1) {
+          newDecorations.push({
+            range: new monaco.Range(line, 1, line, 1),
+            options: {
+              isWholeLine: true,
+              linesDecorationsClassName: 'playback-highlight-gutter',
+              className: 'playback-highlight-line',
+            },
+          });
+        }
+      }
     }
 
     playbackHighlightDecorationsRef.current = editor.deltaDecorations(
       playbackHighlightDecorationsRef.current,
       newDecorations
     );
-  }, [playbackHighlightLine]);
+  }, [playbackHighlightLines]);
+
+  // Update per-note highlight decorations
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor) return;
+
+    const newDecorations: monaco.editor.IModelDeltaDecoration[] = [];
+
+    if (playbackHighlightNotes && playbackHighlightNotes.length > 0) {
+      for (const span of playbackHighlightNotes) {
+        newDecorations.push({
+          range: new monaco.Range(
+            span.line,
+            span.column,
+            span.line,
+            span.column + span.length
+          ),
+          options: {
+            inlineClassName: 'playback-note-highlight',
+          },
+        });
+      }
+    }
+
+    noteHighlightDecorationsRef.current = editor.deltaDecorations(
+      noteHighlightDecorationsRef.current,
+      newDecorations
+    );
+  }, [playbackHighlightNotes]);
 
   return (
     <div

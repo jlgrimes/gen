@@ -8,6 +8,8 @@ import { useDocumentStore } from '@/features/document';
 import { usePlaybackStore } from '@/features/playback';
 import { useMeasurePosition } from '@/features/scroll';
 import { DEFAULT_SYNC_CONFIG } from './types';
+import { NoteTimingIndex } from '@/lib/noteTimingIndex';
+import type { SourceSpan } from '@/types';
 
 interface UseSyncControllerOptions {
   osmd: OpenSheetMusicDisplay | null;
@@ -31,8 +33,11 @@ interface UseSyncControllerReturn {
   syncToMeasure: (measureIndex: number) => void;
   syncToBeat: (beat: number) => void;
 
-  // Playback highlight - shows current playing line without moving cursor
-  playbackHighlightLine: number | null;
+  // Playback highlight - shows current playing lines without moving cursor (can be multiple for multi-line measures)
+  playbackHighlightLines: number[];
+
+  // Per-note highlight - source spans of currently playing notes
+  playbackHighlightNotes: SourceSpan[];
 }
 
 export function useSyncController({
@@ -63,8 +68,17 @@ export function useSyncController({
   const lastSyncedMeasureRef = useRef<number>(-1);
   const lastUserScrollRef = useRef<number>(0);
 
-  // Playback highlight line - shows current playing line without moving cursor
-  const [playbackHighlightLine, setPlaybackHighlightLine] = useState<number | null>(null);
+  // Playback highlight lines - shows current playing lines without moving cursor (derived from active notes)
+  const [playbackHighlightLines, setPlaybackHighlightLines] = useState<number[]>([]);
+
+  // Per-note highlight - source spans of currently playing notes
+  const [playbackHighlightNotes, setPlaybackHighlightNotes] = useState<SourceSpan[]>([]);
+
+  // Build note timing index for efficient per-note lookup during playback
+  const noteTimingIndex = useMemo(() => {
+    if (!playbackData?.notes.length) return null;
+    return new NoteTimingIndex(playbackData.notes);
+  }, [playbackData]);
 
   // Build reverse mapping: measure (0-indexed) → line (1-indexed)
   const measureToLine = useMemo(() => {
@@ -81,15 +95,16 @@ export function useSyncController({
     return map;
   }, [lineToMeasure]);
 
+  // Pre-sort notes by start time (only when playback data changes)
+  const sortedNotes = useMemo(() => {
+    if (!playbackData?.notes.length) return [];
+    return [...playbackData.notes].sort((a, b) => a.startTime - b.startTime);
+  }, [playbackData]);
+
   // Convert beat to measure index using playback data
   const beatToMeasure = useCallback(
     (beat: number): number => {
-      if (!playbackData?.notes.length) return 0;
-
-      // Sort notes by start time for binary search
-      const sortedNotes = [...playbackData.notes].sort(
-        (a, b) => a.startTime - b.startTime
-      );
+      if (!sortedNotes.length) return 0;
 
       // Find the note that contains this beat or the last note before it
       let result = sortedNotes[0];
@@ -103,7 +118,7 @@ export function useSyncController({
 
       return result.measureNumber - 1; // Convert 1-indexed to 0-indexed
     },
-    [playbackData]
+    [sortedNotes]
   );
 
   // Convert measure to beat using playback data
@@ -246,7 +261,7 @@ export function useSyncController({
     ]
   );
 
-  // Handle playback progress - syncs sheet + editor
+  // Handle playback progress - syncs sheet + editor + per-note highlights
   const handlePlaybackProgress = useCallback(
     (beat: number) => {
       const now = performance.now();
@@ -257,23 +272,28 @@ export function useSyncController({
       }
       lastPlaybackUpdateRef.current = now;
 
-      // Calculate current measure
+      // Update per-note highlights and line highlights (both derived from active notes)
+      if (editorFollowsPlayback && noteTimingIndex) {
+        const activeNotes = noteTimingIndex.getActiveNotes(beat);
+        const spans = activeNotes
+          .map(n => n.sourceSpan)
+          .filter((span): span is SourceSpan => span !== undefined);
+        setPlaybackHighlightNotes(spans);
+
+        // Derive unique lines from active notes' source spans
+        const uniqueLines = [...new Set(spans.map(s => s.line))].sort((a, b) => a - b);
+        setPlaybackHighlightLines(uniqueLines);
+      }
+
+      // Calculate current measure for sheet music scrolling
       const measureIndex = beatToMeasure(beat);
 
-      // Skip if same measure (optimization)
+      // Skip measure-based updates if same measure (optimization for scrolling only)
       if (measureIndex === lastSyncedMeasureRef.current) return;
 
       // Sync sheet music
       if (sheetFollowsPlayback) {
         scrollToMeasure(measureIndex, 'instant');
-      }
-
-      // Update playback highlight line (instead of moving cursor)
-      if (editorFollowsPlayback) {
-        const line = measureToLine.get(measureIndex);
-        if (line !== undefined) {
-          setPlaybackHighlightLine(line);
-        }
       }
 
       lastSyncedMeasureRef.current = measureIndex;
@@ -287,6 +307,7 @@ export function useSyncController({
       scrollToMeasure,
       moveEditorCursor,
       measureToLine,
+      noteTimingIndex,
     ]
   );
 
@@ -378,7 +399,8 @@ export function useSyncController({
       // Clear user scroll tracking so playback can scroll immediately
       lastUserScrollRef.current = 0;
     } else {
-      setPlaybackHighlightLine(null);
+      setPlaybackHighlightLines([]);
+      setPlaybackHighlightNotes([]);
     }
   }, [isPlaying]);
 
@@ -388,6 +410,7 @@ export function useSyncController({
     handlePlaybackProgress,
     syncToMeasure,
     syncToBeat,
-    playbackHighlightLine,
+    playbackHighlightLines,
+    playbackHighlightNotes,
   };
 }

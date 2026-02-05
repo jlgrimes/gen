@@ -103,6 +103,8 @@ struct NoteContext<'a> {
     /// Staff index within the part (0 for single-staff or treble, 1 for bass)
     staff_idx: usize,
     instrument: Option<String>,
+    /// Source position for editor highlighting during playback
+    source_span: Option<SourceSpan>,
 }
 
 /// Process a note and handle tie logic.
@@ -144,7 +146,7 @@ fn process_note_with_ties(
     let tie_key: TieKey = (ctx.part_idx, ctx.staff_idx, midi_note);
 
     if note.tie_start && !note.tie_stop {
-        // Start of a tied group - create note and track it
+        // Start of a tied group - create note and track it for duration extension
         let note_idx = notes.len();
         notes.push(PlaybackNote {
             midi_note,
@@ -152,6 +154,7 @@ fn process_note_with_ties(
             start_time: ctx.current_time,
             swung_start_time,
             duration: ctx.duration,
+            audio_duration: ctx.duration, // Will be extended as we process tied notes
             velocity: ctx.velocity,
             note_index: *note_index,
             measure_number: ctx.measure_number,
@@ -159,19 +162,56 @@ fn process_note_with_ties(
             osmd_timestamp: ctx.osmd_quarter_time,
             osmd_match_key,
             instrument: ctx.instrument.clone(),
+            source_span: ctx.source_span,
         });
         *note_index += 1;
         pending_ties.insert(tie_key, (note_idx, ctx.duration));
     } else if note.tie_stop && note.tie_start {
-        // Middle of a tied group - extend the first note's duration
+        // Middle of a tied group - create visual-only note and extend first note's audio_duration
+        notes.push(PlaybackNote {
+            midi_note,
+            display_midi_note: display_midi,
+            start_time: ctx.current_time,
+            swung_start_time,
+            duration: ctx.duration,
+            audio_duration: 0.0, // No audio - first note plays the combined duration
+            velocity: ctx.velocity,
+            note_index: *note_index,
+            measure_number: ctx.measure_number,
+            beat_in_measure,
+            osmd_timestamp: ctx.osmd_quarter_time,
+            osmd_match_key,
+            instrument: ctx.instrument.clone(),
+            source_span: ctx.source_span,
+        });
+        *note_index += 1;
+        // Extend first note's audio_duration
         if let Some((idx, accumulated)) = pending_ties.get(&tie_key).copied() {
-            notes[idx].duration = accumulated + ctx.duration;
+            notes[idx].audio_duration = accumulated + ctx.duration;
             pending_ties.insert(tie_key, (idx, accumulated + ctx.duration));
         }
     } else if note.tie_stop && !note.tie_start {
-        // End of a tied group - extend the first note's duration
+        // End of a tied group - create visual-only note and extend first note's audio_duration
+        notes.push(PlaybackNote {
+            midi_note,
+            display_midi_note: display_midi,
+            start_time: ctx.current_time,
+            swung_start_time,
+            duration: ctx.duration,
+            audio_duration: 0.0, // No audio - first note plays the combined duration
+            velocity: ctx.velocity,
+            note_index: *note_index,
+            measure_number: ctx.measure_number,
+            beat_in_measure,
+            osmd_timestamp: ctx.osmd_quarter_time,
+            osmd_match_key,
+            instrument: ctx.instrument.clone(),
+            source_span: ctx.source_span,
+        });
+        *note_index += 1;
+        // Extend first note's audio_duration
         if let Some((idx, accumulated)) = pending_ties.remove(&tie_key) {
-            notes[idx].duration = accumulated + ctx.duration;
+            notes[idx].audio_duration = accumulated + ctx.duration;
         }
     } else {
         // Regular note (not tied)
@@ -181,6 +221,7 @@ fn process_note_with_ties(
             start_time: ctx.current_time,
             swung_start_time,
             duration: ctx.duration,
+            audio_duration: ctx.duration, // Same as visual duration
             velocity: ctx.velocity,
             note_index: *note_index,
             measure_number: ctx.measure_number,
@@ -188,6 +229,7 @@ fn process_note_with_ties(
             osmd_timestamp: ctx.osmd_quarter_time,
             osmd_match_key,
             instrument: ctx.instrument.clone(),
+            source_span: ctx.source_span,
         });
         *note_index += 1;
         pending_ties.remove(&tie_key);
@@ -595,6 +637,7 @@ pub fn generate_playback_data(
                         part_idx: 0,
                         staff_idx: 0,
                         instrument: None,
+                        source_span: note.source_span,
                     };
                     process_note_with_ties(note, &ctx, &mut note_index, &mut notes, &mut pending_ties);
                 }
@@ -606,13 +649,14 @@ pub fn generate_playback_data(
                     // Rests just advance time, clear any pending ties for this staff
                     clear_ties_for_staff(&mut pending_ties, 0, 0);
                 }
-                Element::Chord { notes: chord_notes, dynamic, .. } => {
+                Element::Chord { notes: chord_notes, dynamic, source_span, .. } => {
                     // Update velocity if this chord has a dynamic marking
                     if let Some(vel) = dynamic.to_velocity() {
                         current_velocity = vel;
                     }
 
                     // Simultaneous notes - handle ties for each note in the chord
+                    // All notes in the chord share the chord's source_span
                     for note in chord_notes {
                         update_accidental_state(note, &mut accidental_state);
 
@@ -632,6 +676,7 @@ pub fn generate_playback_data(
                             part_idx: 0,
                             staff_idx: 0,
                             instrument: None,
+                            source_span: *source_span,
                         };
                         process_note_with_ties(note, &ctx, &mut note_index, &mut notes, &mut pending_ties);
                     }
@@ -797,6 +842,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                     part_idx,
                                     staff_idx: 0,
                                     instrument: Some(instrument_id.clone()),
+                                    source_span: note.source_span,
                                 };
                                 process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
                             }
@@ -807,7 +853,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 // Only clear ties for treble staff (staff_idx 0), not bass
                                 clear_ties_for_staff(&mut pending_ties, part_idx, 0);
                             }
-                            Element::Chord { notes: chord_notes, dynamic, .. } => {
+                            Element::Chord { notes: chord_notes, dynamic, source_span, .. } => {
                                 if let Some(vel) = dynamic.to_velocity() {
                                     current_velocity = vel;
                                 }
@@ -829,6 +875,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                         part_idx,
                                         staff_idx: 0,
                                         instrument: Some(instrument_id.clone()),
+                                        source_span: *source_span,
                                     };
                                     process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
                                 }
@@ -885,6 +932,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                     part_idx,
                                     staff_idx: 1, // Second staff (bass)
                                     instrument: Some(instrument_id.clone()),
+                                    source_span: note.source_span,
                                 };
                                 process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
                             }
@@ -895,7 +943,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 // Only clear ties for bass staff (staff_idx 1), not treble
                                 clear_ties_for_staff(&mut pending_ties, part_idx, 1);
                             }
-                            Element::Chord { notes: chord_notes, dynamic, .. } => {
+                            Element::Chord { notes: chord_notes, dynamic, source_span, .. } => {
                                 if let Some(vel) = dynamic.to_velocity() {
                                     current_velocity = vel;
                                 }
@@ -919,6 +967,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                         part_idx,
                                         staff_idx: 1, // Second staff (bass)
                                         instrument: Some(instrument_id.clone()),
+                                        source_span: *source_span,
                                     };
                                     process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
                                 }
@@ -977,6 +1026,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             part_idx,
                             staff_idx: 0,
                             instrument: Some(instrument_id.clone()),
+                            source_span: note.source_span,
                         };
                         process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
                     }
@@ -988,7 +1038,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         // Clear ties for this part's staff
                         clear_ties_for_staff(&mut pending_ties, part_idx, 0);
                     }
-                    Element::Chord { notes: chord_notes, dynamic, .. } => {
+                    Element::Chord { notes: chord_notes, dynamic, source_span, .. } => {
                         // Update velocity if this chord has a dynamic marking
                         if let Some(vel) = dynamic.to_velocity() {
                             current_velocity = vel;
@@ -1014,6 +1064,7 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                                 part_idx,
                                 staff_idx: 0,
                                 instrument: Some(instrument_id.clone()),
+                                source_span: *source_span,
                             };
                             process_note_with_ties(note, &ctx, &mut global_note_index, &mut notes, &mut pending_ties);
                         }
