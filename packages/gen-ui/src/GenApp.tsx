@@ -64,8 +64,85 @@ export interface GenAppProps {
   storage?: StorageAdapter;
 }
 
-// Inner component that uses sidebar context
-function GenAppContent({
+// Mobile header component - needs sidebar context
+function MobileHeader({
+  playback,
+  hasPlaybackData,
+  play,
+  pause,
+  stop,
+  seek,
+  isReady,
+  onEditorOpen,
+  onExportPdf,
+  isTablet,
+}: {
+  playback?: PlaybackAdapter;
+  hasPlaybackData: boolean;
+  play: () => void;
+  pause: () => void;
+  stop: () => void;
+  seek: (time: number) => void;
+  isReady: boolean;
+  onEditorOpen: () => void;
+  onExportPdf: () => void;
+  isTablet: boolean;
+}) {
+  const { setOpenMobile } = useSidebar();
+  const currentDocument = useDocumentStore(s => s.currentDocument);
+  const selectedExample = useDocumentStore(s => s.selectedExample);
+  const isDirty = useDocumentStore(s => s.isDirty);
+
+  return (
+    <div className='flex border-b border-border bg-white shrink-0'>
+      <div className='flex items-center'>
+        <button
+          onClick={() => setOpenMobile(true)}
+          className='p-3 hover:bg-gray-100 text-gray-700'
+          aria-label='Open menu'
+        >
+          <Menu size={20} />
+        </button>
+        <h2 className='font-semibold text-sm'>
+          {currentDocument?.name ||
+            selectedExample?.split('/').pop()?.replace('.gen', '') ||
+            'Untitled'}
+          {isDirty && ' *'}
+        </h2>
+      </div>
+
+      <div className='flex-1 flex items-center justify-end gap-2 pr-3'>
+        {playback && hasPlaybackData && (
+          <PlaybackControls
+            onPlay={play}
+            onPause={pause}
+            onStop={stop}
+            onSeek={seek}
+            isReady={isReady}
+            compact
+          />
+        )}
+        <button
+          onClick={onEditorOpen}
+          className='p-2 rounded-md hover:bg-gray-100 text-gray-700'
+          title='Open editor'
+        >
+          <Code size={18} />
+        </button>
+        <button
+          onClick={onExportPdf}
+          className='flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md transition-colors'
+          title='Export to PDF'
+        >
+          <Download size={14} />
+          {isTablet && 'Export PDF'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function GenApp({
   compiler,
   files,
   playback,
@@ -74,7 +151,6 @@ function GenAppContent({
   storage,
 }: GenAppProps) {
   const { isTablet, isMobileOrTablet } = useBreakpoint();
-  const { setOpenMobile } = useSidebar();
 
   // Refs
   const sheetMusicRef = useRef<HTMLDivElement>(null);
@@ -112,7 +188,6 @@ function GenAppContent({
   const genSource = useDocumentStore(s => s.genSource);
   const currentDocument = useDocumentStore(s => s.currentDocument);
   const selectedExample = useDocumentStore(s => s.selectedExample);
-  const isDirty = useDocumentStore(s => s.isDirty);
   const setGenSource = useDocumentStore(s => s.setGenSource);
   const saveDocument = useDocumentStore(s => s.saveDocument);
   const handleNewDocument = useDocumentStore(s => s.newDocument);
@@ -306,13 +381,10 @@ function GenAppContent({
 
   // Render
   return (
-    <>
-      {/* Sidebar */}
-      <Sidebar onOpenDocs={url ? handleOpenDocs : undefined} />
-
-      {/* Main content area */}
-      <SidebarInset className='flex flex-col h-screen'>
-        {/* Menubar */}
+    <div className='flex flex-col h-screen w-screen'>
+      {/* Main content area with sidebar */}
+      <SidebarProvider className='flex-1 min-h-0 flex flex-col'>
+        {/* Menubar - spans full width at the top */}
         <AppMenubar
           onNew={handleNewDocument}
           onOpen={importDocument}
@@ -365,104 +437,69 @@ function GenAppContent({
           </EditorOverlay>
         )}
 
-        {/* Main content */}
-        <div className='flex-1 h-full flex flex-col min-w-0 min-h-0'>
-          {/* Header for mobile */}
-          {isMobileOrTablet && (
-            <div className='flex border-b border-border bg-white shrink-0'>
-              <div className='flex items-center'>
-                <button
-                  onClick={() => setOpenMobile(true)}
-                  className='p-3 hover:bg-gray-100 text-gray-700'
-                  aria-label='Open menu'
-                >
-                  <Menu size={20} />
-                </button>
-                <h2 className='font-semibold text-sm'>
-                  {currentDocument?.name ||
-                    selectedExample?.split('/').pop()?.replace('.gen', '') ||
-                    'Untitled'}
-                  {isDirty && ' *'}
-                </h2>
-              </div>
+        {/* Sidebar + Content area */}
+        <div className='flex flex-1 min-h-0 relative'>
+          {/* Sidebar */}
+          <Sidebar onOpenDocs={url ? handleOpenDocs : undefined} />
 
-              <div className='flex-1 flex items-center justify-end gap-2 pr-3'>
-                {playback && currentPlaybackData && (
-                  <PlaybackControls
-                    onPlay={play}
-                    onPause={pause}
-                    onStop={stop}
-                    onSeek={seek}
-                    isReady={isReady}
-                    compact
-                  />
-                )}
-                <button
-                  onClick={() => setIsEditorOverlayOpen(true)}
-                  className='p-2 rounded-md hover:bg-gray-100 text-gray-700'
-                  title='Open editor'
-                >
-                  <Code size={18} />
-                </button>
-                <button
-                  onClick={exportToPdf}
-                  className='flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-gray-700 bg-gray-100 hover:bg-gray-200 rounded-md transition-colors'
-                  title='Export to PDF'
-                >
-                  <Download size={14} />
-                  {isTablet && 'Export PDF'}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* Body */}
-          <div className='flex-1 flex min-h-0'>
-            {/* Desktop editor */}
-            {!isMobileOrTablet && isEditorVisible && (
-              <div className='w-[40%] h-full border-r border-border bg-white overflow-hidden'>
-                <GenMonacoEditor
-                  value={genSource}
-                  onChange={setGenSource}
-                  error={error}
-                  instrumentGroup={currentInstrumentGroup}
-                  modPointsForGroup={modPointsForGroup}
-                  onModPointToggle={handleModPointToggle}
-                  autoFocus={shouldAutoFocus}
-                />
-              </div>
+          {/* Main content */}
+          <SidebarInset className='flex flex-col min-h-0 flex-1'>
+            {/* Header for mobile */}
+            {isMobileOrTablet && (
+              <MobileHeader
+                playback={playback}
+                hasPlaybackData={!!currentPlaybackData}
+                play={play}
+                pause={pause}
+                stop={stop}
+                seek={seek}
+                isReady={isReady}
+                onEditorOpen={() => setIsEditorOverlayOpen(true)}
+                onExportPdf={exportToPdf}
+                isTablet={isTablet}
+              />
             )}
 
-            {/* Sheet music */}
-            <div
-              className={
-                !isMobileOrTablet && isEditorVisible
-                  ? 'w-[60%] h-full'
-                  : 'w-full h-full'
-              }
-            >
-              <div className='h-full flex flex-col'>
-                {/* Instrument transposition toolbar */}
-                <InstrumentToolbar
-                  source={genSource}
-                  isMultiPart={isMultiPart}
-                />
-                <div className='flex-1 overflow-auto p-4'>
-                  <div ref={sheetMusicRef} className='w-full' />
+            {/* Body */}
+            <div className='flex-1 flex min-h-0'>
+              {/* Desktop editor */}
+              {!isMobileOrTablet && isEditorVisible && (
+                <div className='w-[40%] h-full border-r border-border bg-white overflow-hidden'>
+                  <GenMonacoEditor
+                    value={genSource}
+                    onChange={setGenSource}
+                    error={error}
+                    instrumentGroup={currentInstrumentGroup}
+                    modPointsForGroup={modPointsForGroup}
+                    onModPointToggle={handleModPointToggle}
+                    autoFocus={shouldAutoFocus}
+                  />
+                </div>
+              )}
+
+              {/* Sheet music */}
+              <div
+                className={
+                  !isMobileOrTablet && isEditorVisible
+                    ? 'w-[60%] h-full'
+                    : 'w-full h-full'
+                }
+              >
+                <div className='h-full flex flex-col'>
+                  {/* Instrument transposition toolbar */}
+                  <InstrumentToolbar
+                    source={genSource}
+                    isMultiPart={isMultiPart}
+                  />
+                  <div className='flex-1 overflow-auto p-4'>
+                    <div ref={sheetMusicRef} className='w-full' />
+                  </div>
                 </div>
               </div>
             </div>
-          </div>
+          </SidebarInset>
         </div>
-      </SidebarInset>
-    </>
-  );
-}
-
-export function GenApp(props: GenAppProps) {
-  return (
-    <SidebarProvider>
-      <GenAppContent {...props} />
-    </SidebarProvider>
+      </SidebarProvider>
+    </div>
   );
 }
