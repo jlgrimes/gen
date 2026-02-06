@@ -15,21 +15,26 @@ use std::collections::HashMap;
 ///
 /// This handles the tuplet adjustment that MusicXML requires - tuplet notes are stored
 /// with their adjusted duration for proper beam grouping.
+/// Also handles two-note tremolo where each note's duration is halved in MusicXML.
 fn element_osmd_duration(element: &Element, ts: &TimeSignature) -> f64 {
     match element {
         Element::Note(note) => {
             let base = note.duration.as_beats(ts);
             let with_dot = if note.dotted { base * 1.5 } else { base };
-            if let Some(tuplet) = &note.tuplet {
+            let adjusted = if let Some(tuplet) = &note.tuplet {
                 let divisions = DIVISIONS as f64;
                 let musicxml_dur = ((tuplet.normal_notes as f64 * with_dot * divisions) / tuplet.actual_notes as f64).floor();
                 musicxml_dur / divisions
             } else {
                 with_dot
-            }
+            };
+            // Two-note tremolo notes have halved duration in MusicXML
+            let is_two_note_tremolo = note.ornaments.iter().any(|o| {
+                matches!(o, Ornament::TremoloStart(_) | Ornament::TremoloStop(_))
+            });
+            if is_two_note_tremolo { adjusted / 2.0 } else { adjusted }
         }
-        Element::Rest { duration, dotted, tuplet, .. } |
-        Element::Chord { duration, dotted, tuplet, .. } => {
+        Element::Rest { duration, dotted, tuplet, .. } => {
             let base = duration.as_beats(ts);
             let with_dot = if *dotted { base * 1.5 } else { base };
             if let Some(t) = tuplet {
@@ -39,6 +44,22 @@ fn element_osmd_duration(element: &Element, ts: &TimeSignature) -> f64 {
             } else {
                 with_dot
             }
+        }
+        Element::Chord { duration, dotted, tuplet, ornaments, .. } => {
+            let base = duration.as_beats(ts);
+            let with_dot = if *dotted { base * 1.5 } else { base };
+            let adjusted = if let Some(t) = tuplet {
+                let divisions = DIVISIONS as f64;
+                let musicxml_dur = ((t.normal_notes as f64 * with_dot * divisions) / t.actual_notes as f64).floor();
+                musicxml_dur / divisions
+            } else {
+                with_dot
+            };
+            // Two-note tremolo chords have halved duration in MusicXML
+            let is_two_note_tremolo = ornaments.iter().any(|o| {
+                matches!(o, Ornament::TremoloStart(_) | Ornament::TremoloStop(_))
+            });
+            if is_two_note_tremolo { adjusted / 2.0 } else { adjusted }
         }
     }
 }
