@@ -1,6 +1,6 @@
-import init, { compile_with_mod_points, generate_playback_data } from 'gen-wasm';
+import init, { compile_with_mod_points, generate_playback_data, list_instruments } from 'gen-wasm';
 import { openDB, type IDBPDatabase } from 'idb';
-import type { CompilerAdapter, FileAdapter, PlaybackAdapter, StorageAdapter, UserDocument } from 'gen-ui';
+import type { CompilerAdapter, FileAdapter, PlaybackAdapter, StorageAdapter, UserDocument, InstrumentAdapter } from 'gen-ui';
 
 let initialized = false;
 
@@ -20,7 +20,8 @@ export const wasmCompiler: CompilerAdapter = {
         options.clef,
         options.octaveShift,
         options.instrumentGroup ?? undefined,
-        options.transposeKey ?? undefined
+        options.transposeKey ?? undefined,
+        options.additionalTranspose ?? undefined
       );
       return { status: 'success', xml };
     } catch (e: unknown) {
@@ -58,7 +59,8 @@ export const wasmPlayback: PlaybackAdapter = {
         options.clef,
         options.octaveShift,
         options.instrumentGroup ?? undefined,
-        options.transposeKey ?? undefined
+        options.transposeKey ?? undefined,
+        options.additionalTranspose ?? undefined
       );
       return { status: 'success', data: JSON.parse(json) };
     } catch (e: unknown) {
@@ -158,5 +160,13 @@ export const browserStorage: StorageAdapter = {
       input.oncancel = () => resolve(null);
       input.click();
     });
+  },
+};
+
+export const wasmInstruments: InstrumentAdapter = {
+  async listInstruments() {
+    await ensureInit();
+    const json = list_instruments();
+    return JSON.parse(json);
   },
 };

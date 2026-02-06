@@ -161,3 +161,13 @@ pub fn lint(source: &str) -> String {
 
     serde_json::to_string(&diagnostics).unwrap_or_else(|_| "[]".to_string())
 }
+
+/// List all available instruments
+#[wasm_bindgen]
+pub fn list_instruments() -> String {
+    let instruments: Vec<gen::InstrumentInfo> = gen::Instrument::all()
+        .iter()
+        .map(|i| i.to_info())
+        .collect();
+    serde_json::to_string(&instruments).unwrap_or_else(|_| "[]".to_string())
+}
