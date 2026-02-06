@@ -1289,11 +1289,12 @@ impl Instrument {
     }
 
     /// Octave shift for notation display
-    /// Bass clef instruments are shifted down one octave so middle C appears correctly
+    /// Bass clef and alto clef instruments are shifted down one octave so "C" appears
+    /// in a consistent visual position relative to the staff across all clefs
     pub fn octave_shift(&self) -> i8 {
         match self.clef() {
-            Clef::Bass => -1,
-            Clef::Alto | Clef::Tenor => 0,
+            Clef::Bass | Clef::Alto => -1,
+            Clef::Tenor => 0,
             Clef::Treble => {
                 // Flute/piccolo often written an octave higher
                 match self {

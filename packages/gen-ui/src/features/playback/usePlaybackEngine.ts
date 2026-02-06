@@ -142,7 +142,13 @@ export function usePlaybackEngine({
     if (!playbackEngineRef.current || !currentPlaybackData) return;
     await playbackEngineRef.current.seek(beat, currentPlaybackData);
     setCurrentBeat(beat);
-    highlightControllerRef.current?.updateHighlight(beat);
+    // Only update OSMD highlights if playback is active - otherwise we're just
+    // syncing position from editor cursor changes, which don't need OSMD updates
+    // (the editor has its own Monaco-based highlighting)
+    const isCurrentlyPlaying = playbackEngineRef.current.getState() === 'playing';
+    if (isCurrentlyPlaying) {
+      highlightControllerRef.current?.updateHighlight(beat);
+    }
   }, [setCurrentBeat, currentPlaybackData]);
 
   const isReady = !!currentPlaybackData && !isLoadingPlayback;

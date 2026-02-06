@@ -258,11 +258,13 @@ impl Parser {
         let mut measures = Vec::new();
         let mut pending_tie_stop = false;  // Track whether next note should have tie_stop
         let mut current_ending: Option<Ending> = None;  // Track current ending state across measures
+        let mut current_ottava: Option<OttavaType> = None;  // Track ottava state across measures
 
         while self.current().is_some() {
-            let (measure_opt, new_pending_tie_stop, new_ending) = self.parse_measure(pending_tie_stop, current_ending)?;
+            let (measure_opt, new_pending_tie_stop, new_ending, new_ottava) = self.parse_measure(pending_tie_stop, current_ending, current_ottava)?;
             pending_tie_stop = new_pending_tie_stop;
             current_ending = new_ending;
+            current_ottava = new_ottava;
             if let Some(mut measure) = measure_opt {
                 // Apply key change if one exists for this measure
                 if let Some(key_sig) = key_changes.get(&self.current_measure_index) {
@@ -303,7 +305,8 @@ impl Parser {
                     if self.current_measure_index > 0 {
                         self.current_measure_index -= 1;
                     }
-                    let (voice_measure_opt, voice_tie_stop, _) = self.parse_measure(false, None)?;
+                    // Voice lines start fresh with no ottava state (they're separate voices)
+                    let (voice_measure_opt, voice_tie_stop, _, _) = self.parse_measure(false, None, None)?;
                     self.current_measure_index += 1; // restore
 
                     if let Some(voice_measure) = voice_measure_opt {
@@ -347,6 +350,8 @@ impl Parser {
         let mut current_measure_num: usize;
         // Track pending tie_stop state per (part_index, staff) - for ties across measures
         let mut pending_tie_stops: HashMap<(usize, Option<Staff>), bool> = HashMap::new();
+        // Track ottava state per (part_index, staff) - for 8va/8vb across measures
+        let mut part_ottavas: HashMap<(usize, Option<Staff>), Option<OttavaType>> = HashMap::new();
 
         self.skip_whitespace_and_newlines();
 
@@ -370,9 +375,9 @@ impl Parser {
                 // Check if this is a grand staff instrument with a staff qualifier (needed before parsing)
                 let staff_enum = staff_name.as_ref().and_then(|s| Staff::from_str(s));
 
-                // For measure 1, pending_tie_stop is always false (no previous measure)
+                // For measure 1, pending_tie_stop is always false and ottava is None (no previous measure)
                 // Parse the measure content for this part/staff
-                let (measure_opt, new_pending_tie_stop, _) = self.parse_measure(false, None)?;
+                let (measure_opt, new_pending_tie_stop, _, new_ottava) = self.parse_measure(false, None, None)?;
 
                 // For grand staff instruments, check if we already have this instrument
                 if instrument.is_grand_staff() && staff_enum.is_some() {
@@ -411,8 +416,9 @@ impl Parser {
                                     parts[part_idx].measures.push(new_measure);
                                 }
                                 line_to_part_staff.push((part_idx, Some(staff)));
-                                // Store tie state for this part/staff
+                                // Store tie state and ottava state for this part/staff
                                 pending_tie_stops.insert((part_idx, Some(staff)), new_pending_tie_stop);
+                                part_ottavas.insert((part_idx, Some(staff)), new_ottava);
                             }
                             Staff::Bass => {
                                 // Add bass to existing part's last measure
@@ -422,8 +428,9 @@ impl Parser {
                                     }
                                 }
                                 line_to_part_staff.push((part_idx, Some(staff)));
-                                // Store tie state for this part/staff
+                                // Store tie state and ottava state for this part/staff
                                 pending_tie_stops.insert((part_idx, Some(staff)), new_pending_tie_stop);
+                                part_ottavas.insert((part_idx, Some(staff)), new_ottava);
                             }
                         }
                     } else {
@@ -459,8 +466,9 @@ impl Parser {
                         let part_idx = parts.len();
                         part_map.insert(instrument_name.clone(), part_idx);
                         line_to_part_staff.push((part_idx, Some(staff)));
-                        // Store tie state for this part/staff
+                        // Store tie state and ottava state for this part/staff
                         pending_tie_stops.insert((part_idx, Some(staff)), new_pending_tie_stop);
+                        part_ottavas.insert((part_idx, Some(staff)), new_ottava);
 
                         parts.push(Part {
                             instrument,
@@ -495,8 +503,9 @@ impl Parser {
 
                     let part_idx = parts.len();
                     line_to_part_staff.push((part_idx, None));
-                    // Store tie state for this part (no staff)
+                    // Store tie state and ottava state for this part (no staff)
                     pending_tie_stops.insert((part_idx, None), new_pending_tie_stop);
+                    part_ottavas.insert((part_idx, None), new_ottava);
                     parts.push(part);
                 }
 
@@ -553,8 +562,8 @@ impl Parser {
                                 break;
                             }
                         }
-                        // Parse the voice line as a measure
-                        let (voice_measure_opt, _, _) = self.parse_measure(false, None)?;
+                        // Parse the voice line as a measure (voice lines start fresh with no ottava)
+                        let (voice_measure_opt, _, _, _) = self.parse_measure(false, None, None)?;
 
                         if let Some(voice_measure) = voice_measure_opt {
                             // Get the part index and staff from the last entry
@@ -668,14 +677,16 @@ impl Parser {
                     line_to_part_staff[line_idx].clone()
                 };
 
-                // Look up pending tie state for this part/staff
+                // Look up pending tie state and ottava state for this part/staff
                 let pending_tie = pending_tie_stops.get(&(part_idx, staff_opt.clone())).copied().unwrap_or(false);
+                let current_ottava = part_ottavas.get(&(part_idx, staff_opt.clone())).copied().flatten();
 
                 // Parse the measure content for this line
-                let (measure_opt, new_pending_tie_stop, _) = self.parse_measure(pending_tie, None)?;
+                let (measure_opt, new_pending_tie_stop, _, new_ottava) = self.parse_measure(pending_tie, None, current_ottava)?;
 
-                // Update pending tie state for this part/staff
+                // Update pending tie state and ottava state for this part/staff
                 pending_tie_stops.insert((part_idx, staff_opt.clone()), new_pending_tie_stop);
+                part_ottavas.insert((part_idx, staff_opt.clone()), new_ottava);
 
                 if let Some(measure) = measure_opt {
                     parsed_any = true;
@@ -750,8 +761,8 @@ impl Parser {
                                 break;
                             }
                         }
-                        // Parse the voice line as a measure
-                        let (voice_measure_opt, _, _) = self.parse_measure(false, None)?;
+                        // Parse the voice line as a measure (voice lines start fresh with no ottava)
+                        let (voice_measure_opt, _, _, _) = self.parse_measure(false, None, None)?;
 
                         if let Some(voice_measure) = voice_measure_opt {
                             // Add this voice's elements to the current part's last measure
@@ -1008,9 +1019,9 @@ impl Parser {
     }
 
     /// Parse a single measure (one line)
-    /// Takes and returns tie state to track ties across measures, and current ending state
-    /// Returns: (Option<Measure>, pending_tie_stop, current_ending)
-    fn parse_measure(&mut self, mut next_note_has_tie_stop: bool, _current_ending: Option<Ending>) -> Result<(Option<Measure>, bool, Option<Ending>), GenError> {
+    /// Takes and returns tie state to track ties across measures, current ending state, and ottava state
+    /// Returns: (Option<Measure>, pending_tie_stop, current_ending, current_ottava)
+    fn parse_measure(&mut self, mut next_note_has_tie_stop: bool, _current_ending: Option<Ending>, mut current_ottava: Option<OttavaType>) -> Result<(Option<Measure>, bool, Option<Ending>, Option<OttavaType>), GenError> {
         let mut elements = Vec::new();
         let mut note_index_in_measure = 0;  // Track note index for chord application
         let mut repeat_start = false;
@@ -1023,9 +1034,7 @@ impl Parser {
         let mut next_element_needs_pedal_start = false;
         // Track if the next element needs ottava_start (set to Some when we see <8va> or <8vb>)
         let mut next_element_needs_ottava_start: Option<OttavaType> = None;
-        // Track if we're currently inside an ottava region (8va or 8vb)
-        // This is used to apply the octave shift to notes inside the region
-        let mut current_ottava: Option<OttavaType> = None;
+        // current_ottava is now passed in as a parameter to persist across measures
         // Track pending ornaments to apply to the next note (from <trem/>: syntax)
         let mut pending_ornaments: Vec<Ornament> = Vec::new();
         // Track if we're inside a two-note tremolo <trem>...</trem>
@@ -1734,7 +1743,7 @@ impl Parser {
         }
 
         if elements.is_empty() && !repeat_start && !repeat_end && ending.is_none() {
-            Ok((None, next_note_has_tie_stop, ending))
+            Ok((None, next_note_has_tie_stop, ending, current_ottava))
         } else {
             Ok((Some(Measure {
                 elements,
@@ -1750,7 +1759,7 @@ impl Parser {
                 bass_elements: None,
                 treble_voices: vec![],
                 bass_voices: vec![],
-            }), next_note_has_tie_stop, ending))
+            }), next_note_has_tie_stop, ending, current_ottava))
         }
     }
 
