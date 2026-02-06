@@ -27,6 +27,9 @@ interface InstrumentActions {
   // Set instrument preset (also updates transpose, octave, clef)
   setInstrument: (index: number) => void;
 
+  // Set instrument by ID (e.g., "trumpet", "violin")
+  setInstrumentById: (id: string) => void;
+
   // Individual setting changes (switches to Custom if needed)
   setTransposeIndex: (index: number) => void;
   setOctaveShift: (shift: number) => void;
@@ -88,6 +91,15 @@ export const useInstrumentStore = create<InstrumentStore>((set, get) => ({
     } else {
       // Custom preset - just set the index, keep current settings
       set({ instrumentIndex: index });
+    }
+  },
+
+  // Set instrument by ID (e.g., "trumpet", "violin")
+  setInstrumentById: (id) => {
+    const { instruments, setInstrument } = get();
+    const idx = instruments.findIndex(p => p.id.toLowerCase() === id.toLowerCase());
+    if (idx >= 0) {
+      setInstrument(idx);
     }
   },
 

@@ -245,6 +245,7 @@ export function GenApp({
   );
 
   const currentInstrumentGroup = useCurrentInstrumentGroup();
+  const setInstrumentById = useInstrumentStore(s => s.setInstrumentById);
 
   // Part extraction for multi-part scores
   const parts = useMemo(() => getPartsFromSource(genSource), [genSource]);
@@ -254,12 +255,18 @@ export function GenApp({
     return extractPartSource(genSource, selectedPartIndex);
   }, [genSource, selectedPartIndex]);
 
-  // Reset part selection when parts change (e.g., switching scores)
+  // Reset part selection when switching scores
   useEffect(() => {
-    if (selectedPartIndex !== null && selectedPartIndex >= parts.length) {
-      setSelectedPartIndex(null);
+    setSelectedPartIndex(null);
+  }, [currentDocument, selectedExample]);
+
+  // Handle part selection - also syncs instrument dropdown
+  const handleSelectPart = useCallback((index: number | null) => {
+    setSelectedPartIndex(index);
+    if (index !== null && parts[index]) {
+      setInstrumentById(parts[index].instrument);
     }
-  }, [parts.length, selectedPartIndex]);
+  }, [parts, setInstrumentById]);
 
   // OSMD rendering (uses displaySource which may be filtered to a single part)
   const { osmd, isCompiling, error, renderCount } = useOSMD({
@@ -594,7 +601,7 @@ export function GenApp({
                   <PartTabs
                     parts={parts}
                     selectedPartIndex={selectedPartIndex}
-                    onSelectPart={setSelectedPartIndex}
+                    onSelectPart={handleSelectPart}
                   />
                   {/* Instrument transposition toolbar */}
                   <InstrumentToolbar
