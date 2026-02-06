@@ -1154,6 +1154,7 @@ pub enum Instrument {
     Cello,
     Bass,
     Guitar,
+    BassGuitar,
     // Bb instruments
     Trumpet,
     Clarinet,
@@ -1182,6 +1183,7 @@ impl Instrument {
             "cello" => Some(Instrument::Cello),
             "bass" | "double_bass" | "upright_bass" => Some(Instrument::Bass),
             "guitar" => Some(Instrument::Guitar),
+            "bass_guitar" | "bassguitar" | "electric_bass" => Some(Instrument::BassGuitar),
             "trumpet" => Some(Instrument::Trumpet),
             "clarinet" => Some(Instrument::Clarinet),
             "bass_clarinet" | "bassclarinet" => Some(Instrument::BassClarinet),
@@ -1208,6 +1210,7 @@ impl Instrument {
             Instrument::Cello => "Cello",
             Instrument::Bass => "Bass",
             Instrument::Guitar => "Guitar",
+            Instrument::BassGuitar => "Bass Guitar",
             Instrument::Trumpet => "Trumpet",
             Instrument::Clarinet => "Clarinet",
             Instrument::BassClarinet => "Bass Clarinet",
@@ -1232,7 +1235,8 @@ impl Instrument {
             | Instrument::Viola
             | Instrument::Cello
             | Instrument::Bass
-            | Instrument::Guitar => InstrumentGroup::Concert,
+            | Instrument::Guitar
+            | Instrument::BassGuitar => InstrumentGroup::Concert,
             Instrument::Trumpet
             | Instrument::Clarinet
             | Instrument::BassClarinet
@@ -1250,7 +1254,8 @@ impl Instrument {
             | Instrument::Trombone
             | Instrument::Tuba
             | Instrument::Cello
-            | Instrument::Bass => Clef::Bass,
+            | Instrument::Bass
+            | Instrument::BassGuitar => Clef::Bass,
             Instrument::Viola => Clef::Alto,
             _ => Clef::Treble,
         }
@@ -1272,7 +1277,7 @@ impl Instrument {
             | Instrument::Viola
             | Instrument::Cello => 0,
             // Octave transposing
-            Instrument::Bass | Instrument::Guitar => -12, // Sound octave lower
+            Instrument::Bass | Instrument::Guitar | Instrument::BassGuitar => -12, // Sound octave lower
             // Bb instruments (sound M2 lower than written)
             Instrument::Trumpet | Instrument::Clarinet | Instrument::SopranoSax => -2,
             Instrument::TenorSax | Instrument::BassClarinet => -14, // Bb + octave down
@@ -1337,6 +1342,7 @@ impl Instrument {
             Instrument::Cello => "cello",
             Instrument::Bass => "contrabass",
             Instrument::Guitar => "acoustic_guitar_nylon",
+            Instrument::BassGuitar => "electric_bass_finger",
             Instrument::Trumpet => "trumpet",
             Instrument::Clarinet => "clarinet",
             Instrument::BassClarinet => "clarinet",
@@ -1351,7 +1357,7 @@ impl Instrument {
     /// Category for UI grouping
     pub fn category(&self) -> &'static str {
         match self {
-            Instrument::Violin | Instrument::Viola | Instrument::Cello | Instrument::Bass | Instrument::Guitar => "Strings",
+            Instrument::Violin | Instrument::Viola | Instrument::Cello | Instrument::Bass | Instrument::Guitar | Instrument::BassGuitar => "Strings",
             Instrument::Flute | Instrument::Oboe | Instrument::Clarinet | Instrument::BassClarinet |
             Instrument::Bassoon | Instrument::SopranoSax | Instrument::AltoSax | Instrument::TenorSax | Instrument::BariSax => "Woodwinds",
             Instrument::Trumpet | Instrument::FrenchHorn | Instrument::Trombone | Instrument::Tuba => "Brass",
@@ -1372,8 +1378,8 @@ impl Instrument {
     /// Alternate clefs this instrument can use (besides its default)
     pub fn alternate_clefs(&self) -> Vec<Clef> {
         match self {
-            // Guitar can switch to TAB (handled specially in musicxml.rs)
-            Instrument::Guitar => vec![], // TAB is handled as a special clef type in musicxml.rs
+            // Guitar and bass guitar can switch to TAB (handled specially in musicxml.rs)
+            Instrument::Guitar | Instrument::BassGuitar => vec![], // TAB is handled as a special clef type in musicxml.rs
             _ => vec![],
         }
     }
@@ -1392,6 +1398,7 @@ impl Instrument {
             Instrument::Cello => "cello",
             Instrument::Bass => "double-bass",
             Instrument::Guitar => "guitar",
+            Instrument::BassGuitar => "bass-guitar",
             Instrument::Trumpet => "trumpet",
             Instrument::Clarinet => "clarinet",
             Instrument::BassClarinet => "bass-clarinet",
@@ -1412,6 +1419,7 @@ impl Instrument {
             Instrument::Cello,
             Instrument::Bass,
             Instrument::Guitar,
+            Instrument::BassGuitar,
             // Woodwinds
             Instrument::Flute,
             Instrument::Oboe,
@@ -1450,7 +1458,7 @@ impl Instrument {
             transpose_index: self.transpose_index(),
             octave_shift: self.octave_shift(),
             soundfont_id: self.soundfont_id().to_string(),
-            alternate_clefs: if matches!(self, Instrument::Guitar) {
+            alternate_clefs: if matches!(self, Instrument::Guitar | Instrument::BassGuitar) {
                 vec!["tab".to_string()]
             } else {
                 vec![]

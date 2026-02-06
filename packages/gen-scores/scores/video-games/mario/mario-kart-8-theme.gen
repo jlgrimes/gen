@@ -1,0 +1,39 @@
+@part:alto-sax @key:G [E _B $ D]// [$ F]// E/+[E D]/ $
+@part:bari-sax [E _B $ D]// [$ F]// E/+[E D]/ $
+@part:trumpet [^E B $ ^D]// ^[$ F]// ^E/+[^E ^D]/ $
+@part:bass-guitar [E _B $ D]// [$ F]// E/+[E D]/ $
+
+$o
+$o
+$o
+[$ ^C#]/ [^D G A G]// [D E G C#]// [D G C% C#]//
+
+$o
+$o
+$o
+[_A D ^D]3// [G A]// [_A E ^E]3// [A B]// [_A A ^A]3// ^[D E]// ^[G E]/
+
+$o
+$o
+$o
+[Ab ^Eb]// ^Ab/ $ $p
+
+$o
+Ebo
+^Fo
+$o
+
+@key:Ab $p* $/* Gb//-
+$p* $/* _Bb//-
+[$ ^A]// ^E/ ^[Gb B]/ ^A/* ^G// $
+[$ ^A]// ^E/ ^[Gb B]/ ^A/* ^G// $
+
+[Gb F E F]/ [E E Db E]// $
+_[B Ab A B]/ _[A A Gb A]// $
+$o
+$o
+
+---
+title: Mario Kart 8 Title Theme
+tempo: 154
+---
