@@ -27,8 +27,11 @@ export type {
   MidiConvertResult,
   MidiImportMode,
   MidiImportOptions,
+  MusicXmlConvertResult,
+  MusicXmlImportOptions,
 } from './types';
 export { MidiImportDialog } from './components/MidiImportDialog';
+export { MusicXmlImportDialog } from './components/MusicXmlImportDialog';
 export {
   fetchRemoteScores,
   createRemoteScoresAdapter,

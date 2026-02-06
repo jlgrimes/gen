@@ -127,10 +127,25 @@ export interface StorageAdapter {
   importFromMidiWithPicker?(): Promise<string | null>;
   // Convert MIDI data directly (for web/file upload)
   convertMidiData?(data: Uint8Array, options: MidiImportOptions): Promise<string | null>;
+  // Convert MusicXML data directly (for web/file upload)
+  convertMusicXmlData?(data: Uint8Array, options: MusicXmlImportOptions): Promise<string | null>;
 }
 
 // MIDI conversion
 export interface MidiConvertResult {
+  status: 'success' | 'error';
+  gen_source?: string;
+  error?: CompileError;
+}
+
+// MusicXML import options
+export interface MusicXmlImportOptions {
+  instrument?: string;
+  filename?: string;
+}
+
+// MusicXML conversion
+export interface MusicXmlConvertResult {
   status: 'success' | 'error';
   gen_source?: string;
   error?: CompileError;

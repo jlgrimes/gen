@@ -122,6 +122,7 @@ pub mod musicxml;
 pub mod playback;
 pub mod tab;
 pub mod midi;
+pub mod musicxml_import;
 
 // Public API
 pub mod api;
@@ -146,4 +147,7 @@ pub use api::{compile, compile_unchecked, compile_with_options, compile_with_mod
 
 // Re-export MIDI functions
 pub use midi::{convert_midi_to_gen, convert_midi_to_gen_with_options, MidiConvertOptions, MidiError};
+
+// Re-export MusicXML import functions
+pub use musicxml_import::{convert_musicxml_to_gen, convert_musicxml_to_gen_with_options, MusicXmlConvertOptions, MusicXmlError};
 

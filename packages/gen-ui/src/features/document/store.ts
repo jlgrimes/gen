@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import type { UserDocument, ScoreInfo } from './types';
-import type { StorageAdapter, MidiImportOptions } from '@/adapters/types';
+import type { StorageAdapter, MidiImportOptions, MusicXmlImportOptions } from '@/adapters/types';
 
 interface DocumentState {
   // State
@@ -35,6 +35,7 @@ interface DocumentActions {
   importDocument: () => Promise<void>;
   importMidi: () => Promise<void>;
   importMidiFromFile: (file: File, options: MidiImportOptions) => Promise<void>;
+  importMusicXmlFromFile: (file: File, options: MusicXmlImportOptions) => Promise<void>;
 
   // Example operations
   selectExample: (example: ScoreInfo, skipConfirmation?: boolean) => boolean;
@@ -211,6 +212,25 @@ export const useDocumentStore = create<DocumentStore>((set, get) => ({
     const data = new Uint8Array(arrayBuffer);
     // Pass filename so it can be used as default title
     const genSource = await storage.convertMidiData(data, { ...options, filename: file.name });
+    if (genSource) {
+      set({
+        currentDocument: null,
+        genSource,
+        selectedExample: null,
+        isDirty: true,
+      });
+    }
+  },
+
+  // Import from MusicXML file with options
+  importMusicXmlFromFile: async (file: File, options: MusicXmlImportOptions) => {
+    const { storage } = get();
+    if (!storage?.convertMusicXmlData) return;
+
+    const arrayBuffer = await file.arrayBuffer();
+    const data = new Uint8Array(arrayBuffer);
+    // Pass filename so it can be used as default title
+    const genSource = await storage.convertMusicXmlData(data, { ...options, filename: file.name });
     if (genSource) {
       set({
         currentDocument: null,

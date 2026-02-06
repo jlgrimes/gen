@@ -192,6 +192,42 @@ fn convert_midi_to_gen(midi_data: Vec<u8>, piano_mode: Option<bool>, filename: O
     }
 }
 
+#[derive(Serialize)]
+#[serde(tag = "status")]
+enum MusicXmlConvertResult {
+    #[serde(rename = "success")]
+    Success { gen_source: String },
+    #[serde(rename = "error")]
+    Error { error: CompileError },
+}
+
+#[command]
+fn convert_musicxml_to_gen(musicxml_data: Vec<u8>, instrument: Option<String>, filename: Option<String>) -> MusicXmlConvertResult {
+    let options = gen::MusicXmlConvertOptions {
+        instrument,
+        default_title: filename.map(|f| {
+            // Strip .xml/.musicxml/.mxl extension to get clean title
+            f.trim_end_matches(".xml")
+                .trim_end_matches(".musicxml")
+                .trim_end_matches(".mxl")
+                .trim_end_matches(".XML")
+                .trim_end_matches(".MUSICXML")
+                .trim_end_matches(".MXL")
+                .to_string()
+        }),
+    };
+    match gen::convert_musicxml_to_gen_with_options(&musicxml_data, &options) {
+        Ok(gen_source) => MusicXmlConvertResult::Success { gen_source },
+        Err(e) => MusicXmlConvertResult::Error {
+            error: CompileError {
+                message: e.to_string(),
+                line: None,
+                column: None,
+            },
+        },
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -205,6 +241,7 @@ pub fn run() {
             generate_playback_data,
             open_external_url,
             convert_midi_to_gen,
+            convert_musicxml_to_gen,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

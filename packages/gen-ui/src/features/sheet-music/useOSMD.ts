@@ -29,6 +29,8 @@ function getCacheKey(source: string, options: object): string {
 interface UseOSMDOptions {
   containerRef: React.RefObject<HTMLDivElement>;
   compiler: CompilerAdapter;
+  /** Optional source override - if provided, uses this instead of store's genSource */
+  source?: string;
 }
 
 // Calculate average notes per measure across all parts
@@ -92,7 +94,7 @@ interface UseOSMDReturn {
   renderCount: number;
 }
 
-export function useOSMD({ containerRef, compiler }: UseOSMDOptions): UseOSMDReturn {
+export function useOSMD({ containerRef, compiler, source }: UseOSMDOptions): UseOSMDReturn {
   const osmdRef = useRef<OpenSheetMusicDisplay | null>(null);
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -100,8 +102,9 @@ export function useOSMD({ containerRef, compiler }: UseOSMDOptions): UseOSMDRetu
   const [error, setError] = useState<CompileError | null>(null);
   const [renderCount, setRenderCount] = useState(0);
 
-  // Get state from stores
-  const genSource = useDocumentStore(s => s.genSource);
+  // Get state from stores (source prop overrides store if provided)
+  const storeSource = useDocumentStore(s => s.genSource);
+  const genSource = source ?? storeSource;
   const setLineToMeasure = useDocumentStore(s => s.setLineToMeasure);
   const { octaveShift, clef, additionalTranspose, zoom, setZoom, setHasRenderedContent } =
     useInstrumentStore();

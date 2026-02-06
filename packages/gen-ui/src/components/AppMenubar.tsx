@@ -25,13 +25,17 @@ export interface AppMenubarProps {
   onNew: () => void;
   onOpen: () => void;
   onImportMidi?: () => void;
+  onImportMusicXml?: () => void;
   onSave: () => void;
   onExportPdf: () => void;
   hasMidiImport: boolean;
+  hasMusicXmlImport: boolean;
 
   // View menu
   isEditorVisible: boolean;
   onToggleEditor: () => void;
+  showIndividualParts: boolean;
+  onToggleIndividualParts: () => void;
 
   // Help menu
   onOpenDocs?: () => void;
@@ -44,11 +48,15 @@ export function AppMenubar({
   onNew,
   onOpen,
   onImportMidi,
+  onImportMusicXml,
   onSave,
   onExportPdf,
   hasMidiImport,
+  hasMusicXmlImport,
   isEditorVisible,
   onToggleEditor,
+  showIndividualParts,
+  onToggleIndividualParts,
   onOpenDocs,
   children,
 }: AppMenubarProps) {
@@ -73,6 +81,12 @@ export function AppMenubar({
             <MenubarItem onSelect={onImportMidi}>
               <FileMusic className="mr-2 h-4 w-4" />
               Import MIDI...
+            </MenubarItem>
+          )}
+          {hasMusicXmlImport && onImportMusicXml && (
+            <MenubarItem onSelect={onImportMusicXml}>
+              <FileMusic className="mr-2 h-4 w-4" />
+              Import MusicXML...
             </MenubarItem>
           )}
           <MenubarSeparator />
@@ -113,6 +127,13 @@ export function AppMenubar({
           >
             <Eye className="mr-2 h-4 w-4" />
             Show Editor
+          </MenubarCheckboxItem>
+          <MenubarCheckboxItem
+            checked={showIndividualParts}
+            onCheckedChange={onToggleIndividualParts}
+          >
+            <Eye className="mr-2 h-4 w-4" />
+            Individual Parts
           </MenubarCheckboxItem>
         </MenubarContent>
       </MenubarMenu>

@@ -7,7 +7,12 @@ import 'svg2pdf.js';
 import { Download, Menu, Code } from 'lucide-react';
 
 // Features
-import { useDocumentStore, Sidebar } from '@/features/document';
+import {
+  useDocumentStore,
+  Sidebar,
+  getPartsFromSource,
+  extractPartSource,
+} from '@/features/document';
 import {
   useInstrumentStore,
   useCurrentInstrumentGroup,
@@ -22,7 +27,7 @@ import {
   usePlaybackEngine,
   PlaybackControls,
 } from '@/features/playback';
-import { useOSMD } from '@/features/sheet-music';
+import { useOSMD, PartTabs } from '@/features/sheet-music';
 import { GenMonacoEditor } from '@/features/editor';
 import { useMeasureClick } from '@/features/scroll';
 import { useSyncController } from '@/features/sync';
@@ -35,6 +40,10 @@ import {
   MidiImportDialog,
   type MidiImportMode,
 } from '@/components/MidiImportDialog';
+import {
+  MusicXmlImportDialog,
+  type MusicXmlImportOptions,
+} from '@/components/MusicXmlImportDialog';
 import {
   SidebarProvider,
   SidebarInset,
@@ -163,6 +172,9 @@ export function GenApp({
   const [isEditorVisible, setIsEditorVisible] = useState(true);
   const [isEditorOverlayOpen, setIsEditorOverlayOpen] = useState(false);
   const [midiDialogOpen, setMidiDialogOpen] = useState(false);
+  const [musicXmlDialogOpen, setMusicXmlDialogOpen] = useState(false);
+  const [showIndividualParts, setShowIndividualParts] = useState(false);
+  const [selectedPartIndex, setSelectedPartIndex] = useState<number | null>(null);
 
   // Container width for OSMD re-render (triggers re-render on resize)
   useContainerWidth(sheetMusicRef);
@@ -197,9 +209,12 @@ export function GenApp({
   const handleNewDocument = useDocumentStore(s => s.newDocument);
   const importDocument = useDocumentStore(s => s.importDocument);
   const importMidiFromFile = useDocumentStore(s => s.importMidiFromFile);
+  const importMusicXmlFromFile = useDocumentStore(s => s.importMusicXmlFromFile);
 
   // Check if MIDI import is available
   const hasMidiImport = !!storage?.convertMidiData;
+  // Check if MusicXML import is available
+  const hasMusicXmlImport = !!storage?.convertMusicXmlData;
 
   // Handle MIDI import from dialog
   const handleMidiImport = useCallback(
@@ -210,12 +225,37 @@ export function GenApp({
     [importMidiFromFile],
   );
 
+  // Handle MusicXML import from dialog
+  const handleMusicXmlImport = useCallback(
+    async (file: File, options: MusicXmlImportOptions) => {
+      await importMusicXmlFromFile(file, options);
+      setMusicXmlDialogOpen(false);
+    },
+    [importMusicXmlFromFile],
+  );
+
   const currentInstrumentGroup = useCurrentInstrumentGroup();
 
-  // OSMD rendering
+  // Part extraction for multi-part scores
+  const parts = useMemo(() => getPartsFromSource(genSource), [genSource]);
+
+  const displaySource = useMemo(() => {
+    if (selectedPartIndex === null) return genSource;
+    return extractPartSource(genSource, selectedPartIndex);
+  }, [genSource, selectedPartIndex]);
+
+  // Reset part selection when parts change (e.g., switching scores)
+  useEffect(() => {
+    if (selectedPartIndex !== null && selectedPartIndex >= parts.length) {
+      setSelectedPartIndex(null);
+    }
+  }, [parts.length, selectedPartIndex]);
+
+  // OSMD rendering (uses displaySource which may be filtered to a single part)
   const { osmd, isCompiling, error, renderCount } = useOSMD({
     containerRef: sheetMusicRef,
     compiler,
+    source: displaySource,
   });
 
   // Playback
@@ -250,7 +290,7 @@ export function GenApp({
       | 'F'
       | undefined;
 
-    loadPlaybackData(genSource, {
+    loadPlaybackData(displaySource, {
       clef,
       octaveShift,
       instrumentGroup: currentInstrumentGroup,
@@ -260,7 +300,7 @@ export function GenApp({
     });
   }, [
     playback,
-    genSource,
+    displaySource,
     clef,
     octaveShift,
     currentInstrumentGroup,
@@ -427,11 +467,15 @@ export function GenApp({
           onNew={handleNewDocument}
           onOpen={importDocument}
           onImportMidi={() => setMidiDialogOpen(true)}
+          onImportMusicXml={() => setMusicXmlDialogOpen(true)}
           onSave={saveDocument}
           onExportPdf={exportToPdf}
           hasMidiImport={hasMidiImport}
+          hasMusicXmlImport={hasMusicXmlImport}
           isEditorVisible={isEditorVisible}
           onToggleEditor={() => setIsEditorVisible(!isEditorVisible)}
+          showIndividualParts={showIndividualParts}
+          onToggleIndividualParts={() => setShowIndividualParts(!showIndividualParts)}
           onOpenDocs={url ? handleOpenDocs : undefined}
         >
           <div className='flex items-center gap-2'>
@@ -452,6 +496,13 @@ export function GenApp({
           open={midiDialogOpen}
           onOpenChange={setMidiDialogOpen}
           onImport={handleMidiImport}
+        />
+
+        {/* MusicXML Import Dialog */}
+        <MusicXmlImportDialog
+          open={musicXmlDialogOpen}
+          onOpenChange={setMusicXmlDialogOpen}
+          onImport={handleMusicXmlImport}
         />
 
         {/* Editor Overlay for mobile/tablet */}
@@ -531,6 +582,14 @@ export function GenApp({
                 }
               >
                 <div className='h-full flex flex-col'>
+                  {/* Part tabs for multi-part scores (above instrument toolbar) */}
+                  {showIndividualParts && (
+                    <PartTabs
+                      parts={parts}
+                      selectedPartIndex={selectedPartIndex}
+                      onSelectPart={setSelectedPartIndex}
+                    />
+                  )}
                   {/* Instrument transposition toolbar */}
                   <InstrumentToolbar
                     source={genSource}

@@ -23,6 +23,8 @@ import type {
   UserDocument,
   MidiConvertResult,
   MidiImportOptions,
+  MusicXmlConvertResult,
+  MusicXmlImportOptions,
 } from 'gen-ui';
 
 export const tauriCompiler: CompilerAdapter = {
@@ -206,6 +208,22 @@ export const tauriStorage: StorageAdapter = {
       return result.gen_source;
     } else {
       console.error('MIDI conversion failed:', result.error?.message);
+      return null;
+    }
+  },
+
+  // Convert MusicXML data directly with options
+  async convertMusicXmlData(data: Uint8Array, options: MusicXmlImportOptions): Promise<string | null> {
+    const result = await invoke<MusicXmlConvertResult>('convert_musicxml_to_gen', {
+      musicxmlData: Array.from(data),
+      instrument: options.instrument ?? null,
+      filename: options.filename ?? null,
+    });
+
+    if (result.status === 'success' && result.gen_source) {
+      return result.gen_source;
+    } else {
+      console.error('MusicXML conversion failed:', result.error?.message);
       return null;
     }
   },

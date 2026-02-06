@@ -5,3 +5,5 @@ export { useDocumentStore } from './store';
 export type { DocumentStore } from './store';
 export { Sidebar } from './Sidebar';
 export type { UserDocument, ScoreInfo } from './types';
+export { getPartsFromSource, extractPartSource } from './partUtils';
+export type { PartInfo } from './partUtils';

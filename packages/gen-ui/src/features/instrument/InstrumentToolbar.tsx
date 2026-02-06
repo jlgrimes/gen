@@ -48,7 +48,8 @@ export function ZoomPlaybackControls({
           step="0.05"
           value={zoom}
           onChange={e => setZoom(Number(e.target.value))}
-          className="w-20 md:w-24 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer"
+          disabled={!isPlaybackReady}
+          className="w-20 md:w-24 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
         />
         <span className="text-xs text-gray-500 w-10">
           {Math.round(zoom * 100)}%
