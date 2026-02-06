@@ -1023,6 +1023,9 @@ impl Parser {
         let mut next_element_needs_pedal_start = false;
         // Track if the next element needs ottava_start (set to Some when we see <8va> or <8vb>)
         let mut next_element_needs_ottava_start: Option<OttavaType> = None;
+        // Track if we're currently inside an ottava region (8va or 8vb)
+        // This is used to apply the octave shift to notes inside the region
+        let mut current_ottava: Option<OttavaType> = None;
         // Track pending ornaments to apply to the next note (from <trem/>: syntax)
         let mut pending_ornaments: Vec<Ornament> = Vec::new();
         // Track if we're inside a two-note tremolo <trem>...</trem>
@@ -1299,11 +1302,13 @@ impl Parser {
                             // <8va> marks the start of an ottava alta - play one octave higher
                             self.advance();
                             next_element_needs_ottava_start = Some(OttavaType::Alta);
+                            current_ottava = Some(OttavaType::Alta);
                         }
                         "8vb" => {
                             // <8vb> marks the start of an ottava bassa - play one octave lower
                             self.advance();
                             next_element_needs_ottava_start = Some(OttavaType::Bassa);
+                            current_ottava = Some(OttavaType::Bassa);
                         }
                         "trem" => {
                             // <trem> marks the start of a two-note tremolo
@@ -1366,6 +1371,8 @@ impl Parser {
                                     _ => {}
                                 }
                             }
+                            // Clear the ottava state - we're no longer inside an ottava region
+                            current_ottava = None;
                         }
                         "trem" => {
                             // </trem> marks the end of a two-note tremolo
@@ -1415,7 +1422,7 @@ impl Parser {
                     // This is a bracket group - parse it, then get tuplet/rhythm AFTER
                     let (mut grouped_elements, has_pending_tie, _) = self.parse_bracket_group(group_octave_offset)?;
 
-                    // Apply chord annotations and measure octave modifier to notes/rests in the bracket group
+                    // Apply chord annotations, measure octave modifier, and ottava shift to notes/rests in the bracket group
                     for element in &mut grouped_elements {
                         match element {
                             Element::Note(note) => {
@@ -1435,6 +1442,14 @@ impl Parser {
                                 // Apply measure octave modifier
                                 if let Some(&offset) = self.measure_octave_modifiers.get(&self.current_measure_index) {
                                     note.octave = Self::apply_octave_offset(note.octave, offset);
+                                }
+                                // Apply ottava octave shift
+                                if let Some(ottava_type) = current_ottava {
+                                    let ottava_offset = match ottava_type {
+                                        OttavaType::Alta => 1,
+                                        OttavaType::Bassa => -1,
+                                    };
+                                    note.octave = Self::apply_octave_offset(note.octave, ottava_offset);
                                 }
                                 note_index_in_measure += 1;
                             }
@@ -1459,6 +1474,16 @@ impl Parser {
                                 if let Some(&offset) = self.measure_octave_modifiers.get(&self.current_measure_index) {
                                     for note in notes.iter_mut() {
                                         note.octave = Self::apply_octave_offset(note.octave, offset);
+                                    }
+                                }
+                                // Apply ottava octave shift to all notes in the chord
+                                if let Some(ottava_type) = current_ottava {
+                                    let ottava_offset = match ottava_type {
+                                        OttavaType::Alta => 1,
+                                        OttavaType::Bassa => -1,
+                                    };
+                                    for note in notes.iter_mut() {
+                                        note.octave = Self::apply_octave_offset(note.octave, ottava_offset);
                                     }
                                 }
                                 note_index_in_measure += 1;
@@ -1631,6 +1656,27 @@ impl Parser {
                 if let Element::Note(note) = &mut element {
                     if let Some(&offset) = self.measure_octave_modifiers.get(&self.current_measure_index) {
                         note.octave = Self::apply_octave_offset(note.octave, offset);
+                    }
+                }
+
+                // Apply ottava octave shift to notes inside 8va/8vb regions
+                // 8va: notes sound one octave higher, so we add +1 to the octave
+                // 8vb: notes sound one octave lower, so we add -1 to the octave
+                if let Some(ottava_type) = current_ottava {
+                    let ottava_offset = match ottava_type {
+                        OttavaType::Alta => 1,  // 8va: +1 octave
+                        OttavaType::Bassa => -1, // 8vb: -1 octave
+                    };
+                    match &mut element {
+                        Element::Note(note) => {
+                            note.octave = Self::apply_octave_offset(note.octave, ottava_offset);
+                        }
+                        Element::Chord { notes, .. } => {
+                            for note in notes.iter_mut() {
+                                note.octave = Self::apply_octave_offset(note.octave, ottava_offset);
+                            }
+                        }
+                        _ => {}
                     }
                 }
 

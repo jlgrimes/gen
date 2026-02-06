@@ -1748,7 +1748,6 @@ fn write_note<W: std::io::Write>(
             .write_event(Event::Start(BytesStart::new("unpitched")))
             .unwrap();
         // Display step/octave for visual positioning on staff
-        // Use the note's actual pitch for display
         write_text_element(writer, "display-step", note_name_to_str(final_note_name));
         let base_octave = note.octave.to_base_int();
         let octave = (base_octave + octave_shift + transpose_octave_adj).max(0).min(9);

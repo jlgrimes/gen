@@ -342,6 +342,89 @@ fn generate_tremolo_notes(
     }
 }
 
+/// Generate playback notes for a single-note tremolo (rapid repetition of one pitch)
+///
+/// The tremolo stroke count determines the subdivision:
+/// - 1 stroke = eighth note repetitions
+/// - 2 strokes = sixteenth note repetitions
+/// - 3 strokes = 32nd note repetitions
+fn generate_single_note_tremolo(
+    midi_note: u8,
+    display_midi: u8,
+    start_time: f64,
+    total_duration: f64,
+    strokes: u8,
+    velocity: u8,
+    measure_number: usize,
+    beat_in_measure: f64,
+    osmd_quarter_time: f64,
+    instrument: Option<String>,
+    source_span: Option<SourceSpan>,
+    note_index: &mut usize,
+    notes: &mut Vec<PlaybackNote>,
+    swing: Option<SwingType>,
+    part_idx: usize,
+    staff_idx: usize,
+) {
+    // Calculate repetition duration based on stroke count
+    // Strokes: 1 = eighths (0.5 beats), 2 = sixteenths (0.25 beats), 3 = 32nds (0.125 beats)
+    let repetition_duration = match strokes {
+        1 => 0.5,
+        2 => 0.25,
+        3 => 0.125,
+        _ => 0.25, // Default to sixteenths
+    };
+
+    // Calculate number of repetitions that fit in the total duration
+    let num_repetitions = (total_duration / repetition_duration).round() as usize;
+    let num_repetitions = num_repetitions.max(2); // At least 2 notes
+
+    // Adjust duration to evenly divide
+    let actual_duration = total_duration / num_repetitions as f64;
+
+    let mut current_time = start_time;
+
+    for i in 0..num_repetitions {
+        let swung_start_time = apply_swing(current_time, swing);
+        let note_beat_in_measure = beat_in_measure + (i as f64 * actual_duration);
+        let osmd_match_key = format!("{}_{}_{:.3}_{:.3}", part_idx, staff_idx, display_midi, osmd_quarter_time);
+
+        notes.push(PlaybackNote {
+            midi_note,
+            display_midi_note: display_midi,
+            start_time: current_time,
+            swung_start_time,
+            duration: actual_duration,
+            audio_duration: actual_duration,
+            velocity,
+            note_index: *note_index,
+            measure_number,
+            beat_in_measure: note_beat_in_measure,
+            osmd_timestamp: osmd_quarter_time,
+            osmd_match_key,
+            instrument: instrument.clone(),
+            source_span,
+        });
+
+        *note_index += 1;
+        current_time += actual_duration;
+    }
+}
+
+/// Check if a note has single-note Tremolo ornament and return stroke count if so
+fn get_single_tremolo(note: &Note) -> Option<u8> {
+    note.ornaments.iter().find_map(|o| {
+        if let Ornament::Tremolo(strokes) = o { Some(*strokes) } else { None }
+    })
+}
+
+/// Check if ornaments slice has single-note Tremolo and return stroke count if so
+fn get_ornament_single_tremolo(ornaments: &[Ornament]) -> Option<u8> {
+    ornaments.iter().find_map(|o| {
+        if let Ornament::Tremolo(strokes) = o { Some(*strokes) } else { None }
+    })
+}
+
 /// Check if a note has TremoloStart ornament and return stroke count if so
 fn get_tremolo_start(note: &Note) -> Option<u8> {
     note.ornaments.iter().find_map(|o| {
@@ -442,8 +525,29 @@ fn process_element(
             let midi_note = (base_midi as i16 + ctx.playback_semitone_offset).clamp(0, 127) as u8;
             let display_midi = (base_midi as i16 + ctx.display_semitone_offset).clamp(0, 127) as u8;
 
-            // Check for two-note tremolo
-            if let Some(strokes) = get_tremolo_start(note) {
+            // Check for single-note tremolo first
+            if let Some(strokes) = get_single_tremolo(note) {
+                // Single-note tremolo - generate rapid repetitions of this note
+                let beat_in_measure = ctx.current_time - ctx.measure_start_time;
+                generate_single_note_tremolo(
+                    midi_note,
+                    display_midi,
+                    ctx.current_time,
+                    ctx.duration,
+                    strokes,
+                    *current_velocity,
+                    ctx.measure_number,
+                    beat_in_measure,
+                    ctx.osmd_quarter_time,
+                    ctx.instrument.clone(),
+                    note.source_span,
+                    note_index,
+                    notes,
+                    ctx.swing,
+                    ctx.part_idx,
+                    ctx.staff_idx,
+                );
+            } else if let Some(strokes) = get_tremolo_start(note) {
                 // Start of two-note tremolo - store first note info
                 let beat_in_measure = ctx.current_time - ctx.measure_start_time;
                 *pending_tremolo = Some(PendingTremolo {
@@ -534,8 +638,35 @@ fn process_element(
                 *current_velocity = vel;
             }
 
-            // Check for two-note tremolo on the chord
-            if let Some(strokes) = get_ornament_tremolo_start(ornaments) {
+            // Check for single-note tremolo on the chord first
+            if let Some(strokes) = get_ornament_single_tremolo(ornaments) {
+                // Single-note tremolo on chord - generate rapid repetitions of all notes
+                let beat_in_measure = ctx.current_time - ctx.measure_start_time;
+                for note in chord_notes {
+                    update_accidental_state(note, accidental_state);
+                    let base_midi = note.to_midi_note(ctx.current_key, ctx.base_octave_shift, accidental_state);
+                    let midi_note = (base_midi as i16 + ctx.playback_semitone_offset).clamp(0, 127) as u8;
+                    let display_midi = (base_midi as i16 + ctx.display_semitone_offset).clamp(0, 127) as u8;
+                    generate_single_note_tremolo(
+                        midi_note,
+                        display_midi,
+                        ctx.current_time,
+                        ctx.duration,
+                        strokes,
+                        *current_velocity,
+                        ctx.measure_number,
+                        beat_in_measure,
+                        ctx.osmd_quarter_time,
+                        ctx.instrument.clone(),
+                        *source_span,
+                        note_index,
+                        notes,
+                        ctx.swing,
+                        ctx.part_idx,
+                        ctx.staff_idx,
+                    );
+                }
+            } else if let Some(strokes) = get_ornament_tremolo_start(ornaments) {
                 // Start of two-note tremolo - store first chord's info (use first note's pitch)
                 if let Some(first_note) = chord_notes.first() {
                     update_accidental_state(first_note, accidental_state);

@@ -13,6 +13,8 @@
 @part:trombone  \ff   Bb* [B B B B]/// B* [B B B B]///
 @part:trombone  \ff   Bb* [B B B B]/// B* [B B B B]///
 @part:tuba      \sffz:__Bb+__B/ $/ $p
+@part:violin    \sffz:<8va><trem:3/>:^Bbo+
+@part:violin    \sffz:<trem:3/>:^Bbo
 
 $o
 $p* [Ab A A]3/
@@ -29,6 +31,8 @@ $/ ^[C C C C]/// [^C G ^F]3/ [^G ^F ^C]3/ [^C G ^F]3/
 [Bb F ^Eb]3/ [^F ^E B]3/ [B F ^E]3/ ^F/ [B B B]3//
 [Bb F ^Eb]3/ [^F ^E B]3/ [B F ^E]3/ ^F/ [B B B]3//
 $o
+<trem:3/>:^Bbo+
+<trem:3/>:^Bbo+
 
 $p $ <~>[(_A A) (_Bb Bb) (C ^C) (Db ^Db) (Eb ^Eb) (F ^F) (G ^G) (A ^A)]///
 F [F F F]3/ F/ $/ <~>[B% ^C ^D ^Eb ^F ^G ^A ^B]///
@@ -47,6 +51,8 @@ Bb [B B B]3/ B E%
 [^Eb Bb ^F]3/ ^Ab+^A/ $/ [F F F]3/
 [^Eb Bb ^F]3/ ^Ab+^A/ $/ [F F F]3/
 [Eb _Bb F]3/ Ab+A/ $/ [_F _F _F]3/
+<trem:3/>:^Bbp-^Bb/ $/ <~>[A Bb ^C ^Db ^Eb ^F ^G ^A]///
+<trem:3/>:^Bbp-^Bb/ $/ <~>[A Bb ^C ^Db ^Eb ^F ^G ^A]///
 
 @time:2/2 @tempo:108p (^Bb Bb)o</~>
 ^Bbo</~>
@@ -63,6 +69,8 @@ F/ $/ $ $p
 [$ $ (Bb F)/ (B F)/]3 (B F)p-
 [$ $ D/ D/]3 Dp-
 [$ $ __Bb/ __B/]3 __Bp-
+\ff <trem:3/>:^Bbo+
+\ff <trem:3/>:^Bbo+
 
 $o
 $o
@@ -79,6 +87,8 @@ $o
 (Bb F)/ $/ [(B F) (B F) (B F)]3/ (B F) (B Ab)
 D/ $/ [D D D]3/ D _Eb
 __Bb/ $/ __[B B B]3/ __B _F
+<trem:3/>:^Bbo</~></8va>
+<trem:3/>:^Bbo</~>
 
 $o
 $o
@@ -95,6 +105,8 @@ $o
 $ (Bb Ab) $ (^Eb B)
 $ Eb $ Ab
 $ _F $ _F
+$o
+$o
 
 $o
 $o
@@ -111,6 +123,8 @@ $o
 [(^Eb Bb) (^Eb B)/ (^Eb B)/ (^Eb B)]3 [(F B) (F B) (F B)]3
 [Ab A/ A/ A]3 [D D D]3
 _[F F/ F/ F]3 __[Bb B B]3
+$o
+$o
 
 $o
 $o
@@ -127,6 +141,8 @@ $o
 $ (Bb Ab) $ (^Eb B)
 $ Eb $ Ab
 $ _F $ _F
+$o
+$o
 
 $o
 $o
@@ -143,6 +159,8 @@ $o
 [(^Eb Bb) (^Eb B)/ (^Eb B)/ (^Eb B)]3 [(F B) (F B) (F B)]3
 [Ab A/ A/ A]3 [Eb D D]3
 _[F F/ F/ F]3 __[Bb B B]3
+$o
+$o
 
 $o
 $o
@@ -159,6 +177,8 @@ $o
 [(^Eb ^C) (^D G%) (^Eb ^C)]3 (^C A)p+
 [Ab G A]3 Fp+
 $p _F/ $/ $
+$o
+$o
 
 $o
 $o
@@ -175,6 +195,8 @@ Gp+G/ $/ [G G G]3/
 (^C A)p+(^C A)/ $/ $
 F/ $/ [F F F]3/ F F
 $p _F _F
+$o
+$o
 
 $o
 $o
@@ -182,6 +204,8 @@ $o
 $o
 $o
 ^^C/</~>$/ $ $p
+$o
+$o
 $o
 $o
 $o
