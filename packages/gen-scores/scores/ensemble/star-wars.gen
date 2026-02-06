@@ -15,7 +15,7 @@
 @part:tuba      \sffz:__Bb+__B/ $/ $p
 @part:violin    \sffz:<8va><trem:3/>:^Bbo+
 @part:violin    \sffz:<trem:3/>:^Bbo
-@part:viola     \sffz:(^Bb ^D)`+(^Bb ^D)/ $/ $p
+@part:viola     \sffz:(^Bb ^D)+(^Bb ^D)/ $/ $p
 
 $o
 $p* [Ab A A]3/
@@ -74,7 +74,7 @@ F/ $/ $ $p
 [$ $ __Bb/ __B/]3 __Bp-
 \ff <trem:3/>:^Bbo+
 \ff <trem:3/>:^Bbo+
-$o
+[$ $ (Bb F)/ (B F)/]3 (B F)p-
 
 $o
 $o
@@ -93,7 +93,7 @@ D/ $/ [D D D]3/ D _Eb
 __Bb/ $/ __[B B B]3/ __B _F
 <trem:3/>:^Bbo</~></8va>
 <trem:3/>:^Bbo</~>
-$o
+(Bb F)/ $/ [(B F) (B F) (B F)]3/ (B F) (B Ab)
 
 $o
 $o
@@ -112,7 +112,7 @@ $ Eb $ Ab
 $ _F $ _F
 $o
 $o
-$o
+$ (Bb Ab) $ (^Eb B)
 
 $o
 $o
@@ -131,7 +131,7 @@ $o
 _[F F/ F/ F]3 __[Bb B B]3
 $o
 $o
-$o
+[(^Eb Bb) (^Eb B)/ (^Eb B)/ (^Eb B)]3 [(F B) (F B) (F B)]3
 
 $o
 $o
@@ -150,7 +150,7 @@ $ Eb $ Ab
 $ _F $ _F
 $o
 $o
-$o
+$ (Bb Ab) $ (^Eb B)
 
 $o
 $o
@@ -169,7 +169,7 @@ $o
 _[F F/ F/ F]3 __[Bb B B]3
 $o
 $o
-$o
+[(^Eb Bb) (^Eb B)/ (^Eb B)/ (^Eb B)]3 [(F B) (F B) (F B)]3
 
 $o
 $o
@@ -188,7 +188,7 @@ $o
 $p _F/ $/ $
 $o
 $o
-$o
+$p F/` $/ $
 
 $o
 $o
@@ -207,7 +207,7 @@ F/ $/ [F F F]3/ F F
 $p _F _F
 $o
 $o
-$o
+$ [F F F]3/ F F
 
 $o
 $o
