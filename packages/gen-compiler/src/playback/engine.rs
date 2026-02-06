@@ -349,6 +349,15 @@ fn get_ornament_tremolo_stop(ornaments: &[Ornament]) -> Option<u8> {
     })
 }
 
+/// Check if an element has TremoloStop ornament (for skipping time advancement)
+fn element_has_tremolo_stop(element: &Element) -> bool {
+    match element {
+        Element::Note(note) => get_tremolo_stop(note).is_some(),
+        Element::Chord { ornaments, .. } => get_ornament_tremolo_stop(ornaments).is_some(),
+        Element::Rest { .. } => false,
+    }
+}
+
 /// Context for processing a single element, bundling all parameters needed.
 /// This allows the same element processing logic to be used for both single-part
 /// and multi-part playback.
@@ -979,7 +988,11 @@ pub fn generate_playback_data(
                 &mut current_velocity,
             );
 
-            current_time += duration;            // Playback time (triplet-adjusted)
+            // TremoloStop elements don't advance time - the tremolo pair shares
+            // the duration of the first note (TremoloStart already used the time)
+            if !element_has_tremolo_stop(element) {
+                current_time += duration;            // Playback time (triplet-adjusted)
+            }
             element_osmd_offset += osmd_duration; // Track position within measure for OSMD
         }
 
@@ -1027,7 +1040,10 @@ pub fn generate_playback_data(
                     &mut current_velocity,
                 );
 
-                voice_time += duration;
+                // TremoloStop elements don't advance time
+                if !element_has_tremolo_stop(element) {
+                    voice_time += duration;
+                }
                 voice_osmd_offset += osmd_duration;
             }
         }
@@ -1194,7 +1210,10 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             &mut current_velocity,
                         );
 
-                        treble_time += duration;
+                        // TremoloStop elements don't advance time
+                        if !element_has_tremolo_stop(element) {
+                            treble_time += duration;
+                        }
                         treble_osmd_offset += osmd_duration;
                     }
                     treble_duration = treble_time - current_time;
@@ -1244,7 +1263,10 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             &mut current_velocity,
                         );
 
-                        bass_time += duration;
+                        // TremoloStop elements don't advance time
+                        if !element_has_tremolo_stop(element) {
+                            bass_time += duration;
+                        }
                         bass_osmd_offset += osmd_duration;
                     }
                     bass_duration = bass_time - current_time;
@@ -1292,7 +1314,10 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             &mut current_velocity,
                         );
 
-                        voice_time += duration;
+                        // TremoloStop elements don't advance time
+                        if !element_has_tremolo_stop(element) {
+                            voice_time += duration;
+                        }
                         voice_osmd_offset += osmd_duration;
                     }
                 }
@@ -1339,7 +1364,10 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                             &mut current_velocity,
                         );
 
-                        voice_time += duration;
+                        // TremoloStop elements don't advance time
+                        if !element_has_tremolo_stop(element) {
+                            voice_time += duration;
+                        }
                         voice_osmd_offset += osmd_duration;
                     }
                 }
@@ -1388,7 +1416,10 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                     &mut current_velocity,
                 );
 
-                current_time += duration;
+                // TremoloStop elements don't advance time
+                if !element_has_tremolo_stop(element) {
+                    current_time += duration;
+                }
                 element_osmd_offset += osmd_duration;
             }
 
@@ -1434,7 +1465,10 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
                         &mut current_velocity,
                     );
 
-                    voice_time += duration;
+                    // TremoloStop elements don't advance time
+                    if !element_has_tremolo_stop(element) {
+                        voice_time += duration;
+                    }
                     voice_osmd_offset += osmd_duration;
                 }
             }
