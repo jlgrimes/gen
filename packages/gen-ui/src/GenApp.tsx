@@ -314,16 +314,12 @@ export function GenApp({
     onMeasureClick: handleSheetClick,
   });
 
-  // Multi-part = more than one unique instrument (hide instrument dropdown)
-  // Single-part scores still show the dropdown even if they have @part: syntax
+  // Multi-part = any note has an instrument field (hide instrument dropdown)
+  // This means the score has @part: syntax and instruments are defined in the score itself
+  // Single-part scores don't have instrument fields, so the dropdown is shown
   const isMultiPart = useMemo(() => {
     if (!currentPlaybackData) return false;
-    const instruments = new Set(
-      currentPlaybackData.notes
-        .filter(n => n.instrument)
-        .map(n => n.instrument),
-    );
-    return instruments.size > 1;
+    return currentPlaybackData.notes.some(n => n.instrument);
   }, [currentPlaybackData]);
 
   // Mod points for editor

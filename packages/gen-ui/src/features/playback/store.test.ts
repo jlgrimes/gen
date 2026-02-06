@@ -271,6 +271,55 @@ describe('usePlaybackStore', () => {
   });
 });
 
+describe('Multi-part score detection', () => {
+  // The isMultiPart check in GenApp.tsx uses: notes.some(n => n.instrument)
+  // This tests the logic that determines if a score is multi-part
+
+  it('should detect single-part score (no instrument fields)', () => {
+    const notes = [
+      { midiNote: 60, instrument: undefined },
+      { midiNote: 64, instrument: undefined },
+    ];
+    const isMultiPart = notes.some(n => n.instrument);
+    expect(isMultiPart).toBe(false);
+  });
+
+  it('should detect multi-part score with different instruments', () => {
+    const notes = [
+      { midiNote: 60, instrument: 'trumpet' },
+      { midiNote: 64, instrument: 'trombone' },
+    ];
+    const isMultiPart = notes.some(n => n.instrument);
+    expect(isMultiPart).toBe(true);
+  });
+
+  it('should detect multi-part score with same instrument (e.g., 3 violins)', () => {
+    // This is the bug fix: 3 violins should still be multi-part
+    // The old buggy code used `new Set(instruments).size > 1` which would return false
+    const notes = [
+      { midiNote: 60, instrument: 'violin' },
+      { midiNote: 64, instrument: 'violin' },
+      { midiNote: 67, instrument: 'violin' },
+    ];
+    const isMultiPart = notes.some(n => n.instrument);
+    expect(isMultiPart).toBe(true);
+  });
+
+  it('should detect multi-part even with just one note having instrument', () => {
+    const notes = [
+      { midiNote: 60, instrument: 'violin' },
+    ];
+    const isMultiPart = notes.some(n => n.instrument);
+    expect(isMultiPart).toBe(true);
+  });
+
+  it('should handle empty notes array', () => {
+    const notes: { midiNote: number; instrument?: string }[] = [];
+    const isMultiPart = notes.some(n => n.instrument);
+    expect(isMultiPart).toBe(false);
+  });
+});
+
 describe('Playback reset on new document flow', () => {
   beforeEach(() => {
     resetStore();
