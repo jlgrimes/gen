@@ -1,12 +1,6 @@
 // Part selector for switching between individual parts in multi-part scores
 
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
+import { NativeSelect } from '@/components/ui/native-select';
 import type { PartInfo } from '@/features/document/partUtils';
 
 interface PartTabsProps {
@@ -23,27 +17,22 @@ export function PartTabs({
   // Don't render for single-part scores
   if (parts.length === 0) return null;
 
-  // Convert index to string for Select (null = "full")
+  // Convert index to string for select (null = "full")
   const value = selectedPartIndex === null ? 'full' : String(selectedPartIndex);
 
   return (
     <div className="px-4 py-2 border-b border-border bg-muted/30 shrink-0">
-      <Select
+      <NativeSelect
         value={value}
-        onValueChange={(v) => onSelectPart(v === 'full' ? null : Number(v))}
+        onChange={(e) => onSelectPart(e.target.value === 'full' ? null : Number(e.target.value))}
       >
-        <SelectTrigger className="w-[200px]">
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="full">Full Score</SelectItem>
-          {parts.map((part) => (
-            <SelectItem key={part.index} value={String(part.index)}>
-              {part.label}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+        <option value="full">Full Score</option>
+        {parts.map((part) => (
+          <option key={part.index} value={String(part.index)}>
+            {part.label}
+          </option>
+        ))}
+      </NativeSelect>
     </div>
   );
 }
