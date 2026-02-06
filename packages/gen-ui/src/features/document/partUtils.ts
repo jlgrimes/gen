@@ -54,8 +54,42 @@ export function getPartsFromSource(source: string): PartInfo[] {
 }
 
 /**
+ * Parse a measure into part blocks, where each block contains
+ * the main line plus any && voice continuation lines.
+ */
+function parseMeasureIntoPartBlocks(measure: string): string[][] {
+  const lines = measure.split('\n');
+  const blocks: string[][] = [];
+  let currentBlock: string[] = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed === '') continue;
+
+    if (trimmed.startsWith('&&')) {
+      // Voice continuation - add to current block
+      currentBlock.push(trimmed);
+    } else {
+      // New part line - save previous block and start new one
+      if (currentBlock.length > 0) {
+        blocks.push(currentBlock);
+      }
+      currentBlock = [trimmed];
+    }
+  }
+
+  // Don't forget the last block
+  if (currentBlock.length > 0) {
+    blocks.push(currentBlock);
+  }
+
+  return blocks;
+}
+
+/**
  * Extract a single part's source from a multi-part score.
  * Preserves YAML metadata at the end.
+ * Handles && voice continuation lines - they stay with their parent part.
  */
 export function extractPartSource(source: string, partIndex: number): string {
   // Split off YAML metadata (at the end, between --- delimiters)
@@ -74,24 +108,27 @@ export function extractPartSource(source: string, partIndex: number): string {
 
   for (let measureIdx = 0; measureIdx < measures.length; measureIdx++) {
     const measure = measures[measureIdx];
-    const lines = measure.split('\n').filter(l => l.trim());
+    const partBlocks = parseMeasureIntoPartBlocks(measure);
+
+    if (partIndex >= partBlocks.length) continue;
+
+    const partBlock = partBlocks[partIndex];
 
     if (measureIdx === 0) {
       // First measure has @part: prefixes - extract the note content after @part:instrument
-      const partLine = lines[partIndex];
-      if (partLine) {
-        // Extract content after @part:instrument (there may be a space or the notes directly follow)
-        const match = partLine.match(/^@part:\S+\s*(.*)/);
-        if (match) {
-          resultMeasures.push(match[1].trim());
+      const mainLine = partBlock[0];
+      const match = mainLine.match(/^@part:\S+\s*(.*)/);
+      if (match) {
+        const extractedLines = [match[1].trim()];
+        // Add any && voice continuation lines
+        for (let i = 1; i < partBlock.length; i++) {
+          extractedLines.push(partBlock[i]);
         }
+        resultMeasures.push(extractedLines.join('\n'));
       }
     } else {
-      // Subsequent measures - just take the line at partIndex
-      const partLine = lines[partIndex];
-      if (partLine) {
-        resultMeasures.push(partLine.trim());
-      }
+      // Subsequent measures - include main line and all && lines
+      resultMeasures.push(partBlock.join('\n'));
     }
   }
 
@@ -108,7 +145,7 @@ function parseInstrumentFromPartLine(line: string): string {
   // Remove @part: prefix and get the instrument part
   const afterPrefix = line.replace(/^@part:/, '');
   // Take first word (instrument name, before any space or colon for stave specifier)
-  const match = afterPrefix.match(/^(\S+)/);
+  const match = afterPrefix.match(/^([a-zA-Z-]+)/);
   if (match) {
     // Remove :treble/:bass suffix if present
     return match[1].replace(/:(treble|bass)$/, '');
