@@ -932,8 +932,9 @@ impl Parser {
         match s.trim().to_lowercase().as_str() {
             "concert" | "c" => Ok(WrittenNotation::Concert),
             "transposed" | "t" => Ok(WrittenNotation::Transposed),
+            "concert-octave" | "co" => Ok(WrittenNotation::ConcertOctave),
             _ => Err(GenError::MetadataError(format!(
-                "Invalid written-notation: '{}'. Use 'concert' or 'transposed'",
+                "Invalid written-notation: '{}'. Use 'concert', 'transposed', or 'concert-octave'",
                 s
             ))),
         }

@@ -117,11 +117,13 @@ impl Default for TimeSignature {
 /// Determines how notes in the source are interpreted:
 /// - Concert: Notes are written in concert pitch (default)
 /// - Transposed: Notes are written as they appear on each instrument's part (transposed)
+/// - ConcertOctave: Notes are concert pitch but octave is as written (for transcribing from parts)
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub enum WrittenNotation {
     #[default]
-    Concert,    // Notes are in concert pitch - C on trumpet sounds C
-    Transposed, // Notes are as written for each instrument - C on trumpet IS C on the page (sounds Bb)
+    Concert,       // Notes are in concert pitch - C on trumpet sounds C
+    Transposed,    // Notes are as written for each instrument - C on trumpet IS C on the page (sounds Bb)
+    ConcertOctave, // Concert pitch names, but octave as written (for 8vb instruments like bari sax)
 }
 
 /// Display pitch mode for MusicXML output
@@ -1286,6 +1288,22 @@ impl Instrument {
             Instrument::BariSax => -21, // Eb + octave down
             // F instruments (sound P5 lower than written)
             Instrument::FrenchHorn => -7,
+        }
+    }
+
+    /// Returns the octave transposition component only (for concert-octave mode)
+    /// This is the -12 or +12 part, NOT the chromatic transposition (Bb, Eb, F)
+    /// Used when notes are written in concert pitch but at the written octave
+    pub fn octave_transposition(&self) -> i8 {
+        match self {
+            // Octave transposing concert pitch instruments
+            Instrument::Bass | Instrument::Guitar | Instrument::BassGuitar => -12,
+            // Bb instruments that sound an octave lower (tenor sax, bass clarinet)
+            Instrument::TenorSax | Instrument::BassClarinet => -12,
+            // Eb instruments that sound an octave lower (bari sax)
+            Instrument::BariSax => -12,
+            // All others have no octave transposition component
+            _ => 0,
         }
     }
 

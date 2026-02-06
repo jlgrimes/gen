@@ -1260,9 +1260,12 @@ fn generate_multi_part_playback_data(score: &Score) -> Result<PlaybackData, GenE
         // Calculate written notation transposition offset for playback
         // When written_notation is Transposed, notes in AST are in written pitch,
         // so we need to apply the instrument's transposition to get concert pitch for playback
+        // When written_notation is ConcertOctave, notes are concert pitch but at written octave,
+        // so we only apply the octave portion of transposition
         let written_notation_offset: i8 = match score.metadata.written_notation {
             WrittenNotation::Transposed => part.instrument.transposition(),
             WrittenNotation::Concert => 0,
+            WrittenNotation::ConcertOctave => part.instrument.octave_transposition(),
         };
 
         // Pre-calculate OSMD timestamps for each measure in this part
