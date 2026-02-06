@@ -25,6 +25,8 @@ import type {
   MidiImportOptions,
   MusicXmlConvertResult,
   MusicXmlImportOptions,
+  InstrumentAdapter,
+  InstrumentInfo,
 } from 'gen-ui';
 
 export const tauriCompiler: CompilerAdapter = {
@@ -226,5 +228,11 @@ export const tauriStorage: StorageAdapter = {
       console.error('MusicXML conversion failed:', result.error?.message);
       return null;
     }
+  },
+};
+
+export const tauriInstruments: InstrumentAdapter = {
+  async listInstruments(): Promise<InstrumentInfo[]> {
+    return invoke<InstrumentInfo[]>('list_instruments');
   },
 };

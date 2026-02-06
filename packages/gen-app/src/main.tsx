@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import ReactDOM from 'react-dom/client';
 import { GenApp, fetchRemoteScores, type ScoreInfo } from 'gen-ui';
-import { tauriCompiler, tauriFiles, tauriPlayback, tauriUrl, tauriStorage } from './adapters';
+import { tauriCompiler, tauriFiles, tauriPlayback, tauriUrl, tauriStorage, tauriInstruments } from './adapters';
 import { scores as localScores } from 'gen-scores';
 import './app.css';
 
@@ -61,6 +61,7 @@ function App() {
         url={tauriUrl}
         examples={examples}
         storage={tauriStorage}
+        instruments={tauriInstruments}
       />
     </>
   );

@@ -1,7 +1,7 @@
-// Instrument constants - presets, transpose options, etc.
+// Instrument constants - transpose options, clef options, etc.
+// Note: Instrument presets are now loaded from Rust via the InstrumentAdapter
 
 import type {
-  InstrumentPreset,
   TransposeOption,
   OctaveOption,
   ClefOption,
@@ -58,108 +58,6 @@ export const ADDITIONAL_TRANSPOSE_OPTIONS: AdditionalTransposeOption[] = [
   { label: '-11', value: -11 },
   { label: '-12', value: -12 },
 ];
-
-export const INSTRUMENT_PRESETS: InstrumentPreset[] = [
-  {
-    id: 'concert',
-    label: 'Treble Clef (Concert)',
-    transposeIndex: 0,
-    octaveShift: 0,
-    clef: 'treble',
-  },
-  {
-    id: 'bass',
-    label: 'Bass Clef (Concert)',
-    transposeIndex: 0,
-    octaveShift: -1,
-    clef: 'bass',
-  },
-  // String instruments
-  {
-    id: 'violin',
-    label: 'Violin',
-    transposeIndex: 0,
-    octaveShift: 0,
-    clef: 'treble',
-  },
-  {
-    id: 'viola',
-    label: 'Viola',
-    transposeIndex: 0,
-    octaveShift: 0,
-    clef: 'alto',
-  },
-  {
-    id: 'cello',
-    label: 'Cello',
-    transposeIndex: 0,
-    octaveShift: -1,
-    clef: 'bass',
-  },
-  {
-    id: 'double-bass',
-    label: 'Double Bass',
-    transposeIndex: 0,
-    octaveShift: -1,
-    clef: 'bass',
-  },
-  // Wind instruments
-  {
-    id: 'flute',
-    label: 'C Flute/Piccolo',
-    transposeIndex: 1,
-    octaveShift: 1,
-    clef: 'treble',
-  },
-  {
-    id: 'bb',
-    label: 'Bb Trumpet/Clarinet/Tenor Sax',
-    transposeIndex: 1,
-    octaveShift: 0,
-    clef: 'treble',
-    instrumentGroup: 'bb',
-  },
-  {
-    id: 'eb',
-    label: 'Eb Alto/Baritone Sax',
-    transposeIndex: 2,
-    octaveShift: 0,
-    clef: 'treble',
-    instrumentGroup: 'eb',
-  },
-  {
-    id: 'f-horn',
-    label: 'F French Horn',
-    transposeIndex: 3,
-    octaveShift: 0,
-    clef: 'treble',
-  },
-  {
-    id: 'guitar-tab',
-    label: 'Guitar TAB',
-    transposeIndex: 0,
-    octaveShift: 0,
-    clef: 'tab',
-  },
-];
-
-// Map instrument presets to soundfont instrument names
-export const INSTRUMENT_TO_SOUNDFONT: Record<string, string> = {
-  concert: 'acoustic_grand_piano',
-  bass: 'acoustic_grand_piano',
-  violin: 'violin',
-  viola: 'viola',
-  cello: 'cello',
-  'double-bass': 'contrabass',
-  flute: 'flute',
-  bb: 'trumpet',
-  eb: 'alto_sax',
-  'f-horn': 'french_horn',
-  'guitar-tab': 'acoustic_guitar_nylon',
-};
-
-// Index for "Custom" option (after all presets)
-export const CUSTOM_PRESET_INDEX = INSTRUMENT_PRESETS.length;
 
 // Key signature utilities for transpose labels
 export const KEY_TO_FIFTHS: Record<string, number> = {

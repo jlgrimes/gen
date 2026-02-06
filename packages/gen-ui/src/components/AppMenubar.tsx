@@ -34,8 +34,6 @@ export interface AppMenubarProps {
   // View menu
   isEditorVisible: boolean;
   onToggleEditor: () => void;
-  showIndividualParts: boolean;
-  onToggleIndividualParts: () => void;
 
   // Help menu
   onOpenDocs?: () => void;
@@ -55,8 +53,6 @@ export function AppMenubar({
   hasMusicXmlImport,
   isEditorVisible,
   onToggleEditor,
-  showIndividualParts,
-  onToggleIndividualParts,
   onOpenDocs,
   children,
 }: AppMenubarProps) {
@@ -127,13 +123,6 @@ export function AppMenubar({
           >
             <Eye className="mr-2 h-4 w-4" />
             Show Editor
-          </MenubarCheckboxItem>
-          <MenubarCheckboxItem
-            checked={showIndividualParts}
-            onCheckedChange={onToggleIndividualParts}
-          >
-            <Eye className="mr-2 h-4 w-4" />
-            Individual Parts
           </MenubarCheckboxItem>
         </MenubarContent>
       </MenubarMenu>

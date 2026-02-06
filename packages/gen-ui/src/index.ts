@@ -29,6 +29,9 @@ export type {
   MidiImportOptions,
   MusicXmlConvertResult,
   MusicXmlImportOptions,
+  Clef,
+  InstrumentInfo,
+  InstrumentAdapter,
 } from './types';
 export { MidiImportDialog } from './components/MidiImportDialog';
 export { MusicXmlImportDialog } from './components/MusicXmlImportDialog';

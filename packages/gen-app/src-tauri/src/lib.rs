@@ -228,6 +228,11 @@ fn convert_musicxml_to_gen(musicxml_data: Vec<u8>, instrument: Option<String>, f
     }
 }
 
+#[command]
+fn list_instruments() -> Vec<gen::InstrumentInfo> {
+    gen::Instrument::all().iter().map(|i| i.to_info()).collect()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -242,6 +247,7 @@ pub fn run() {
             open_external_url,
             convert_midi_to_gen,
             convert_musicxml_to_gen,
+            list_instruments,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

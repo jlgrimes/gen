@@ -59,6 +59,7 @@ import type {
   PlaybackAdapter,
   UrlAdapter,
   StorageAdapter,
+  InstrumentAdapter,
 } from '@/adapters/types';
 import type { ScoreInfo } from '@/features/document';
 
@@ -73,6 +74,7 @@ export interface GenAppProps {
   url?: UrlAdapter;
   examples: ScoreInfo[];
   storage?: StorageAdapter;
+  instruments?: InstrumentAdapter;
 }
 
 // Mobile header component - needs sidebar context
@@ -160,6 +162,7 @@ export function GenApp({
   url,
   examples,
   storage,
+  instruments,
 }: GenAppProps) {
   const { isTablet, isMobileOrTablet } = useBreakpoint();
 
@@ -173,7 +176,6 @@ export function GenApp({
   const [isEditorOverlayOpen, setIsEditorOverlayOpen] = useState(false);
   const [midiDialogOpen, setMidiDialogOpen] = useState(false);
   const [musicXmlDialogOpen, setMusicXmlDialogOpen] = useState(false);
-  const [showIndividualParts, setShowIndividualParts] = useState(false);
   const [selectedPartIndex, setSelectedPartIndex] = useState<number | null>(null);
 
   // Container width for OSMD re-render (triggers re-render on resize)
@@ -183,6 +185,7 @@ export function GenApp({
   const initDocument = useDocumentStore(s => s.init);
   const initPlayback = usePlaybackStore(s => s.init);
   const initInstrument = useInstrumentStore(s => s.initFromUrl);
+  const setInstruments = useInstrumentStore(s => s.setInstruments);
 
   useEffect(() => {
     initDocument(storage ?? null, examples);
@@ -191,6 +194,13 @@ export function GenApp({
   useEffect(() => {
     initPlayback(playback ?? null);
   }, [playback, initPlayback]);
+
+  // Load instruments from Rust
+  useEffect(() => {
+    if (instruments) {
+      instruments.listInstruments().then(setInstruments);
+    }
+  }, [instruments, setInstruments]);
 
   useEffect(() => {
     // Get instrument from URL if present
@@ -474,8 +484,6 @@ export function GenApp({
           hasMusicXmlImport={hasMusicXmlImport}
           isEditorVisible={isEditorVisible}
           onToggleEditor={() => setIsEditorVisible(!isEditorVisible)}
-          showIndividualParts={showIndividualParts}
-          onToggleIndividualParts={() => setShowIndividualParts(!showIndividualParts)}
           onOpenDocs={url ? handleOpenDocs : undefined}
         >
           <div className='flex items-center gap-2'>
@@ -582,14 +590,12 @@ export function GenApp({
                 }
               >
                 <div className='h-full flex flex-col'>
-                  {/* Part tabs for multi-part scores (above instrument toolbar) */}
-                  {showIndividualParts && (
-                    <PartTabs
-                      parts={parts}
-                      selectedPartIndex={selectedPartIndex}
-                      onSelectPart={setSelectedPartIndex}
-                    />
-                  )}
+                  {/* Part selector for multi-part scores (above instrument toolbar) */}
+                  <PartTabs
+                    parts={parts}
+                    selectedPartIndex={selectedPartIndex}
+                    onSelectPart={setSelectedPartIndex}
+                  />
                   {/* Instrument transposition toolbar */}
                   <InstrumentToolbar
                     source={genSource}

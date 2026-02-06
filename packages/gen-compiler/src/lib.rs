@@ -123,6 +123,7 @@ pub mod playback;
 pub mod tab;
 pub mod midi;
 pub mod musicxml_import;
+pub mod gen_syntax;
 
 // Public API
 pub mod api;

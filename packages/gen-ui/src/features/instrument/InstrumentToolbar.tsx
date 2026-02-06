@@ -1,22 +1,27 @@
 // Instrument toolbar - instrument preset and transposition controls
 
-import { useMemo } from 'react';
+import { useMemo, useCallback } from 'react';
 import {
   useInstrumentStore,
+  useInstruments,
+  useInstrumentsLoaded,
   useIsCustomPreset,
+  useCustomPresetIndex,
+  useCurrentPreset,
 } from './store';
 import {
-  INSTRUMENT_PRESETS,
   TRANSPOSE_OPTIONS,
   OCTAVE_OPTIONS,
   ADDITIONAL_TRANSPOSE_OPTIONS,
   CLEF_OPTIONS,
-  CUSTOM_PRESET_INDEX,
 } from './constants';
 import { parseKeySignatureFromSource, getTransposedKeyInfo } from './utils';
 import type { Clef } from './types';
 import { PlaybackControls } from '@/features/playback/PlaybackControls';
 import { NativeSelect } from '@/components/ui/native-select';
+
+// Category order for grouping
+const CATEGORY_ORDER = ['Strings', 'Woodwinds', 'Brass', 'Keyboards'];
 
 // Zoom and playback controls for the menubar
 interface ZoomPlaybackControlsProps {
@@ -93,7 +98,36 @@ export function InstrumentToolbar({
     setAdditionalTranspose,
   } = useInstrumentStore();
 
+  const instruments = useInstruments();
+  const instrumentsLoaded = useInstrumentsLoaded();
   const isCustom = useIsCustomPreset();
+  const customPresetIndex = useCustomPresetIndex();
+  const currentPreset = useCurrentPreset();
+
+  // Group instruments by category
+  const groupedInstruments = useMemo(() => {
+    const groups: Record<string, { id: string; name: string; index: number }[]> = {};
+
+    instruments.forEach((instrument, index) => {
+      const category = instrument.category;
+      if (!groups[category]) {
+        groups[category] = [];
+      }
+      groups[category].push({
+        id: instrument.id,
+        name: instrument.name,
+        index,
+      });
+    });
+
+    // Sort by category order
+    return CATEGORY_ORDER
+      .filter(cat => groups[cat]?.length > 0)
+      .map(category => ({
+        category,
+        instruments: groups[category],
+      }));
+  }, [instruments]);
 
   // Parse current key signature from source for transpose labels
   const currentKeySignature = useMemo(
@@ -119,14 +153,40 @@ export function InstrumentToolbar({
     });
   }, [currentKeySignature, transposeIndex]);
 
+  // Check if current instrument has alternate clefs (for TAB toggle)
+  const hasAlternateClefs = currentPreset?.alternateClefs && currentPreset.alternateClefs.length > 0;
+  const isTabMode = clef === 'tab';
+
+  // Toggle between default clef and alternate clef
+  const toggleClef = useCallback(() => {
+    if (!currentPreset) return;
+
+    if (isTabMode) {
+      // Switch back to default clef
+      setClef(currentPreset.clef);
+    } else if (currentPreset.alternateClefs?.includes('tab')) {
+      // Switch to TAB
+      setClef('tab');
+    }
+  }, [currentPreset, isTabMode, setClef]);
+
   // Don't render if multi-part (no transposition controls needed)
   if (isMultiPart) {
     return null;
   }
 
+  // Show loading state while instruments are being fetched
+  if (!instrumentsLoaded) {
+    return (
+      <div className="px-4 py-2 border-b border-border bg-gray-50 flex items-center gap-4">
+        <span className="text-xs text-gray-500">Loading instruments...</span>
+      </div>
+    );
+  }
+
   return (
     <div className="px-4 py-2 border-b border-border bg-gray-50 flex items-center gap-4 md:gap-6 flex-wrap">
-      {/* Instrument preset dropdown */}
+      {/* Instrument preset dropdown with optgroups */}
       <div className="flex items-center gap-2">
         <label className="text-xs font-medium text-gray-600">
           Instrument:
@@ -137,13 +197,34 @@ export function InstrumentToolbar({
           disabled={!hasRenderedContent}
           selectSize="sm"
         >
-          {INSTRUMENT_PRESETS.map((preset, index) => (
-            <option key={preset.id} value={index}>
-              {preset.label}
-            </option>
+          {groupedInstruments.map(group => (
+            <optgroup key={group.category} label={group.category}>
+              {group.instruments.map(inst => (
+                <option key={inst.id} value={inst.index}>
+                  {inst.name}
+                </option>
+              ))}
+            </optgroup>
           ))}
-          <option value={CUSTOM_PRESET_INDEX}>Custom</option>
+          <optgroup label="Other">
+            <option value={customPresetIndex}>Custom</option>
+          </optgroup>
         </NativeSelect>
+
+        {/* TAB toggle button for guitar */}
+        {hasAlternateClefs && (
+          <button
+            onClick={toggleClef}
+            disabled={!hasRenderedContent}
+            className={`px-2 py-1 text-xs font-medium rounded border transition-colors ${
+              isTabMode
+                ? 'bg-blue-100 border-blue-300 text-blue-700'
+                : 'bg-gray-100 border-gray-300 text-gray-600 hover:bg-gray-200'
+            } disabled:opacity-50 disabled:cursor-not-allowed`}
+          >
+            {isTabMode ? 'TAB' : 'Notation'}
+          </button>
+        )}
       </div>
 
       {/* Additional transpose control */}

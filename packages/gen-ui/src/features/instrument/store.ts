@@ -2,14 +2,15 @@
 
 import { create } from 'zustand';
 import type { Clef } from './types';
-import type { InstrumentGroup } from '@/adapters/types';
-import {
-  INSTRUMENT_PRESETS,
-  TRANSPOSE_OPTIONS,
-  CUSTOM_PRESET_INDEX,
-} from './constants';
+import type { InstrumentGroup, InstrumentInfo } from '@/adapters/types';
+import { TRANSPOSE_OPTIONS } from './constants';
 
 interface InstrumentState {
+  // Instruments loaded from Rust
+  instruments: InstrumentInfo[];
+  instrumentsLoaded: boolean;
+
+  // Current selection
   instrumentIndex: number;
   transposeIndex: number;
   octaveShift: number;
@@ -20,6 +21,9 @@ interface InstrumentState {
 }
 
 interface InstrumentActions {
+  // Load instruments from Rust
+  setInstruments: (instruments: InstrumentInfo[]) => void;
+
   // Set instrument preset (also updates transpose, octave, clef)
   setInstrument: (index: number) => void;
 
@@ -37,15 +41,10 @@ interface InstrumentActions {
 
 export type InstrumentStore = InstrumentState & InstrumentActions;
 
-// Helper to get instrument index from URL id
-function getInstrumentIndexById(id: string | null): number {
-  if (!id) return 0;
-  const index = INSTRUMENT_PRESETS.findIndex(p => p.id === id);
-  return index >= 0 ? index : 0;
-}
-
-export const useInstrumentStore = create<InstrumentStore>((set, _get) => ({
+export const useInstrumentStore = create<InstrumentStore>((set, get) => ({
   // Initial state
+  instruments: [],
+  instrumentsLoaded: false,
   instrumentIndex: 0,
   transposeIndex: 0,
   octaveShift: 0,
@@ -54,11 +53,18 @@ export const useInstrumentStore = create<InstrumentStore>((set, _get) => ({
   zoom: 0.75,
   hasRenderedContent: false,
 
+  // Load instruments from Rust
+  setInstruments: (instruments) => {
+    set({ instruments, instrumentsLoaded: true });
+  },
+
   // Initialize from URL
   initFromUrl: (instrumentId) => {
-    const idx = getInstrumentIndexById(instrumentId);
-    if (idx < INSTRUMENT_PRESETS.length) {
-      const preset = INSTRUMENT_PRESETS[idx];
+    const { instruments } = get();
+    if (!instrumentId || instruments.length === 0) return;
+    const idx = instruments.findIndex(p => p.id === instrumentId);
+    if (idx >= 0) {
+      const preset = instruments[idx];
       set({
         instrumentIndex: idx,
         transposeIndex: preset.transposeIndex,
@@ -70,8 +76,9 @@ export const useInstrumentStore = create<InstrumentStore>((set, _get) => ({
 
   // Set instrument preset
   setInstrument: (index) => {
-    if (index < INSTRUMENT_PRESETS.length) {
-      const preset = INSTRUMENT_PRESETS[index];
+    const { instruments } = get();
+    if (index < instruments.length) {
+      const preset = instruments[index];
       set({
         instrumentIndex: index,
         transposeIndex: preset.transposeIndex,
@@ -96,16 +103,26 @@ export const useInstrumentStore = create<InstrumentStore>((set, _get) => ({
 }));
 
 // Derived state selectors
-export function useCurrentInstrumentGroup(): InstrumentGroup | undefined {
-  const instrumentIndex = useInstrumentStore(s => s.instrumentIndex);
-  if (instrumentIndex >= INSTRUMENT_PRESETS.length) return undefined;
-  return INSTRUMENT_PRESETS[instrumentIndex].instrumentGroup;
+export function useInstruments(): InstrumentInfo[] {
+  return useInstrumentStore(s => s.instruments);
 }
 
-export function useCurrentPreset() {
+export function useInstrumentsLoaded(): boolean {
+  return useInstrumentStore(s => s.instrumentsLoaded);
+}
+
+export function useCurrentInstrumentGroup(): InstrumentGroup | undefined {
   const instrumentIndex = useInstrumentStore(s => s.instrumentIndex);
-  if (instrumentIndex >= INSTRUMENT_PRESETS.length) return null;
-  return INSTRUMENT_PRESETS[instrumentIndex];
+  const instruments = useInstrumentStore(s => s.instruments);
+  if (instrumentIndex >= instruments.length) return undefined;
+  return instruments[instrumentIndex]?.instrumentGroup ?? undefined;
+}
+
+export function useCurrentPreset(): InstrumentInfo | null {
+  const instrumentIndex = useInstrumentStore(s => s.instrumentIndex);
+  const instruments = useInstrumentStore(s => s.instruments);
+  if (instrumentIndex >= instruments.length) return null;
+  return instruments[instrumentIndex];
 }
 
 export function useTransposeKey(): 'C' | 'Bb' | 'Eb' | 'F' | undefined {
@@ -120,5 +137,12 @@ export function useTransposeKey(): 'C' | 'Bb' | 'Eb' | 'F' | undefined {
 
 export function useIsCustomPreset(): boolean {
   const instrumentIndex = useInstrumentStore(s => s.instrumentIndex);
-  return instrumentIndex === CUSTOM_PRESET_INDEX;
+  const instruments = useInstrumentStore(s => s.instruments);
+  return instrumentIndex >= instruments.length;
+}
+
+// Custom preset index is dynamic now (after all loaded instruments)
+export function useCustomPresetIndex(): number {
+  const instruments = useInstrumentStore(s => s.instruments);
+  return instruments.length;
 }

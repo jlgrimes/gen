@@ -161,3 +161,22 @@ export interface StorageAdapter {
   // Convert MusicXML data directly (for web/file upload)
   convertMusicXmlData?(data: Uint8Array, options: MusicXmlImportOptions): Promise<string | null>;
 }
+
+// Instrument information from Rust
+export type Clef = 'treble' | 'bass' | 'alto' | 'tenor' | 'tab';
+
+export interface InstrumentInfo {
+  id: string;
+  name: string;
+  category: string;
+  clef: Clef;
+  instrumentGroup: InstrumentGroup | null;
+  transposeIndex: number;
+  octaveShift: number;
+  soundfontId: string;
+  alternateClefs: Clef[];
+}
+
+export interface InstrumentAdapter {
+  listInstruments(): Promise<InstrumentInfo[]>;
+}

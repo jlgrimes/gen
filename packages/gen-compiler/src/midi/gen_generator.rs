@@ -2,7 +2,8 @@
 
 use super::parser::{MidiError, MidiMetadata, MidiNoteEvent, MidiScore, MidiTrack, parse_midi};
 use super::quantizer::{ticks_to_duration, QuantizedDuration};
-use crate::ast::{Duration, Instrument};
+use crate::ast::Instrument;
+use crate::gen_syntax::{duration_suffix, key_fifths_to_string};
 
 /// Options for MIDI to Gen conversion
 #[derive(Debug, Clone, Default)]
@@ -46,7 +47,7 @@ fn generate_gen_source(score: &MidiScore, options: &MidiConvertOptions) -> Strin
     ));
     output.push_str(&format!(
         "key-signature: {}\n",
-        key_fifths_to_gen(score.metadata.key_signature, score.metadata.key_is_minor)
+        key_fifths_to_string(score.metadata.key_signature, score.metadata.key_is_minor)
     ));
     output.push_str(&format!("tempo: {}\n", score.metadata.tempo_bpm));
     output.push_str("---\n\n");
@@ -82,7 +83,7 @@ fn generate_piano_source(score: &MidiScore, options: &MidiConvertOptions) -> Str
     ));
     output.push_str(&format!(
         "key-signature: {}\n",
-        key_fifths_to_gen(score.metadata.key_signature, score.metadata.key_is_minor)
+        key_fifths_to_string(score.metadata.key_signature, score.metadata.key_is_minor)
     ));
     output.push_str(&format!("tempo: {}\n", score.metadata.tempo_bpm));
     output.push_str("---\n\n");
@@ -259,7 +260,7 @@ fn generate_track_measures_with_metadata(
             // Check for key changes in this measure
             for kc in &meta.key_changes {
                 if kc.tick >= measure_start && kc.tick < measure_end {
-                    let key_name = key_fifths_to_gen(kc.fifths, kc.is_minor);
+                    let key_name = key_fifths_to_string(kc.fifths, kc.is_minor);
                     prefix.push_str(&format!("@key:{} ", key_name));
                     // Update current key for enharmonic spelling
                     current_key_fifths = kc.fifths;
@@ -596,14 +597,7 @@ fn generate_rest_for_duration(ticks: u64, tpq: u16) -> String {
 
     // Rests can't have tuplet modifiers directly - only use base duration
     // (tuplet rests would need bracket groups like [$]3)
-    rest.push_str(match quantized.duration {
-        Duration::Whole => "o",
-        Duration::Half => "p",
-        Duration::Quarter => "",
-        Duration::Eighth => "/",
-        Duration::Sixteenth => "//",
-        Duration::ThirtySecond => "///",
-    });
+    rest.push_str(duration_suffix(quantized.duration));
 
     if quantized.dotted {
         rest.push('*');
@@ -670,14 +664,7 @@ fn duration_to_gen_suffix(quantized: &QuantizedDuration) -> String {
     }
 
     // Add duration suffix
-    suffix.push_str(match quantized.duration {
-        Duration::Whole => "o",
-        Duration::Half => "p",
-        Duration::Quarter => "",
-        Duration::Eighth => "/",
-        Duration::Sixteenth => "//",
-        Duration::ThirtySecond => "///",
-    });
+    suffix.push_str(duration_suffix(quantized.duration));
 
     if quantized.dotted {
         suffix.push('*');
@@ -692,14 +679,7 @@ fn duration_to_gen_suffix_no_tuplet(quantized: &QuantizedDuration) -> String {
     let mut suffix = String::new();
 
     // Add duration suffix (no tuplet marker for single notes)
-    suffix.push_str(match quantized.duration {
-        Duration::Whole => "o",
-        Duration::Half => "p",
-        Duration::Quarter => "",
-        Duration::Eighth => "/",
-        Duration::Sixteenth => "//",
-        Duration::ThirtySecond => "///",
-    });
+    suffix.push_str(duration_suffix(quantized.duration));
 
     if quantized.dotted {
         suffix.push('*');
@@ -745,26 +725,6 @@ fn instrument_to_gen_name(instrument: &Instrument) -> String {
     .to_string()
 }
 
-/// Convert MIDI key signature (fifths) to Gen key name
-fn key_fifths_to_gen(fifths: i8, is_minor: bool) -> String {
-    let major_keys = [
-        "Cb", "Gb", "Db", "Ab", "Eb", "Bb", "F", "C", "G", "D", "A", "E", "B", "F#", "C#",
-    ];
-    let minor_keys = [
-        "Abm", "Ebm", "Bbm", "Fm", "Cm", "Gm", "Dm", "Am", "Em", "Bm", "F#m", "C#m", "G#m", "D#m", "A#m",
-    ];
-
-    // fifths ranges from -7 to +7, with 0 = C major / A minor
-    // Array index: fifths + 7
-    let index = (fifths + 7).clamp(0, 14) as usize;
-
-    if is_minor {
-        minor_keys[index].to_string()
-    } else {
-        major_keys[index].to_string()
-    }
-}
-
 /// Convert velocity to Gen dynamic marking
 fn velocity_to_dynamic(velocity: u8) -> &'static str {
     match velocity {
@@ -798,6 +758,7 @@ fn velocity_to_dynamic_level(velocity: u8) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ast::Duration;
 
     #[test]
     fn test_midi_to_gen_pitch() {
@@ -832,14 +793,14 @@ mod tests {
     }
 
     #[test]
-    fn test_key_fifths_to_gen() {
-        assert_eq!(key_fifths_to_gen(0, false), "C");
-        assert_eq!(key_fifths_to_gen(1, false), "G");
-        assert_eq!(key_fifths_to_gen(-1, false), "F");
-        assert_eq!(key_fifths_to_gen(2, false), "D");
-        assert_eq!(key_fifths_to_gen(-2, false), "Bb");
-        assert_eq!(key_fifths_to_gen(0, true), "Am");
-        assert_eq!(key_fifths_to_gen(1, true), "Em");
+    fn test_key_fifths_to_string() {
+        assert_eq!(key_fifths_to_string(0, false), "C");
+        assert_eq!(key_fifths_to_string(1, false), "G");
+        assert_eq!(key_fifths_to_string(-1, false), "F");
+        assert_eq!(key_fifths_to_string(2, false), "D");
+        assert_eq!(key_fifths_to_string(-2, false), "Bb");
+        assert_eq!(key_fifths_to_string(0, true), "Am");
+        assert_eq!(key_fifths_to_string(1, true), "Em");
     }
 
     #[test]
@@ -1045,5 +1006,189 @@ mod tests {
         assert_eq!(grouped.len(), 2);
         assert_eq!(grouped[0].len(), 1); // Single quarter
         assert_eq!(grouped[1].len(), 3); // Triplet group
+    }
+
+    #[test]
+    fn test_bracket_output_format_sixteenths() {
+        // Test that bracket grouping produces correct output format [C D E F]//
+        let sixteenth_duration = QuantizedDuration {
+            duration: Duration::Sixteenth,
+            dotted: false,
+            tuplet: None,
+        };
+
+        // 4 sixteenth notes should be grouped with bracket notation
+        let notes = vec![
+            NoteUnit {
+                pitch_str: "C".to_string(),
+                duration: sixteenth_duration.clone(),
+                start_tick: 0,
+                end_tick: 120,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "D".to_string(),
+                duration: sixteenth_duration.clone(),
+                start_tick: 120,
+                end_tick: 240,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "E".to_string(),
+                duration: sixteenth_duration.clone(),
+                start_tick: 240,
+                end_tick: 360,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "F".to_string(),
+                duration: sixteenth_duration.clone(),
+                start_tick: 360,
+                end_tick: 480,
+                velocity: 80,
+            },
+        ];
+
+        let grouped = group_consecutive_notes(notes);
+        assert_eq!(grouped.len(), 1);
+        assert_eq!(grouped[0].len(), 4);
+
+        // Verify the suffix for this group would be "//"
+        let suffix = duration_to_gen_suffix(&sixteenth_duration);
+        assert_eq!(suffix, "//");
+    }
+
+    #[test]
+    fn test_bracket_output_format_eighths() {
+        // Test that bracket grouping produces correct output format [C D E F]/
+        let eighth_duration = QuantizedDuration {
+            duration: Duration::Eighth,
+            dotted: false,
+            tuplet: None,
+        };
+
+        // 4 eighth notes should be grouped with bracket notation
+        let notes = vec![
+            NoteUnit {
+                pitch_str: "G".to_string(),
+                duration: eighth_duration.clone(),
+                start_tick: 0,
+                end_tick: 240,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "A".to_string(),
+                duration: eighth_duration.clone(),
+                start_tick: 240,
+                end_tick: 480,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "B".to_string(),
+                duration: eighth_duration.clone(),
+                start_tick: 480,
+                end_tick: 720,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "^C".to_string(),
+                duration: eighth_duration.clone(),
+                start_tick: 720,
+                end_tick: 960,
+                velocity: 80,
+            },
+        ];
+
+        let grouped = group_consecutive_notes(notes);
+        assert_eq!(grouped.len(), 1);
+        assert_eq!(grouped[0].len(), 4);
+
+        // Verify the suffix for this group would be "/"
+        let suffix = duration_to_gen_suffix(&eighth_duration);
+        assert_eq!(suffix, "/");
+    }
+
+    #[test]
+    fn test_bracket_output_format_triplets() {
+        // Test that triplet grouping produces correct output format [C D E]3/
+        let triplet_duration = QuantizedDuration {
+            duration: Duration::Eighth,
+            dotted: false,
+            tuplet: Some(3),
+        };
+
+        let notes = vec![
+            NoteUnit {
+                pitch_str: "C".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 0,
+                end_tick: 160,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "D".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 160,
+                end_tick: 320,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "E".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 320,
+                end_tick: 480,
+                velocity: 80,
+            },
+        ];
+
+        let grouped = group_consecutive_notes(notes);
+        assert_eq!(grouped.len(), 1);
+        assert_eq!(grouped[0].len(), 3);
+
+        // Verify the suffix for this group would be "3/" (triplet eighth)
+        let suffix = duration_to_gen_suffix(&triplet_duration);
+        assert_eq!(suffix, "3/");
+    }
+
+    #[test]
+    fn test_bracket_output_format_quarter_triplets() {
+        // Test that quarter note triplet grouping produces [C D E]3 (no slash)
+        let triplet_duration = QuantizedDuration {
+            duration: Duration::Quarter,
+            dotted: false,
+            tuplet: Some(3),
+        };
+
+        let notes = vec![
+            NoteUnit {
+                pitch_str: "F".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 0,
+                end_tick: 320,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "G".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 320,
+                end_tick: 640,
+                velocity: 80,
+            },
+            NoteUnit {
+                pitch_str: "A".to_string(),
+                duration: triplet_duration.clone(),
+                start_tick: 640,
+                end_tick: 960,
+                velocity: 80,
+            },
+        ];
+
+        let grouped = group_consecutive_notes(notes);
+        assert_eq!(grouped.len(), 1);
+        assert_eq!(grouped[0].len(), 3);
+
+        // Verify the suffix for this group would be "3" (triplet quarter, no slash)
+        let suffix = duration_to_gen_suffix(&triplet_duration);
+        assert_eq!(suffix, "3");
     }
 }

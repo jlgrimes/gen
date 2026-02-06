@@ -150,3 +150,22 @@ export interface MusicXmlConvertResult {
   gen_source?: string;
   error?: CompileError;
 }
+
+// Instrument information from Rust
+export type Clef = 'treble' | 'bass' | 'alto' | 'tenor' | 'tab';
+
+export interface InstrumentInfo {
+  id: string;
+  name: string;
+  category: string;
+  clef: Clef;
+  instrumentGroup: InstrumentGroup | null;
+  transposeIndex: number;
+  octaveShift: number;
+  soundfontId: string;
+  alternateClefs: Clef[];
+}
+
+export interface InstrumentAdapter {
+  listInstruments(): Promise<InstrumentInfo[]>;
+}

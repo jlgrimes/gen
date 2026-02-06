@@ -1127,6 +1127,18 @@ impl Clef {
     }
 }
 
+impl std::fmt::Display for Clef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let s = match self {
+            Clef::Treble => "treble",
+            Clef::Bass => "bass",
+            Clef::Alto => "alto",
+            Clef::Tenor => "tenor",
+        };
+        write!(f, "{}", s)
+    }
+}
+
 /// Predefined instruments with their musical properties
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Instrument {
@@ -1335,6 +1347,131 @@ impl Instrument {
             Instrument::FrenchHorn => "french_horn",
         }
     }
+
+    /// Category for UI grouping
+    pub fn category(&self) -> &'static str {
+        match self {
+            Instrument::Violin | Instrument::Viola | Instrument::Cello | Instrument::Bass | Instrument::Guitar => "Strings",
+            Instrument::Flute | Instrument::Oboe | Instrument::Clarinet | Instrument::BassClarinet |
+            Instrument::Bassoon | Instrument::SopranoSax | Instrument::AltoSax | Instrument::TenorSax | Instrument::BariSax => "Woodwinds",
+            Instrument::Trumpet | Instrument::FrenchHorn | Instrument::Trombone | Instrument::Tuba => "Brass",
+            Instrument::Piano => "Keyboards",
+        }
+    }
+
+    /// Transpose index for UI (maps to TRANSPOSE_OPTIONS: 0=C, 1=Bb, 2=Eb, 3=F)
+    pub fn transpose_index(&self) -> u8 {
+        match self.group() {
+            InstrumentGroup::Concert => 0,
+            InstrumentGroup::Bb => 1,
+            InstrumentGroup::Eb => 2,
+            InstrumentGroup::F => 3,
+        }
+    }
+
+    /// Alternate clefs this instrument can use (besides its default)
+    pub fn alternate_clefs(&self) -> Vec<Clef> {
+        match self {
+            // Guitar can switch to TAB (handled specially in musicxml.rs)
+            Instrument::Guitar => vec![], // TAB is handled as a special clef type in musicxml.rs
+            _ => vec![],
+        }
+    }
+
+    /// String ID for the instrument (lowercase, used for serialization)
+    pub fn id(&self) -> &'static str {
+        match self {
+            Instrument::Flute => "flute",
+            Instrument::Oboe => "oboe",
+            Instrument::Bassoon => "bassoon",
+            Instrument::Trombone => "trombone",
+            Instrument::Tuba => "tuba",
+            Instrument::Piano => "piano",
+            Instrument::Violin => "violin",
+            Instrument::Viola => "viola",
+            Instrument::Cello => "cello",
+            Instrument::Bass => "double-bass",
+            Instrument::Guitar => "guitar",
+            Instrument::Trumpet => "trumpet",
+            Instrument::Clarinet => "clarinet",
+            Instrument::BassClarinet => "bass-clarinet",
+            Instrument::TenorSax => "tenor-sax",
+            Instrument::SopranoSax => "soprano-sax",
+            Instrument::AltoSax => "alto-sax",
+            Instrument::BariSax => "bari-sax",
+            Instrument::FrenchHorn => "french-horn",
+        }
+    }
+
+    /// Returns all instrument variants
+    pub fn all() -> Vec<Instrument> {
+        vec![
+            // Strings
+            Instrument::Violin,
+            Instrument::Viola,
+            Instrument::Cello,
+            Instrument::Bass,
+            Instrument::Guitar,
+            // Woodwinds
+            Instrument::Flute,
+            Instrument::Oboe,
+            Instrument::Clarinet,
+            Instrument::BassClarinet,
+            Instrument::Bassoon,
+            Instrument::SopranoSax,
+            Instrument::AltoSax,
+            Instrument::TenorSax,
+            Instrument::BariSax,
+            // Brass
+            Instrument::Trumpet,
+            Instrument::FrenchHorn,
+            Instrument::Trombone,
+            Instrument::Tuba,
+            // Keyboards
+            Instrument::Piano,
+        ]
+    }
+
+    /// Convert to InstrumentInfo for serialization to frontend
+    pub fn to_info(&self) -> InstrumentInfo {
+        let clef = self.clef();
+        let group = self.group();
+        InstrumentInfo {
+            id: self.id().to_string(),
+            name: self.name().to_string(),
+            category: self.category().to_string(),
+            clef: clef.to_string(),
+            instrument_group: match group {
+                InstrumentGroup::Concert => None,
+                InstrumentGroup::Bb => Some("bb".to_string()),
+                InstrumentGroup::Eb => Some("eb".to_string()),
+                InstrumentGroup::F => None, // F horn doesn't use mod points
+            },
+            transpose_index: self.transpose_index(),
+            octave_shift: self.octave_shift(),
+            soundfont_id: self.soundfont_id().to_string(),
+            alternate_clefs: if matches!(self, Instrument::Guitar) {
+                vec!["tab".to_string()]
+            } else {
+                vec![]
+            },
+        }
+    }
+}
+
+/// Serializable instrument information for frontend
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstrumentInfo {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub clef: String,
+    pub instrument_group: Option<String>,
+    pub transpose_index: u8,
+    pub octave_shift: i8,
+    pub soundfont_id: String,
+    pub alternate_clefs: Vec<String>,
 }
 
 /// A part in a multi-instrument score

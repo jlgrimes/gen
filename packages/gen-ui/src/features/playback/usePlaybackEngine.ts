@@ -4,7 +4,7 @@ import { useRef, useEffect, useCallback } from 'react';
 import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
 import { PlaybackEngine } from './PlaybackEngine';
 import { usePlaybackStore } from './store';
-import { useInstrumentStore, INSTRUMENT_TO_SOUNDFONT, INSTRUMENT_PRESETS } from '@/features/instrument';
+import { useCurrentPreset } from '@/features/instrument';
 import { PlaybackHighlightController } from './PlaybackHighlightController';
 import { NoteheadColorStrategy } from './highlightStrategy';
 
@@ -32,7 +32,7 @@ export function usePlaybackEngine({
   const highlightControllerRef = useRef<PlaybackHighlightController | null>(null);
 
   // Get state from stores
-  const instrumentIndex = useInstrumentStore(s => s.instrumentIndex);
+  const currentPreset = useCurrentPreset();
   const {
     currentPlaybackData,
     isLoadingPlayback,
@@ -56,15 +56,13 @@ export function usePlaybackEngine({
   useEffect(() => {
     if (!playbackEngineRef.current) return;
 
-    const currentPreset = INSTRUMENT_PRESETS[instrumentIndex];
     if (currentPreset) {
-      const soundfont =
-        INSTRUMENT_TO_SOUNDFONT[currentPreset.id] || 'acoustic_grand_piano';
+      const soundfont = currentPreset.soundfontId || 'acoustic_grand_piano';
       playbackEngineRef.current.loadInstrument(soundfont).catch((err: unknown) => {
         console.error('Failed to load instrument:', err);
       });
     }
-  }, [instrumentIndex]);
+  }, [currentPreset]);
 
   // Initialize highlight controller when OSMD and playback data are ready
   useEffect(() => {
@@ -98,10 +96,8 @@ export function usePlaybackEngine({
 
     try {
       // Ensure instrument is loaded
-      const currentPreset = INSTRUMENT_PRESETS[instrumentIndex];
       if (currentPreset) {
-        const soundfont =
-          INSTRUMENT_TO_SOUNDFONT[currentPreset.id] || 'acoustic_grand_piano';
+        const soundfont = currentPreset.soundfontId || 'acoustic_grand_piano';
         await playbackEngineRef.current.loadInstrument(soundfont);
       }
 
@@ -121,7 +117,7 @@ export function usePlaybackEngine({
     } catch (err: unknown) {
       console.error('Playback error:', err);
     }
-  }, [currentPlaybackData, instrumentIndex, setCurrentBeat, setIsPlaying, onProgress]);
+  }, [currentPlaybackData, currentPreset, setCurrentBeat, setIsPlaying, onProgress]);
 
   // Pause handler
   const pause = useCallback(() => {

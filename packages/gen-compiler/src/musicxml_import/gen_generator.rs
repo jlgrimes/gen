@@ -11,8 +11,12 @@
 //! - Key/tempo/time signature changes
 
 use crate::{
-    Accidental, Duration, DynamicMarking, Element, Ending, KeySignature, Measure, Mode, Note,
-    NoteName, Octave, Score, Tempo, TupletInfo,
+    gen_syntax::{
+        duration_suffix, dynamic_prefix, key_signature_to_string, note_name_char, octave_prefix,
+        tempo_to_string,
+    },
+    Accidental, Duration, Element, Ending, KeySignature, Measure, Mode, Note, Octave, Score,
+    TupletInfo,
 };
 use std::fmt::Write;
 
@@ -80,77 +84,6 @@ fn generate_metadata(metadata: &crate::Metadata) -> String {
     }
 }
 
-/// Convert KeySignature to string representation
-fn key_signature_to_string(key: &KeySignature) -> String {
-    let base_key = match key.fifths {
-        0 => "C",
-        1 => "G",
-        2 => "D",
-        3 => "A",
-        4 => "E",
-        5 => "B",
-        6 => "F#",
-        7 => "C#",
-        -1 => "F",
-        -2 => "Bb",
-        -3 => "Eb",
-        -4 => "Ab",
-        -5 => "Db",
-        -6 => "Gb",
-        -7 => "Cb",
-        _ => "C",
-    };
-
-    match key.mode {
-        Mode::Minor => {
-            // Convert to relative minor
-            let minor_key = match key.fifths {
-                0 => "Am",
-                1 => "Em",
-                2 => "Bm",
-                3 => "F#m",
-                4 => "C#m",
-                5 => "G#m",
-                6 => "D#m",
-                7 => "A#m",
-                -1 => "Dm",
-                -2 => "Gm",
-                -3 => "Cm",
-                -4 => "Fm",
-                -5 => "Bbm",
-                -6 => "Ebm",
-                -7 => "Abm",
-                _ => "Am",
-            };
-            minor_key.to_string()
-        }
-        Mode::Major => base_key.to_string(),
-    }
-}
-
-/// Convert Tempo to string representation
-fn tempo_to_string(tempo: &Tempo) -> String {
-    let rhythm_suffix = match tempo.duration {
-        Duration::Whole => "o",
-        Duration::Half => "p",
-        Duration::Quarter => "",
-        Duration::Eighth => "/",
-        Duration::Sixteenth => "//",
-        Duration::ThirtySecond => "///",
-    };
-
-    let dotted_suffix = if tempo.dotted { "*" } else { "" };
-
-    // Quote if contains special characters
-    let base = format!("{}{}{}", tempo.bpm, rhythm_suffix, dotted_suffix);
-    if rhythm_suffix.is_empty() && !tempo.dotted {
-        base
-    } else if dotted_suffix == "*" {
-        format!("\"{}\"", base)
-    } else {
-        base
-    }
-}
 
 /// Generate music content for single-part score
 fn generate_single_part_music(measures: &[Measure], metadata: &crate::Metadata) -> String {
@@ -614,64 +547,6 @@ fn generate_note_for_group(
     s
 }
 
-/// Get octave prefix string
-fn octave_prefix(octave: Octave) -> &'static str {
-    match octave {
-        Octave::DoubleLow => "__",
-        Octave::Low => "_",
-        Octave::Middle => "",
-        Octave::High => "^",
-        Octave::DoubleHigh => "^^",
-    }
-}
-
-/// Get note name character
-fn note_name_char(name: NoteName) -> char {
-    match name {
-        NoteName::C => 'C',
-        NoteName::D => 'D',
-        NoteName::E => 'E',
-        NoteName::F => 'F',
-        NoteName::G => 'G',
-        NoteName::A => 'A',
-        NoteName::B => 'B',
-    }
-}
-
-/// Get duration suffix string
-fn duration_suffix(duration: Duration) -> &'static str {
-    match duration {
-        Duration::Whole => "o",
-        Duration::Half => "p",
-        Duration::Quarter => "",
-        Duration::Eighth => "/",
-        Duration::Sixteenth => "//",
-        Duration::ThirtySecond => "///",
-    }
-}
-
-/// Get dynamic prefix string (prefix syntax: \mf before the note)
-fn dynamic_prefix(dynamic: DynamicMarking) -> &'static str {
-    match dynamic {
-        DynamicMarking::None => "",
-        DynamicMarking::Pianississimo => "\\ppp",
-        DynamicMarking::Pianissimo => "\\pp",
-        DynamicMarking::Piano => "\\p",
-        DynamicMarking::MezzoPiano => "\\mp",
-        DynamicMarking::MezzoForte => "\\mf",
-        DynamicMarking::Forte => "\\f",
-        DynamicMarking::Fortissimo => "\\ff",
-        DynamicMarking::Fortississimo => "\\fff",
-        DynamicMarking::Sforzando => "\\sf",
-        DynamicMarking::Sforzato => "\\sfz",
-        DynamicMarking::SforzandoFortissimo => "\\sff",
-        DynamicMarking::SforzatoFortissimo => "\\sffz",
-        DynamicMarking::SforzandoPiano => "\\sfp",
-        DynamicMarking::SforzandoPianissimo => "\\sfpp",
-        DynamicMarking::FortePiano => "\\fp",
-        DynamicMarking::Forzando => "\\fz",
-    }
-}
 
 /// Get duration from element
 fn get_element_duration(element: &Element) -> Duration {
@@ -697,5 +572,233 @@ fn get_element_octave(element: &Element) -> Option<Octave> {
         Element::Note(n) => Some(n.octave),
         Element::Rest { .. } => None,
         Element::Chord { notes, .. } => notes.first().map(|n| n.octave),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Accidental, DynamicMarking, NoteName, TupletInfo};
+
+    /// Helper to create a simple note
+    fn make_note(
+        name: NoteName,
+        octave: Octave,
+        duration: Duration,
+        accidental: Accidental,
+    ) -> Note {
+        Note {
+            name,
+            octave,
+            accidental,
+            duration,
+            dotted: false,
+            dynamic: DynamicMarking::None,
+            attack_dynamic: DynamicMarking::None,
+            tie_start: false,
+            tie_stop: false,
+            slur_start: false,
+            slur_stop: false,
+            pedal_start: false,
+            pedal_stop: false,
+            ottava_start: None,
+            ottava_stop: false,
+            chord: None,
+            tuplet: None,
+            articulations: vec![],
+            ornaments: vec![],
+            source_span: None,
+        }
+    }
+
+    /// Helper to create a note with tuplet info
+    fn make_tuplet_note(
+        name: NoteName,
+        octave: Octave,
+        duration: Duration,
+        tuplet: TupletInfo,
+    ) -> Note {
+        Note {
+            name,
+            octave,
+            accidental: Accidental::Natural,
+            duration,
+            dotted: false,
+            dynamic: DynamicMarking::None,
+            attack_dynamic: DynamicMarking::None,
+            tie_start: false,
+            tie_stop: false,
+            slur_start: false,
+            slur_stop: false,
+            pedal_start: false,
+            pedal_stop: false,
+            ottava_start: None,
+            ottava_stop: false,
+            chord: None,
+            tuplet: Some(tuplet),
+            articulations: vec![],
+            ornaments: vec![],
+            source_span: None,
+        }
+    }
+
+    fn default_key_sig() -> KeySignature {
+        KeySignature {
+            fifths: 0,
+            mode: Mode::Major,
+        }
+    }
+
+    #[test]
+    fn test_bracket_grouping_sixteenth_notes() {
+        // Test that consecutive sixteenth notes get bracket notation [C D E F]//
+        let elements = vec![
+            Element::Note(make_note(NoteName::C, Octave::Middle, Duration::Sixteenth, Accidental::Natural)),
+            Element::Note(make_note(NoteName::D, Octave::Middle, Duration::Sixteenth, Accidental::Natural)),
+            Element::Note(make_note(NoteName::E, Octave::Middle, Duration::Sixteenth, Accidental::Natural)),
+            Element::Note(make_note(NoteName::F, Octave::Middle, Duration::Sixteenth, Accidental::Natural)),
+        ];
+
+        let result = generate_elements(&elements, &default_key_sig());
+        // Should NOT be "[C D E F]//" because these aren't tuplets
+        // Regular notes without tuplet info are output individually
+        assert!(result.contains("C//"));
+        assert!(result.contains("D//"));
+    }
+
+    #[test]
+    fn test_bracket_grouping_triplets() {
+        // Test that triplet notes get bracket notation [C D E]3/
+        let triplet_start = TupletInfo {
+            actual_notes: 3,
+            normal_notes: 2,
+            is_start: true,
+            is_stop: false,
+        };
+        let triplet_mid = TupletInfo {
+            actual_notes: 3,
+            normal_notes: 2,
+            is_start: false,
+            is_stop: false,
+        };
+        let triplet_end = TupletInfo {
+            actual_notes: 3,
+            normal_notes: 2,
+            is_start: false,
+            is_stop: true,
+        };
+
+        let elements = vec![
+            Element::Note(make_tuplet_note(NoteName::C, Octave::Middle, Duration::Eighth, triplet_start)),
+            Element::Note(make_tuplet_note(NoteName::D, Octave::Middle, Duration::Eighth, triplet_mid)),
+            Element::Note(make_tuplet_note(NoteName::E, Octave::Middle, Duration::Eighth, triplet_end)),
+        ];
+
+        let result = generate_elements(&elements, &default_key_sig());
+        // Should be "[C D E]3/"
+        assert!(result.contains("[C D E]3/"), "Expected bracket grouping [C D E]3/, got: {}", result);
+    }
+
+    #[test]
+    fn test_bracket_grouping_triplets_same_octave() {
+        // Test that triplets with same octave factor out the octave prefix
+        let triplet_start = TupletInfo {
+            actual_notes: 3,
+            normal_notes: 2,
+            is_start: true,
+            is_stop: false,
+        };
+        let triplet_mid = TupletInfo {
+            actual_notes: 3,
+            normal_notes: 2,
+            is_start: false,
+            is_stop: false,
+        };
+        let triplet_end = TupletInfo {
+            actual_notes: 3,
+            normal_notes: 2,
+            is_start: false,
+            is_stop: true,
+        };
+
+        let elements = vec![
+            Element::Note(make_tuplet_note(NoteName::C, Octave::High, Duration::Eighth, triplet_start)),
+            Element::Note(make_tuplet_note(NoteName::D, Octave::High, Duration::Eighth, triplet_mid)),
+            Element::Note(make_tuplet_note(NoteName::E, Octave::High, Duration::Eighth, triplet_end)),
+        ];
+
+        let result = generate_elements(&elements, &default_key_sig());
+        // Should be "^[C D E]3/" with factored octave prefix
+        assert!(result.contains("^[C D E]3/"), "Expected ^[C D E]3/, got: {}", result);
+    }
+
+    #[test]
+    fn test_bracket_grouping_quarter_triplets() {
+        // Test quarter note triplets [C D E]3 (no slash)
+        let triplet_start = TupletInfo {
+            actual_notes: 3,
+            normal_notes: 2,
+            is_start: true,
+            is_stop: false,
+        };
+        let triplet_mid = TupletInfo {
+            actual_notes: 3,
+            normal_notes: 2,
+            is_start: false,
+            is_stop: false,
+        };
+        let triplet_end = TupletInfo {
+            actual_notes: 3,
+            normal_notes: 2,
+            is_start: false,
+            is_stop: true,
+        };
+
+        let elements = vec![
+            Element::Note(make_tuplet_note(NoteName::C, Octave::Middle, Duration::Quarter, triplet_start)),
+            Element::Note(make_tuplet_note(NoteName::D, Octave::Middle, Duration::Quarter, triplet_mid)),
+            Element::Note(make_tuplet_note(NoteName::E, Octave::Middle, Duration::Quarter, triplet_end)),
+        ];
+
+        let result = generate_elements(&elements, &default_key_sig());
+        // Quarter notes have no suffix, so should be "[C D E]3"
+        assert!(result.contains("[C D E]3"), "Expected [C D E]3, got: {}", result);
+        // Make sure it's not [C D E]3/ (that would be eighth triplet)
+        assert!(!result.contains("[C D E]3/"), "Should not have slash suffix for quarter triplet");
+    }
+
+    #[test]
+    fn test_generate_note_basic() {
+        let note = make_note(NoteName::C, Octave::Middle, Duration::Quarter, Accidental::Natural);
+        let result = generate_note(&note, &default_key_sig());
+        assert_eq!(result, "C");
+    }
+
+    #[test]
+    fn test_generate_note_with_octave() {
+        let note = make_note(NoteName::C, Octave::High, Duration::Quarter, Accidental::Natural);
+        let result = generate_note(&note, &default_key_sig());
+        assert_eq!(result, "^C");
+    }
+
+    #[test]
+    fn test_generate_note_with_accidental() {
+        let note = make_note(NoteName::F, Octave::Middle, Duration::Quarter, Accidental::Sharp);
+        let result = generate_note(&note, &default_key_sig());
+        assert_eq!(result, "F#");
+    }
+
+    #[test]
+    fn test_generate_note_eighth() {
+        let note = make_note(NoteName::G, Octave::Middle, Duration::Eighth, Accidental::Natural);
+        let result = generate_note(&note, &default_key_sig());
+        assert_eq!(result, "G/");
+    }
+
+    #[test]
+    fn test_generate_note_sixteenth() {
+        let note = make_note(NoteName::A, Octave::Middle, Duration::Sixteenth, Accidental::Natural);
+        let result = generate_note(&note, &default_key_sig());
+        assert_eq!(result, "A//");
     }
 }
