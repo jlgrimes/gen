@@ -65,18 +65,27 @@ fn element_osmd_duration(element: &Element, ts: &TimeSignature) -> f64 {
 }
 
 /// Process a chord annotation and add it to the chords vector.
+///
+/// The `playback_semitone_offset` parameter is used to transpose chord MIDI notes
+/// for multi-part scores with transposing instruments (e.g., when written-notation: transposed).
 fn process_chord_annotation(
     chord_ann: &ChordAnnotation,
     current_time: f64,
     osmd_quarter_time: f64,
     ts: &TimeSignature,
     chords: &mut Vec<PlaybackChord>,
+    playback_semitone_offset: i16,
 ) {
     let chord_notes = parse_chord_symbol(&chord_ann.symbol);
     if !chord_notes.is_empty() {
         let chord_duration = chord_ann.duration_beats(ts);
+        // Apply transposition offset to each MIDI note in the chord
+        let transposed_notes: Vec<u8> = chord_notes
+            .into_iter()
+            .map(|n| (n as i16 + playback_semitone_offset).clamp(0, 127) as u8)
+            .collect();
         chords.push(PlaybackChord {
-            midi_notes: chord_notes,
+            midi_notes: transposed_notes,
             start_time: current_time,
             duration: chord_duration,
             osmd_timestamp: osmd_quarter_time,
@@ -510,7 +519,7 @@ fn process_element(
         Element::Note(note) => {
             // Handle chord symbol if present
             if let Some(chord_ann) = &note.chord {
-                process_chord_annotation(chord_ann, ctx.current_time, ctx.osmd_quarter_time, ctx.time_signature, chords);
+                process_chord_annotation(chord_ann, ctx.current_time, ctx.osmd_quarter_time, ctx.time_signature, chords, ctx.playback_semitone_offset);
             }
 
             // Update velocity if this note has a dynamic marking
@@ -606,7 +615,7 @@ fn process_element(
         Element::Rest { chord, source_span, .. } => {
             // Handle chord symbol on rest if present
             if let Some(chord_ann) = chord {
-                process_chord_annotation(chord_ann, ctx.current_time, ctx.osmd_quarter_time, ctx.time_signature, chords);
+                process_chord_annotation(chord_ann, ctx.current_time, ctx.osmd_quarter_time, ctx.time_signature, chords, ctx.playback_semitone_offset);
             }
             // Rests clear any pending ties for this staff
             clear_ties_for_staff(pending_ties, ctx.part_idx, ctx.staff_idx);
@@ -632,7 +641,12 @@ fn process_element(
             });
             *note_index += 1;
         }
-        Element::Chord { notes: chord_notes, dynamic, ornaments, source_span, .. } => {
+        Element::Chord { notes: chord_notes, dynamic, ornaments, source_span, chord_annotation, .. } => {
+            // Handle chord symbol if present
+            if let Some(chord_ann) = chord_annotation {
+                process_chord_annotation(chord_ann, ctx.current_time, ctx.osmd_quarter_time, ctx.time_signature, chords, ctx.playback_semitone_offset);
+            }
+
             // Update velocity if this chord has a dynamic marking
             if let Some(vel) = dynamic.to_velocity() {
                 *current_velocity = vel;

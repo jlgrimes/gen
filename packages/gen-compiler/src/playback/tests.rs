@@ -1519,3 +1519,128 @@ written-notation: transposed
     assert!(score.is_multi_part(), "Score should be recognized as multi-part");
     assert_eq!(score.parts.len(), 1);
 }
+
+#[test]
+fn test_chord_playback_transposition_multi_part() {
+    // Test that chord symbols in multi-part scores with transposing instruments
+    // are transposed correctly for playback
+    //
+    // Scenario: Bb instrument with written-notation: transposed
+    // A chord symbol {C} in the written part should actually play back as Bb major
+    // because when written-notation is transposed, a Bb instrument reading "C"
+    // is actually playing concert Bb (-2 semitones)
+    let source = r#"---
+title: Chord Transposition Test
+time-signature: 4/4
+written-notation: transposed
+---
+@part:trumpet {C}:C D E F
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    println!("\n=== Chord Playback Transposition (Bb instrument, transposed notation) ===");
+    println!("Chords: {}", data.chords.len());
+    for (i, chord) in data.chords.iter().enumerate() {
+        println!(
+            "Chord {}: MIDI notes {:?} at beat {:.3}",
+            i, chord.midi_notes, chord.start_time
+        );
+    }
+
+    // Should have 1 chord
+    assert_eq!(data.chords.len(), 1);
+
+    // Trumpet is a Bb instrument: transposition = -2 semitones
+    // When written-notation: transposed, a {C} chord (C=48, E=52, G=55)
+    // should be transposed down by 2 semitones to Bb major (Bb=46, D=50, F=53)
+    //
+    // C major at MIDI C3: 48, 52, 55
+    // Transposed down 2: Bb major at MIDI Bb2: 46, 50, 53
+    assert_eq!(data.chords[0].midi_notes, vec![46, 50, 53],
+        "C chord on Bb instrument (transposed notation) should play as Bb major");
+}
+
+#[test]
+fn test_chord_playback_concert_pitch() {
+    // Test that chord symbols with concert pitch notation are NOT transposed
+    // since they already represent the actual sounding pitch
+    let source = r#"---
+title: Chord Concert Pitch Test
+time-signature: 4/4
+written-notation: concert
+---
+@part:trumpet {C}:C D E F
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    println!("\n=== Chord Playback Concert Pitch ===");
+    println!("Chords: {}", data.chords.len());
+    for (i, chord) in data.chords.iter().enumerate() {
+        println!(
+            "Chord {}: MIDI notes {:?} at beat {:.3}",
+            i, chord.midi_notes, chord.start_time
+        );
+    }
+
+    // Should have 1 chord
+    assert_eq!(data.chords.len(), 1);
+
+    // With concert pitch notation, {C} should stay as C major
+    // No transposition applied
+    assert_eq!(data.chords[0].midi_notes, vec![48, 52, 55],
+        "C chord in concert pitch notation should remain as C major");
+}
+
+#[test]
+fn test_chord_playback_single_part_no_transposition() {
+    // Test that single-part scores (no instrument specified) don't transpose chords
+    let source = r#"---
+tempo: 120
+---
+{C} C D E F
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    // Should have 1 chord at C major (no transposition)
+    assert_eq!(data.chords.len(), 1);
+    assert_eq!(data.chords[0].midi_notes, vec![48, 52, 55],
+        "Single-part chord should be untransposed C major");
+}
+
+#[test]
+fn test_chord_playback_eb_instrument() {
+    // Test chord transposition for Eb instrument (alto sax)
+    // Eb instruments have transposition = -9 semitones (major 6th down)
+    let source = r#"---
+title: Chord Eb Transposition Test
+time-signature: 4/4
+written-notation: transposed
+---
+@part:alto-sax {C}:C D E F
+"#;
+    let result = generate_playback_data(source, "treble", 0, None, None, None);
+    assert!(result.is_ok());
+    let data = result.unwrap();
+
+    println!("\n=== Chord Playback Transposition (Eb instrument, transposed notation) ===");
+    for (i, chord) in data.chords.iter().enumerate() {
+        println!(
+            "Chord {}: MIDI notes {:?}",
+            i, chord.midi_notes
+        );
+    }
+
+    assert_eq!(data.chords.len(), 1);
+
+    // Alto sax transposition = -9 semitones
+    // C major: 48, 52, 55
+    // Transposed down 9: Eb major one octave down: 39, 43, 46
+    assert_eq!(data.chords[0].midi_notes, vec![39, 43, 46],
+        "C chord on Eb instrument (transposed notation) should play a major 6th lower");
+}
