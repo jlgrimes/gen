@@ -33,7 +33,6 @@ import type * as monaco from 'monaco-editor';
 
 // Shared components and hooks
 import { EditorOverlay } from '@/components/ui/editor-overlay';
-import { AppMenubar } from '@/components/AppMenubar';
 import {
   MidiImportDialog,
   type MidiImportMode,
@@ -454,20 +453,6 @@ export function GenApp({
     <div className='flex flex-col h-screen w-screen'>
       {/* Main content area with sidebar */}
       <SidebarProvider className='flex-1 min-h-0 flex flex-col'>
-        {/* Menubar - spans full width at the top */}
-        <AppMenubar
-          onNew={handleNewDocument}
-          onOpen={importDocument}
-          onImportMidi={() => setMidiDialogOpen(true)}
-          onImportMusicXml={() => setMusicXmlDialogOpen(true)}
-          onSave={saveDocument}
-          onExportPdf={exportToPdf}
-          hasMidiImport={hasMidiImport}
-          hasMusicXmlImport={hasMusicXmlImport}
-          isEditorVisible={isEditorVisible}
-          onToggleEditor={() => setIsEditorVisible(!isEditorVisible)}
-          onOpenDocs={url ? handleOpenDocs : undefined}
-        />
 
         {/* MIDI Import Dialog */}
         <MidiImportDialog
