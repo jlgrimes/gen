@@ -263,34 +263,37 @@ export class PlaybackEngine {
     scheduleUpTo(startingSeconds + PlaybackEngine.SCHEDULE_AHEAD_TIME);
 
     // Progress tracking with progressive scheduling
-    const HIGHLIGHT_THROTTLE_MS = 50;
-    let lastHighlightUpdate = 0;
-    let lastScheduleCheck = 0;
+    // IMPORTANT: Use audioContext.currentTime for ALL timing to prevent drift
+    // between audio playback and visual highlighting. performance.now() uses
+    // the system clock which drifts from the audio clock over time.
+    const HIGHLIGHT_THROTTLE_SECONDS = 0.05; // 50ms in seconds
+    let lastHighlightTime = audioContext.currentTime;
+    let lastScheduleTime = audioContext.currentTime;
 
     const updateProgress = () => {
       if (this.state !== 'playing') return;
 
-      const elapsed = audioContext.currentTime - this.startTime;
+      const currentTime = audioContext.currentTime;
+      const elapsed = currentTime - this.startTime;
       const adjustedElapsed = Math.max(0, elapsed - startBuffer);
 
       // Convert elapsed seconds to beats accounting for tempo changes
       this.currentBeat = secondsToBeat(adjustedElapsed, data.tempo, tempoChanges);
 
       // Progressive scheduling: check if we need to schedule more notes
-      const now = performance.now();
-      if (now - lastScheduleCheck >= PlaybackEngine.SCHEDULE_CHECK_INTERVAL * 1000) {
+      if (currentTime - lastScheduleTime >= PlaybackEngine.SCHEDULE_CHECK_INTERVAL) {
         const currentSeconds = adjustedElapsed;
         const targetSeconds = currentSeconds + PlaybackEngine.SCHEDULE_AHEAD_TIME;
         if (targetSeconds > this.scheduledUpToSeconds) {
           scheduleUpTo(targetSeconds);
         }
-        lastScheduleCheck = now;
+        lastScheduleTime = currentTime;
       }
 
       // Throttle the highlight callback to reduce DOM updates
-      if (this.onProgressCallback && (now - lastHighlightUpdate >= HIGHLIGHT_THROTTLE_MS)) {
+      if (this.onProgressCallback && (currentTime - lastHighlightTime >= HIGHLIGHT_THROTTLE_SECONDS)) {
         this.onProgressCallback(this.currentBeat);
-        lastHighlightUpdate = now;
+        lastHighlightTime = currentTime;
       }
 
       if (this.currentBeat < this.totalBeats) {

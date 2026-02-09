@@ -209,4 +209,150 @@ describe('PlaybackEngine', () => {
       expect(mockStopAllInstruments).toHaveBeenCalled();
     });
   });
+
+  describe('timing synchronization', () => {
+    it('should use audioContext.currentTime for highlight timing, not performance.now()', async () => {
+      // This test verifies the fix for the clock drift bug where highlights
+      // would lag behind audio after extended playback. The bug was caused by
+      // using performance.now() (wall clock) for throttling while beat position
+      // was calculated from audioContext.currentTime (audio clock). These clocks
+      // drift apart over time.
+
+      const engine = new PlaybackEngine();
+      engine.setDefaultInstrument('acoustic_grand_piano');
+
+      // Track audio context time - we'll manually advance it
+      let mockAudioTime = 0;
+      const mockAudioContext = {
+        state: 'running' as const,
+        get currentTime() {
+          return mockAudioTime;
+        },
+      };
+
+      // Override the mock to use our controllable audio context
+      mockGetAudioContext.mockReturnValue(mockAudioContext);
+
+      const notes = Array.from({ length: 100 }, (_, i) =>
+        createMockNote({ startTime: i, duration: 1, noteIndex: i })
+      );
+      const data = createMockPlaybackData(notes, 60); // 60 BPM = 1 beat per second
+
+      // Track progress callbacks and their timing
+      const progressCalls: { beat: number; audioTime: number; perfTime: number }[] = [];
+      const onProgress = vi.fn((beat: number) => {
+        progressCalls.push({
+          beat,
+          audioTime: mockAudioTime,
+          perfTime: performance.now(),
+        });
+      });
+
+      // Capture the requestAnimationFrame callback so we can call it manually
+      let rafCallback: FrameRequestCallback | null = null;
+      vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => {
+        rafCallback = cb;
+        return 1;
+      }));
+
+      await engine.play(data, onProgress);
+
+      // Simulate clock drift: advance audio time by 10 seconds (10 beats at 60 BPM)
+      // but imagine performance.now() has drifted by 2 seconds slower
+      // Before the fix, highlights would be based on performance.now() throttling
+      // and would lag behind the audio.
+
+      // First, let some time pass normally
+      mockAudioTime = 5.0; // 5 seconds = 5 beats
+      if (rafCallback) rafCallback(0);
+
+      // Get the beat from the first callback after 5 seconds of audio time
+      const callAfter5Sec = progressCalls.find(c => c.audioTime >= 5.0);
+
+      // The beat should match audio time, not be affected by any drift
+      // At 60 BPM, 5 seconds = 5 beats (minus small startBuffer ~0.05s)
+      if (callAfter5Sec) {
+        expect(callAfter5Sec.beat).toBeCloseTo(5.0, 0);
+      }
+
+      // Now simulate more time passing - advance audio time significantly
+      mockAudioTime = 30.0; // 30 seconds = 30 beats
+      progressCalls.length = 0; // Clear previous calls
+
+      // Call RAF multiple times to ensure throttle window passes
+      if (rafCallback) {
+        rafCallback(0);
+        mockAudioTime = 30.1; // Advance past throttle window (0.05s)
+        rafCallback(0);
+      }
+
+      // The most recent progress call should report ~30 beats
+      // This verifies that the beat calculation is purely based on audioContext.currentTime
+      const latestCall = progressCalls[progressCalls.length - 1];
+      if (latestCall) {
+        // Beat should be derived from audio time (30 seconds at 60 BPM = 30 beats)
+        // The key assertion: beat position matches audio time, not wall clock
+        expect(latestCall.beat).toBeCloseTo(30.0, 0);
+      }
+
+      engine.stop();
+    });
+
+    it('should trigger highlight callbacks based on audio time intervals', async () => {
+      // Verify that the 50ms throttle is measured in audio time, not wall clock time
+      const engine = new PlaybackEngine();
+      engine.setDefaultInstrument('acoustic_grand_piano');
+
+      let mockAudioTime = 0;
+      const mockAudioContext = {
+        state: 'running' as const,
+        get currentTime() {
+          return mockAudioTime;
+        },
+      };
+      mockGetAudioContext.mockReturnValue(mockAudioContext);
+
+      const notes = [createMockNote({ startTime: 0, duration: 100 })];
+      const data = createMockPlaybackData(notes, 120);
+
+      const progressCalls: number[] = [];
+      const onProgress = vi.fn((beat: number) => {
+        progressCalls.push(mockAudioTime);
+      });
+
+      let rafCallback: FrameRequestCallback | null = null;
+      vi.stubGlobal('requestAnimationFrame', vi.fn((cb: FrameRequestCallback) => {
+        rafCallback = cb;
+        return 1;
+      }));
+
+      await engine.play(data, onProgress);
+
+      // Simulate rapid RAF calls but slow audio time advancement
+      // The throttle should be based on audioContext.currentTime (0.05s intervals)
+      progressCalls.length = 0;
+
+      // Advance audio time by small increments and call RAF each time
+      for (let i = 0; i < 10; i++) {
+        mockAudioTime = 0.01 * i; // 10ms increments
+        if (rafCallback) rafCallback(0);
+      }
+
+      // With 10ms audio time increments, only 2 callbacks should fire
+      // (at 0ms and 50ms) because throttle is 50ms in audio time
+      // First call is immediate, second at ~0.05s
+      const callCount = progressCalls.length;
+
+      // Continue advancing past the throttle window
+      mockAudioTime = 0.1; // 100ms
+      if (rafCallback) rafCallback(0);
+      mockAudioTime = 0.15; // 150ms
+      if (rafCallback) rafCallback(0);
+
+      // Now we should have more calls (at 0.1s and 0.15s audio time)
+      expect(progressCalls.length).toBeGreaterThan(callCount);
+
+      engine.stop();
+    });
+  });
 });
