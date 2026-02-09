@@ -171,3 +171,25 @@ pub fn list_instruments() -> String {
         .collect();
     serde_json::to_string(&instruments).unwrap_or_else(|_| "[]".to_string())
 }
+
+/// Convert MIDI data to Gen source code
+#[wasm_bindgen]
+pub fn convert_midi_to_gen(data: &[u8], piano_mode: bool, default_title: Option<String>) -> Result<String, JsValue> {
+    let options = gen::MidiConvertOptions {
+        piano_mode,
+        default_title,
+    };
+    gen::convert_midi_to_gen_with_options(data, &options)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Convert MusicXML data to Gen source code
+#[wasm_bindgen]
+pub fn convert_musicxml_to_gen(data: &[u8], instrument: Option<String>, default_title: Option<String>) -> Result<String, JsValue> {
+    let options = gen::MusicXmlConvertOptions {
+        instrument,
+        default_title,
+    };
+    gen::convert_musicxml_to_gen_with_options(data, &options)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}

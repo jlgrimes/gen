@@ -1,6 +1,6 @@
-import init, { compile_with_mod_points, generate_playback_data, list_instruments } from 'gen-wasm';
+import init, { compile_with_mod_points, generate_playback_data, list_instruments, convert_midi_to_gen, convert_musicxml_to_gen } from 'gen-wasm';
 import { openDB, type IDBPDatabase } from 'idb';
-import type { CompilerAdapter, FileAdapter, PlaybackAdapter, StorageAdapter, UserDocument, InstrumentAdapter } from 'gen-ui';
+import type { CompilerAdapter, FileAdapter, PlaybackAdapter, StorageAdapter, UserDocument, InstrumentAdapter, MidiImportOptions, MusicXmlImportOptions } from 'gen-ui';
 
 let initialized = false;
 
@@ -160,6 +160,31 @@ export const browserStorage: StorageAdapter = {
       input.oncancel = () => resolve(null);
       input.click();
     });
+  },
+
+  async convertMidiData(data: Uint8Array, options: MidiImportOptions): Promise<string | null> {
+    await ensureInit();
+    try {
+      const pianoMode = options.mode === 'piano';
+      const defaultTitle = options.filename?.replace(/\.(mid|midi)$/i, '') ?? undefined;
+      const genSource = convert_midi_to_gen(data, pianoMode, defaultTitle);
+      return genSource;
+    } catch (e) {
+      console.error('MIDI conversion error:', e);
+      return null;
+    }
+  },
+
+  async convertMusicXmlData(data: Uint8Array, options: MusicXmlImportOptions): Promise<string | null> {
+    await ensureInit();
+    try {
+      const defaultTitle = options.filename?.replace(/\.(xml|musicxml|mxl)$/i, '') ?? undefined;
+      const genSource = convert_musicxml_to_gen(data, options.instrument ?? undefined, defaultTitle);
+      return genSource;
+    } catch (e) {
+      console.error('MusicXML conversion error:', e);
+      return null;
+    }
   },
 };
 
