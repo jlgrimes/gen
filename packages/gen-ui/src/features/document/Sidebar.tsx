@@ -9,12 +9,12 @@ import {
   Trash2,
   ChevronDown,
   Plus,
+  Upload,
 } from 'lucide-react';
 import { useDocumentStore } from './store';
-import {
-  MidiImportDialog,
-  type MidiImportMode,
-} from '@/components/MidiImportDialog';
+import { ImportDialog } from '@/components/ImportDialog';
+import type { MidiImportMode } from '@/components/MidiImportDialog';
+import type { MusicXmlImportOptions } from '@/components/MusicXmlImportDialog';
 import {
   Dialog,
   DialogContent,
@@ -201,6 +201,7 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
     selectDocument,
     deleteDocument,
     importMidiFromFile,
+    importMusicXmlFromFile,
     selectExample,
   } = useDocumentStore();
 
@@ -208,7 +209,7 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(
     () => new Set(),
   );
-  const [midiDialogOpen, setMidiDialogOpen] = useState(false);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
   const [pendingAction, setPendingAction] = useState<PendingAction | null>(
     null,
   );
@@ -252,6 +253,12 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
   // Handle MIDI import from dialog
   const handleMidiImport = async (file: File, mode: MidiImportMode) => {
     await importMidiFromFile(file, { mode });
+    if (isMobile) setOpenMobile(false);
+  };
+
+  // Handle MusicXML import from dialog
+  const handleMusicXmlImport = async (file: File, options: MusicXmlImportOptions) => {
+    await importMusicXmlFromFile(file, options);
     if (isMobile) setOpenMobile(false);
   };
 
@@ -345,10 +352,11 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
         </DialogContent>
       </Dialog>
 
-      <MidiImportDialog
-        open={midiDialogOpen}
-        onOpenChange={setMidiDialogOpen}
-        onImport={handleMidiImport}
+      <ImportDialog
+        open={importDialogOpen}
+        onOpenChange={setImportDialogOpen}
+        onImportMidi={handleMidiImport}
+        onImportMusicXml={handleMusicXmlImport}
       />
 
       <ShadcnSidebar collapsible='icon'>
@@ -404,6 +412,12 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
                         </SidebarMenuButton>
                       </SidebarMenuItem>
                     )}
+                    <SidebarMenuItem>
+                      <SidebarMenuButton onClick={() => setImportDialogOpen(true)}>
+                        <Upload className='h-4 w-4' />
+                        <span>Import</span>
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
                   </SidebarMenu>
                 </SidebarGroupContent>
               </CollapsibleContent>

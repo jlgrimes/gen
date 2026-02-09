@@ -17,7 +17,6 @@ import {
   useInstrumentStore,
   useCurrentInstrumentGroup,
   InstrumentToolbar,
-  ZoomPlaybackControls,
   parseModPointsFromSource,
   getModPointsForGroup,
   updateSourceWithModPoint,
@@ -25,7 +24,6 @@ import {
 import {
   usePlaybackStore,
   usePlaybackEngine,
-  PlaybackControls,
 } from '@/features/playback';
 import { useOSMD, PartTabs, SheetMusicContainer } from '@/features/sheet-music';
 import { GenMonacoEditor } from '@/features/editor';
@@ -49,6 +47,7 @@ import {
   SidebarInset,
   useSidebar,
 } from '@/components/ui/sidebar';
+import { FooterPlayer } from '@/components/ui/footer-player';
 import { useBreakpoint } from '@/hooks/useBreakpoint';
 import { useContainerWidth } from '@/hooks/useContainerWidth';
 
@@ -79,24 +78,10 @@ export interface GenAppProps {
 
 // Mobile header component - needs sidebar context
 function MobileHeader({
-  playback,
-  hasPlaybackData,
-  play,
-  pause,
-  stop,
-  seek,
-  isReady,
   onEditorOpen,
   onExportPdf,
   isTablet,
 }: {
-  playback?: PlaybackAdapter;
-  hasPlaybackData: boolean;
-  play: () => void;
-  pause: () => void;
-  stop: () => void;
-  seek: (time: number) => void;
-  isReady: boolean;
   onEditorOpen: () => void;
   onExportPdf: () => void;
   isTablet: boolean;
@@ -125,16 +110,6 @@ function MobileHeader({
       </div>
 
       <div className='flex-1 flex items-center justify-end gap-2 pr-3'>
-        {playback && hasPlaybackData && (
-          <PlaybackControls
-            onPlay={play}
-            onPause={pause}
-            onStop={stop}
-            onSeek={seek}
-            isReady={isReady}
-            compact
-          />
-        )}
         <button
           onClick={onEditorOpen}
           className='p-2 rounded-md hover:bg-gray-100 text-gray-700'
@@ -350,7 +325,7 @@ export function GenApp({
   });
 
   // Playback engine hook
-  const { play, pause, stop, seek, isReady } = usePlaybackEngine({
+  const { play, pause, seek, isReady } = usePlaybackEngine({
     osmd,
     osmdRenderCount: renderCount,
     onProgress: handlePlaybackProgress,
@@ -492,19 +467,7 @@ export function GenApp({
           isEditorVisible={isEditorVisible}
           onToggleEditor={() => setIsEditorVisible(!isEditorVisible)}
           onOpenDocs={url ? handleOpenDocs : undefined}
-        >
-          <div className='flex items-center gap-2'>
-            {!isMobileOrTablet && (
-              <ZoomPlaybackControls
-                onPlay={play}
-                onPause={pause}
-                onStop={stop}
-                onSeek={seek}
-                isPlaybackReady={isReady}
-              />
-            )}
-          </div>
-        </AppMenubar>
+        />
 
         {/* MIDI Import Dialog */}
         <MidiImportDialog
@@ -554,13 +517,6 @@ export function GenApp({
             {/* Header for mobile */}
             {isMobileOrTablet && (
               <MobileHeader
-                playback={playback}
-                hasPlaybackData={!!currentPlaybackData}
-                play={play}
-                pause={pause}
-                stop={stop}
-                seek={seek}
-                isReady={isReady}
                 onEditorOpen={() => setIsEditorOverlayOpen(true)}
                 onExportPdf={exportToPdf}
                 isTablet={isTablet}
@@ -616,6 +572,16 @@ export function GenApp({
                 </div>
               </div>
             </div>
+
+            {/* Footer player */}
+            {playback && currentPlaybackData && (
+              <FooterPlayer
+                onPlay={play}
+                onPause={pause}
+                onSeek={seek}
+                isReady={isReady}
+              />
+            )}
           </SidebarInset>
         </div>
       </SidebarProvider>
