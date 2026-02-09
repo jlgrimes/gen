@@ -1151,6 +1151,7 @@ pub enum Instrument {
     Trombone,
     Tuba,
     Piano,
+    TrebleClef,
     Violin,
     Viola,
     Cello,
@@ -1180,6 +1181,7 @@ impl Instrument {
             "trombone" => Some(Instrument::Trombone),
             "tuba" => Some(Instrument::Tuba),
             "piano" => Some(Instrument::Piano),
+            "treble_clef" | "trebleclef" | "treble" => Some(Instrument::TrebleClef),
             "violin" => Some(Instrument::Violin),
             "viola" => Some(Instrument::Viola),
             "cello" => Some(Instrument::Cello),
@@ -1207,6 +1209,7 @@ impl Instrument {
             Instrument::Trombone => "Trombone",
             Instrument::Tuba => "Tuba",
             Instrument::Piano => "Piano",
+            Instrument::TrebleClef => "Treble Clef",
             Instrument::Violin => "Violin",
             Instrument::Viola => "Viola",
             Instrument::Cello => "Cello",
@@ -1233,6 +1236,7 @@ impl Instrument {
             | Instrument::Trombone
             | Instrument::Tuba
             | Instrument::Piano
+            | Instrument::TrebleClef
             | Instrument::Violin
             | Instrument::Viola
             | Instrument::Cello
@@ -1275,6 +1279,7 @@ impl Instrument {
             | Instrument::Trombone
             | Instrument::Tuba
             | Instrument::Piano
+            | Instrument::TrebleClef
             | Instrument::Violin
             | Instrument::Viola
             | Instrument::Cello => 0,
@@ -1355,6 +1360,7 @@ impl Instrument {
             Instrument::Trombone => "trombone",
             Instrument::Tuba => "tuba",
             Instrument::Piano => "acoustic_grand_piano",
+            Instrument::TrebleClef => "acoustic_grand_piano",
             Instrument::Violin => "violin",
             Instrument::Viola => "viola",
             Instrument::Cello => "cello",
@@ -1379,7 +1385,7 @@ impl Instrument {
             Instrument::Flute | Instrument::Oboe | Instrument::Clarinet | Instrument::BassClarinet |
             Instrument::Bassoon | Instrument::SopranoSax | Instrument::AltoSax | Instrument::TenorSax | Instrument::BariSax => "Woodwinds",
             Instrument::Trumpet | Instrument::FrenchHorn | Instrument::Trombone | Instrument::Tuba => "Brass",
-            Instrument::Piano => "Keyboards",
+            Instrument::Piano | Instrument::TrebleClef => "Keyboards",
         }
     }
 
@@ -1411,6 +1417,7 @@ impl Instrument {
             Instrument::Trombone => "trombone",
             Instrument::Tuba => "tuba",
             Instrument::Piano => "piano",
+            Instrument::TrebleClef => "treble-clef",
             Instrument::Violin => "violin",
             Instrument::Viola => "viola",
             Instrument::Cello => "cello",
@@ -1431,6 +1438,9 @@ impl Instrument {
     /// Returns all instrument variants
     pub fn all() -> Vec<Instrument> {
         vec![
+            // Keyboards (Treble Clef first as default)
+            Instrument::TrebleClef,
+            Instrument::Piano,
             // Strings
             Instrument::Violin,
             Instrument::Viola,
@@ -1453,8 +1463,6 @@ impl Instrument {
             Instrument::FrenchHorn,
             Instrument::Trombone,
             Instrument::Tuba,
-            // Keyboards
-            Instrument::Piano,
         ]
     }
 

@@ -857,6 +857,7 @@ fn instrument_to_gen_name(instrument: &Instrument) -> String {
         Instrument::Trombone => "trombone",
         Instrument::Tuba => "tuba",
         Instrument::Piano => "piano",
+        Instrument::TrebleClef => "treble-clef",
         Instrument::Violin => "violin",
         Instrument::Viola => "viola",
         Instrument::Cello => "cello",
