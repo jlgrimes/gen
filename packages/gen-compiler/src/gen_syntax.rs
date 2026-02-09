@@ -3,7 +3,7 @@
 //! This module provides common functions for generating Gen syntax text,
 //! used by both the MIDI importer and the MusicXML importer.
 
-use crate::{Duration, DynamicMarking, KeySignature, Mode, NoteName, Octave, Tempo};
+use crate::{Accidental, Duration, DynamicMarking, KeySignature, Mode, NoteName, Octave, Tempo};
 
 /// Get the Gen duration suffix for a Duration.
 ///
@@ -54,6 +54,232 @@ pub fn note_name_char(name: NoteName) -> char {
         NoteName::A => 'A',
         NoteName::B => 'B',
     }
+}
+
+/// Convert a MIDI pitch (0-127) to Gen pitch string with key-signature-aware spelling.
+///
+/// This function:
+/// 1. Uses the correct enharmonic spelling based on the diatonic scale of the key
+/// 2. Omits accidentals that are already implied by the key signature
+///
+/// For example, in F major (1 flat, Bb):
+/// - MIDI pitch 70 (Bb) → "B" (not "Bb" because Bb is in the key)
+/// - MIDI pitch 66 (F#/Gb) → "F#" (spelled as F# because F is natural in F major)
+///
+/// # Arguments
+/// * `pitch` - MIDI pitch (0-127, where 60 = middle C)
+/// * `key_sig` - The key signature to use for spelling decisions
+///
+/// # Returns
+/// A Gen pitch string with octave prefix, note name, and accidental (if needed)
+pub fn midi_pitch_to_gen(pitch: u8, key_sig: &KeySignature) -> String {
+    // MIDI 60 = middle C = Gen's base octave
+    // MIDI 72 = C one octave up = ^C
+    // MIDI 48 = C one octave down = _C
+
+    let octave_from_middle = (pitch as i8 - 60) / 12;
+    let semitone = pitch % 12;
+
+    let octave_prefix = match octave_from_middle {
+        i if i <= -2 => "__",
+        -1 => "_",
+        0 => "",
+        1 => "^",
+        _ => "^^", // 2 or more
+    };
+
+    // Get the note name and accidental using key-signature-aware spelling
+    let (note_name, accidental) = semitone_to_note_with_key(semitone, key_sig);
+
+    // Check if accidental matches key signature - if so, omit it
+    let key_accidental = key_sig.accidental_for_note(note_name);
+    let accidental_str = if accidental == key_accidental {
+        "" // Accidental matches key signature, omit it
+    } else {
+        match accidental {
+            Accidental::Sharp => "#",
+            Accidental::Flat => "b",
+            Accidental::Natural | Accidental::ForceNatural => {
+                // Only show natural if key signature has an accidental for this note
+                if key_accidental != Accidental::Natural {
+                    "%"
+                } else {
+                    ""
+                }
+            }
+            Accidental::DoubleSharp => "##",
+            Accidental::DoubleFlat => "bb",
+        }
+    };
+
+    format!(
+        "{}{}{}",
+        octave_prefix,
+        note_name_char(note_name),
+        accidental_str
+    )
+}
+
+/// Convert a semitone (0-11) to note name and accidental using key-signature-aware spelling.
+///
+/// The spelling logic:
+/// 1. For notes that are diatonic to the key (in the scale), use the diatonic note name
+/// 2. For chromatic notes (not in scale), prefer the spelling that matches the key's tendency:
+///    - Sharp keys: prefer sharps
+///    - Flat keys: prefer flats
+fn semitone_to_note_with_key(semitone: u8, key_sig: &KeySignature) -> (NoteName, Accidental) {
+    // Build the diatonic scale for this key signature
+    // Each entry: (semitone, note_name, accidental)
+    let scale = build_diatonic_scale(key_sig.fifths);
+
+    // Check if this semitone is diatonic (in the scale)
+    for (s, name, acc) in &scale {
+        if *s == semitone {
+            return (*name, *acc);
+        }
+    }
+
+    // Semitone is chromatic - choose spelling based on key preference
+    let prefer_flats = key_sig.fifths < 0;
+
+    match semitone {
+        0 => (NoteName::C, Accidental::Natural),
+        1 => {
+            if prefer_flats {
+                (NoteName::D, Accidental::Flat)
+            } else {
+                (NoteName::C, Accidental::Sharp)
+            }
+        }
+        2 => (NoteName::D, Accidental::Natural),
+        3 => {
+            if prefer_flats {
+                (NoteName::E, Accidental::Flat)
+            } else {
+                (NoteName::D, Accidental::Sharp)
+            }
+        }
+        4 => (NoteName::E, Accidental::Natural),
+        5 => (NoteName::F, Accidental::Natural),
+        6 => {
+            if prefer_flats {
+                (NoteName::G, Accidental::Flat)
+            } else {
+                (NoteName::F, Accidental::Sharp)
+            }
+        }
+        7 => (NoteName::G, Accidental::Natural),
+        8 => {
+            if prefer_flats {
+                (NoteName::A, Accidental::Flat)
+            } else {
+                (NoteName::G, Accidental::Sharp)
+            }
+        }
+        9 => (NoteName::A, Accidental::Natural),
+        10 => {
+            if prefer_flats {
+                (NoteName::B, Accidental::Flat)
+            } else {
+                (NoteName::A, Accidental::Sharp)
+            }
+        }
+        11 => (NoteName::B, Accidental::Natural),
+        _ => (NoteName::C, Accidental::Natural), // Should never happen
+    }
+}
+
+/// Build the diatonic scale for a given key signature.
+///
+/// Returns a list of (semitone, note_name, accidental) tuples for the 7 diatonic notes.
+fn build_diatonic_scale(fifths: i8) -> Vec<(u8, NoteName, Accidental)> {
+    // Base C major scale: C D E F G A B
+    // Semitones:          0 2 4 5 7 9 11
+    let base_notes = [
+        NoteName::C,
+        NoteName::D,
+        NoteName::E,
+        NoteName::F,
+        NoteName::G,
+        NoteName::A,
+        NoteName::B,
+    ];
+    let base_semitones = [0u8, 2, 4, 5, 7, 9, 11];
+
+    // Order of sharps: F C G D A E B
+    let sharp_order = [
+        NoteName::F,
+        NoteName::C,
+        NoteName::G,
+        NoteName::D,
+        NoteName::A,
+        NoteName::E,
+        NoteName::B,
+    ];
+    // Order of flats: B E A D G C F
+    let flat_order = [
+        NoteName::B,
+        NoteName::E,
+        NoteName::A,
+        NoteName::D,
+        NoteName::G,
+        NoteName::C,
+        NoteName::F,
+    ];
+
+    let mut scale = Vec::with_capacity(7);
+
+    for (i, &note) in base_notes.iter().enumerate() {
+        let base_semitone = base_semitones[i];
+
+        let accidental = if fifths > 0 {
+            // Sharp key - check if this note is sharped
+            let sharp_count = fifths as usize;
+            if sharp_order.iter().take(sharp_count).any(|&n| n == note) {
+                Accidental::Sharp
+            } else {
+                Accidental::Natural
+            }
+        } else if fifths < 0 {
+            // Flat key - check if this note is flatted
+            let flat_count = (-fifths) as usize;
+            if flat_order.iter().take(flat_count).any(|&n| n == note) {
+                Accidental::Flat
+            } else {
+                Accidental::Natural
+            }
+        } else {
+            Accidental::Natural
+        };
+
+        // Adjust semitone based on accidental
+        let semitone = match accidental {
+            Accidental::Sharp => (base_semitone + 1) % 12,
+            Accidental::Flat => (base_semitone + 11) % 12, // -1 mod 12
+            _ => base_semitone,
+        };
+
+        scale.push((semitone, note, accidental));
+    }
+
+    scale
+}
+
+/// Convert a MIDI pitch (0-127) to Gen pitch string using key fifths.
+///
+/// This is a convenience wrapper around `midi_pitch_to_gen` that takes
+/// raw fifths value instead of a KeySignature struct.
+///
+/// # Arguments
+/// * `pitch` - MIDI pitch (0-127, where 60 = middle C)
+/// * `fifths` - Key signature fifths (-7 to +7)
+/// * `is_minor` - Whether the key is minor (affects nothing for now, but included for API consistency)
+pub fn midi_pitch_to_gen_with_fifths(pitch: u8, fifths: i8, _is_minor: bool) -> String {
+    let key_sig = KeySignature {
+        fifths,
+        mode: Mode::Major, // Mode doesn't affect pitch spelling, only relative minor naming
+    };
+    midi_pitch_to_gen(pitch, &key_sig)
 }
 
 /// Convert a KeySignature to its Gen string representation.
@@ -315,5 +541,125 @@ mod tests {
             }),
             "\"80p*\""
         );
+    }
+
+    #[test]
+    fn test_midi_pitch_to_gen_c_major() {
+        let c_major = KeySignature {
+            fifths: 0,
+            mode: Mode::Major,
+        };
+
+        // Natural notes
+        assert_eq!(midi_pitch_to_gen(60, &c_major), "C"); // Middle C
+        assert_eq!(midi_pitch_to_gen(62, &c_major), "D");
+        assert_eq!(midi_pitch_to_gen(64, &c_major), "E");
+        assert_eq!(midi_pitch_to_gen(65, &c_major), "F");
+        assert_eq!(midi_pitch_to_gen(67, &c_major), "G");
+        assert_eq!(midi_pitch_to_gen(69, &c_major), "A");
+        assert_eq!(midi_pitch_to_gen(71, &c_major), "B");
+        assert_eq!(midi_pitch_to_gen(72, &c_major), "^C"); // Octave up
+
+        // Chromatic notes (C major prefers sharps)
+        assert_eq!(midi_pitch_to_gen(61, &c_major), "C#");
+        assert_eq!(midi_pitch_to_gen(63, &c_major), "D#");
+        assert_eq!(midi_pitch_to_gen(66, &c_major), "F#");
+        assert_eq!(midi_pitch_to_gen(68, &c_major), "G#");
+        assert_eq!(midi_pitch_to_gen(70, &c_major), "A#");
+    }
+
+    #[test]
+    fn test_midi_pitch_to_gen_f_major() {
+        // F major has 1 flat: Bb
+        let f_major = KeySignature {
+            fifths: -1,
+            mode: Mode::Major,
+        };
+
+        // Diatonic notes
+        assert_eq!(midi_pitch_to_gen(60, &f_major), "C");
+        assert_eq!(midi_pitch_to_gen(62, &f_major), "D");
+        assert_eq!(midi_pitch_to_gen(64, &f_major), "E");
+        assert_eq!(midi_pitch_to_gen(65, &f_major), "F");
+        assert_eq!(midi_pitch_to_gen(67, &f_major), "G");
+        assert_eq!(midi_pitch_to_gen(69, &f_major), "A");
+        // Bb is diatonic - should be "B" (accidental omitted because in key)
+        assert_eq!(midi_pitch_to_gen(70, &f_major), "B");
+        // B natural needs explicit natural sign
+        assert_eq!(midi_pitch_to_gen(71, &f_major), "B%");
+
+        // Chromatic notes (F major prefers flats)
+        assert_eq!(midi_pitch_to_gen(61, &f_major), "Db");
+        assert_eq!(midi_pitch_to_gen(63, &f_major), "Eb");
+        assert_eq!(midi_pitch_to_gen(66, &f_major), "Gb");
+        assert_eq!(midi_pitch_to_gen(68, &f_major), "Ab");
+    }
+
+    #[test]
+    fn test_midi_pitch_to_gen_bb_major() {
+        // Bb major has 2 flats: Bb, Eb
+        let bb_major = KeySignature {
+            fifths: -2,
+            mode: Mode::Major,
+        };
+
+        // Bb is diatonic - accidental omitted
+        assert_eq!(midi_pitch_to_gen(70, &bb_major), "B");
+        // Eb is diatonic - accidental omitted
+        assert_eq!(midi_pitch_to_gen(63, &bb_major), "E");
+        // E natural needs explicit natural
+        assert_eq!(midi_pitch_to_gen(64, &bb_major), "E%");
+        // B natural needs explicit natural
+        assert_eq!(midi_pitch_to_gen(71, &bb_major), "B%");
+    }
+
+    #[test]
+    fn test_midi_pitch_to_gen_g_major() {
+        // G major has 1 sharp: F#
+        let g_major = KeySignature {
+            fifths: 1,
+            mode: Mode::Major,
+        };
+
+        // F# is diatonic - accidental omitted
+        assert_eq!(midi_pitch_to_gen(66, &g_major), "F");
+        // F natural needs explicit natural
+        assert_eq!(midi_pitch_to_gen(65, &g_major), "F%");
+        // Other notes normal
+        assert_eq!(midi_pitch_to_gen(60, &g_major), "C");
+        assert_eq!(midi_pitch_to_gen(67, &g_major), "G");
+    }
+
+    #[test]
+    fn test_midi_pitch_to_gen_d_major() {
+        // D major has 2 sharps: F#, C#
+        let d_major = KeySignature {
+            fifths: 2,
+            mode: Mode::Major,
+        };
+
+        // F# is diatonic - accidental omitted
+        assert_eq!(midi_pitch_to_gen(66, &d_major), "F");
+        // C# is diatonic - accidental omitted
+        assert_eq!(midi_pitch_to_gen(61, &d_major), "C");
+        // C natural needs explicit natural
+        assert_eq!(midi_pitch_to_gen(60, &d_major), "C%");
+        // F natural needs explicit natural
+        assert_eq!(midi_pitch_to_gen(65, &d_major), "F%");
+    }
+
+    #[test]
+    fn test_midi_pitch_to_gen_octaves() {
+        let c_major = KeySignature {
+            fifths: 0,
+            mode: Mode::Major,
+        };
+
+        // Test various octaves
+        assert_eq!(midi_pitch_to_gen(36, &c_major), "__C"); // 2 octaves down
+        assert_eq!(midi_pitch_to_gen(48, &c_major), "_C"); // 1 octave down
+        assert_eq!(midi_pitch_to_gen(60, &c_major), "C"); // Middle C
+        assert_eq!(midi_pitch_to_gen(72, &c_major), "^C"); // 1 octave up
+        assert_eq!(midi_pitch_to_gen(84, &c_major), "^^C"); // 2 octaves up
     }
 }

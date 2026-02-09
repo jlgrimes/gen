@@ -3,7 +3,7 @@
 use super::parser::{MidiError, MidiMetadata, MidiNoteEvent, MidiScore, MidiTrack, parse_midi};
 use super::quantizer::{generate_exact_rest_sequence, ticks_to_duration, QuantizedDuration};
 use crate::ast::Instrument;
-use crate::gen_syntax::{duration_suffix, key_fifths_to_string};
+use crate::gen_syntax::{duration_suffix, key_fifths_to_string, midi_pitch_to_gen_with_fifths};
 
 /// Options for MIDI to Gen conversion
 #[derive(Debug, Clone, Default)]
@@ -393,7 +393,7 @@ fn generate_measure_simple(
 
         if group.len() == 1 {
             note_units.push(NoteUnit {
-                pitch_str: midi_to_gen_pitch(group[0].pitch, key_fifths),
+                pitch_str: midi_pitch_to_gen_with_fifths(group[0].pitch, key_fifths, false),
                 duration: quantized,
                 start_tick: group_start,
                 quantized_ticks,
@@ -408,7 +408,7 @@ fn generate_measure_simple(
                 if i > 0 {
                     chord_str.push(' ');
                 }
-                chord_str.push_str(&midi_to_gen_pitch(note.pitch, key_fifths));
+                chord_str.push_str(&midi_pitch_to_gen_with_fifths(note.pitch, key_fifths, false));
             }
             chord_str.push(')');
             note_units.push(NoteUnit {
@@ -663,51 +663,6 @@ fn generate_rest_for_duration(ticks: u64, tpq: u16) -> String {
     output
 }
 
-/// Convert MIDI pitch (0-127) to Gen pitch string (octave + note + accidental)
-/// Uses key signature (fifths) to determine enharmonic spelling:
-/// - Negative fifths (flats): prefer flats (Db, Eb, Gb, Ab, Bb)
-/// - Positive fifths (sharps): prefer sharps (C#, D#, F#, G#, A#)
-/// - Zero (C major/A minor): prefer sharps as default
-fn midi_to_gen_pitch(pitch: u8, key_fifths: i8) -> String {
-    // MIDI 60 = middle C = Gen's base octave
-    // MIDI 72 = C one octave up = ^C
-    // MIDI 48 = C one octave down = _C
-
-    let octave_from_middle = (pitch as i8 - 60) / 12;
-    let semitone = pitch % 12;
-
-    let octave_prefix = match octave_from_middle {
-        i if i <= -2 => "__",
-        -1 => "_",
-        0 => "",
-        1 => "^",
-        _ => "^^", // 2 or more
-    };
-
-    // Use key signature to determine enharmonic spelling
-    // Negative fifths = flat key, positive = sharp key
-    let prefer_flats = key_fifths < 0;
-
-    // Map semitone to note name based on key signature preference
-    let (note_name, accidental) = match semitone {
-        0 => ("C", ""),
-        1 => if prefer_flats { ("D", "b") } else { ("C", "#") },
-        2 => ("D", ""),
-        3 => if prefer_flats { ("E", "b") } else { ("D", "#") },
-        4 => ("E", ""),
-        5 => ("F", ""),
-        6 => if prefer_flats { ("G", "b") } else { ("F", "#") },
-        7 => ("G", ""),
-        8 => if prefer_flats { ("A", "b") } else { ("G", "#") },
-        9 => ("A", ""),
-        10 => if prefer_flats { ("B", "b") } else { ("A", "#") },
-        11 => ("B", ""),
-        _ => ("C", ""), // Should never happen
-    };
-
-    format!("{}{}{}", octave_prefix, note_name, accidental)
-}
-
 /// Convert quantized duration to Gen suffix
 /// For bracket groups, this includes the tuplet marker (e.g., "3/")
 /// The tuplet marker goes before the duration suffix
@@ -817,38 +772,6 @@ fn velocity_to_dynamic_level(velocity: u8) -> u8 {
 mod tests {
     use super::*;
     use crate::ast::Duration;
-
-    #[test]
-    fn test_midi_to_gen_pitch() {
-        // Test with sharp key (C major, key_fifths = 0)
-        assert_eq!(midi_to_gen_pitch(60, 0), "C");
-        assert_eq!(midi_to_gen_pitch(61, 0), "C#");
-        assert_eq!(midi_to_gen_pitch(62, 0), "D");
-        assert_eq!(midi_to_gen_pitch(72, 0), "^C");
-        assert_eq!(midi_to_gen_pitch(48, 0), "_C");
-        assert_eq!(midi_to_gen_pitch(84, 0), "^^C");
-        assert_eq!(midi_to_gen_pitch(36, 0), "__C");
-    }
-
-    #[test]
-    fn test_midi_to_gen_pitch_flat_key() {
-        // Test with flat key (Db major, key_fifths = -5)
-        assert_eq!(midi_to_gen_pitch(60, -5), "C");
-        assert_eq!(midi_to_gen_pitch(61, -5), "Db");  // Not C#
-        assert_eq!(midi_to_gen_pitch(63, -5), "Eb");  // Not D#
-        assert_eq!(midi_to_gen_pitch(66, -5), "Gb");  // Not F#
-        assert_eq!(midi_to_gen_pitch(68, -5), "Ab");  // Not G#
-        assert_eq!(midi_to_gen_pitch(70, -5), "Bb");  // Not A#
-    }
-
-    #[test]
-    fn test_midi_to_gen_pitch_sharp_key() {
-        // Test with sharp key (D major, key_fifths = 2)
-        assert_eq!(midi_to_gen_pitch(60, 2), "C");
-        assert_eq!(midi_to_gen_pitch(61, 2), "C#");  // Sharp preferred
-        assert_eq!(midi_to_gen_pitch(63, 2), "D#");  // Sharp preferred
-        assert_eq!(midi_to_gen_pitch(66, 2), "F#");  // Sharp preferred
-    }
 
     #[test]
     fn test_key_fifths_to_string() {
