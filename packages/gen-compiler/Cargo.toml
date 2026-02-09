@@ -10,7 +10,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_yaml = "0.9"
 quick-xml = "0.31"
 midly = "0.5"
-zip = "0.6"
+zip = { version = "0.6", default-features = false, features = ["deflate"] }
 anyhow = "1.0"
 
 [[bin]]
