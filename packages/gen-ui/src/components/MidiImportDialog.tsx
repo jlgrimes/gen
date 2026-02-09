@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback } from 'react';
-import { FileMusic, Upload, Piano, Music2 } from 'lucide-react';
+import { FileMusic, FileUp, Piano, Music2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   Dialog,
@@ -130,7 +130,7 @@ export function MidiImportDialog({
             </div>
           ) : (
             <div className="flex flex-col items-center gap-2">
-              <Upload className="h-8 w-8 text-muted-foreground" />
+              <FileUp className="h-8 w-8 text-muted-foreground" />
               <p className="text-sm text-muted-foreground">
                 Drop a MIDI file here or click to browse
               </p>

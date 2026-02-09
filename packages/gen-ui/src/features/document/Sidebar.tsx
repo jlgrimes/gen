@@ -2,14 +2,16 @@
 
 import { useState, useEffect } from 'react';
 import {
-  File,
   Folder,
   ChevronRight,
   BookOpen,
   Trash2,
   ChevronDown,
   Plus,
-  Upload,
+  Import,
+  MoreVertical,
+  Download,
+  FileMusic,
 } from 'lucide-react';
 import { useDocumentStore } from './store';
 import { ImportDialog } from '@/components/ImportDialog';
@@ -44,6 +46,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import type { ScoreInfo, UserDocument } from './types';
 
 // Type for pending actions that require confirmation
@@ -54,6 +62,7 @@ type PendingAction =
 
 interface SidebarProps {
   onOpenDocs?: () => void;
+  onExportPdf?: () => void;
 }
 
 // Internal types
@@ -94,12 +103,14 @@ function FolderItem({
   selectedScore,
   expandedFolders,
   toggleFolder,
+  onExportPdf,
 }: {
   node: FolderNode;
   onScoreSelect: (score: ScoreInfo) => void;
   selectedScore: string | null;
   expandedFolders: Set<string>;
   toggleFolder: (path: string) => void;
+  onExportPdf?: () => void;
 }) {
   const isExpanded = expandedFolders.has(node.name);
   const sortedFolders = [...node.folders.entries()].sort((a, b) =>
@@ -131,6 +142,7 @@ function FolderItem({
                 selectedScore={selectedScore}
                 expandedFolders={expandedFolders}
                 toggleFolder={toggleFolder}
+                onExportPdf={onExportPdf}
               />
             ))}
             {sortedFiles.map(score => (
@@ -140,11 +152,32 @@ function FolderItem({
                   isActive={selectedScore === score.name}
                 >
                   <button
-                    className='w-full'
+                    className='w-full flex items-center gap-2'
                     onClick={() => onScoreSelect(score)}
                   >
-                    <File className='h-4 w-4' />
-                    <span>{score.name.split('/').pop()}</span>
+                    <FileMusic className='h-4 w-4 shrink-0' />
+                    <span className='flex-1 truncate text-left'>
+                      {score.name.split('/').pop()}
+                    </span>
+                    {selectedScore === score.name && onExportPdf && (
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <span
+                            onClick={e => e.stopPropagation()}
+                            className='p-1 hover:bg-sidebar-border rounded transition-opacity'
+                            title='More options'
+                          >
+                            <MoreVertical className='h-3 w-3' />
+                          </span>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align='end'>
+                          <DropdownMenuItem onClick={onExportPdf}>
+                            <Download className='h-4 w-4' />
+                            <span>Download as PDF</span>
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
                   </button>
                 </SidebarMenuSubButton>
               </SidebarMenuSubItem>
@@ -161,33 +194,55 @@ function DocumentItem({
   isSelected,
   onSelect,
   onDelete,
+  onExportPdf,
 }: {
   document: UserDocument;
   isSelected: boolean;
   onSelect: () => void;
   onDelete: () => void;
+  onExportPdf?: () => void;
 }) {
   return (
     <SidebarMenuItem className='group'>
       <SidebarMenuButton isActive={isSelected} onClick={onSelect}>
-        <File className='h-4 w-4' />
+        <FileMusic className='h-4 w-4' />
         <span className='flex-1 truncate'>{document.name}</span>
-        <button
-          onClick={e => {
-            e.stopPropagation();
-            onDelete();
-          }}
-          className='opacity-0 group-hover:opacity-100 p-1 hover:bg-sidebar-border rounded transition-opacity'
-          title='Delete document'
-        >
-          <Trash2 className='h-3 w-3' />
-        </button>
+        {isSelected && onExportPdf ? (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                onClick={e => e.stopPropagation()}
+                className='p-1 hover:bg-sidebar-border rounded transition-opacity'
+                title='More options'
+              >
+                <MoreVertical className='h-3 w-3' />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align='end'>
+              <DropdownMenuItem onClick={onExportPdf}>
+                <Download className='h-4 w-4' />
+                <span>Download as PDF</span>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <button
+            onClick={e => {
+              e.stopPropagation();
+              onDelete();
+            }}
+            className='opacity-0 group-hover:opacity-100 p-1 hover:bg-sidebar-border rounded transition-opacity'
+            title='Delete document'
+          >
+            <Trash2 className='h-3 w-3' />
+          </button>
+        )}
       </SidebarMenuButton>
     </SidebarMenuItem>
   );
 }
 
-export function Sidebar({ onOpenDocs }: SidebarProps) {
+export function Sidebar({ onOpenDocs, onExportPdf }: SidebarProps) {
   const { isMobile, setOpenMobile } = useSidebar();
 
   // Get state and actions from store
@@ -257,7 +312,10 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
   };
 
   // Handle MusicXML import from dialog
-  const handleMusicXmlImport = async (file: File, options: MusicXmlImportOptions) => {
+  const handleMusicXmlImport = async (
+    file: File,
+    options: MusicXmlImportOptions,
+  ) => {
     await importMusicXmlFromFile(file, options);
     if (isMobile) setOpenMobile(false);
   };
@@ -382,7 +440,7 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
                           isActive={isNewDocument}
                           onClick={handleUnsavedClick}
                         >
-                          <File className='h-4 w-4' />
+                          <FileMusic className='h-4 w-4' />
                           <span className='flex-1 truncate italic'>
                             Untitled
                           </span>
@@ -391,6 +449,25 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
                               className='w-2 h-2 rounded-full bg-blue-500'
                               title='Unsaved'
                             />
+                          )}
+                          {onExportPdf && (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  onClick={e => e.stopPropagation()}
+                                  className='p-1 hover:bg-sidebar-border rounded transition-opacity'
+                                  title='More options'
+                                >
+                                  <MoreVertical className='h-3 w-3' />
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align='end'>
+                                <DropdownMenuItem onClick={onExportPdf}>
+                                  <Download className='h-4 w-4' />
+                                  <span>Download as PDF</span>
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           )}
                         </SidebarMenuButton>
                       </SidebarMenuItem>
@@ -402,6 +479,7 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
                         isSelected={doc.id === currentDocument?.id}
                         onSelect={() => handleDocumentSelect(doc)}
                         onDelete={() => deleteDocument(doc.id)}
+                        onExportPdf={onExportPdf}
                       />
                     ))}
                     {userDocuments.length === 0 && !isNewDocument && (
@@ -413,8 +491,10 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
                       </SidebarMenuItem>
                     )}
                     <SidebarMenuItem>
-                      <SidebarMenuButton onClick={() => setImportDialogOpen(true)}>
-                        <Upload className='h-4 w-4' />
+                      <SidebarMenuButton
+                        onClick={() => setImportDialogOpen(true)}
+                      >
+                        <Import className='h-4 w-4' />
                         <span>Import</span>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
@@ -446,6 +526,7 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
                         selectedScore={selectedExample}
                         expandedFolders={expandedFolders}
                         toggleFolder={toggleFolder}
+                        onExportPdf={onExportPdf}
                       />
                     ))}
                     {sortedRootFiles.map(score => (
@@ -454,8 +535,27 @@ export function Sidebar({ onOpenDocs }: SidebarProps) {
                           isActive={selectedExample === score.name}
                           onClick={() => handleExampleSelect(score)}
                         >
-                          <File className='h-4 w-4' />
-                          <span>{score.name}</span>
+                          <FileMusic className='h-4 w-4' />
+                          <span className='flex-1 truncate'>{score.name}</span>
+                          {selectedExample === score.name && onExportPdf && (
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <button
+                                  onClick={e => e.stopPropagation()}
+                                  className='p-1 hover:bg-sidebar-border rounded transition-opacity'
+                                  title='More options'
+                                >
+                                  <MoreVertical className='h-3 w-3' />
+                                </button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align='end'>
+                                <DropdownMenuItem onClick={onExportPdf}>
+                                  <Download className='h-4 w-4' />
+                                  <span>Download as PDF</span>
+                                </DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
+                          )}
                         </SidebarMenuButton>
                       </SidebarMenuItem>
                     ))}

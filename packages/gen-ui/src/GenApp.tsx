@@ -490,7 +490,7 @@ export function GenApp({
         {/* Sidebar + Content area */}
         <div className='flex flex-1 min-h-0 relative'>
           {/* Sidebar */}
-          <Sidebar onOpenDocs={url ? handleOpenDocs : undefined} />
+          <Sidebar onOpenDocs={url ? handleOpenDocs : undefined} onExportPdf={exportToPdf} />
 
           {/* Main content */}
           <SidebarInset className='flex flex-col min-h-0 flex-1'>
