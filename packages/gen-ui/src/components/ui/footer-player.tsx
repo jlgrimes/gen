@@ -48,7 +48,7 @@ export function FooterPlayer({
         <button
           onClick={isPlaying ? onPause : onPlay}
           disabled={isDisabled || isLoadingPlayback || (!isPlaying && !isReady)}
-          className="flex items-center justify-center w-10 h-10 rounded-full bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
+          className="flex items-center justify-center w-10 h-10 rounded-full bg-muted text-foreground hover:bg-accent disabled:opacity-50 disabled:cursor-not-allowed transition-colors shrink-0"
           aria-label={isPlaying ? 'Pause' : 'Play'}
         >
           {isPlaying ? <Pause size={20} /> : <Play size={20} className="ml-0.5" />}
@@ -56,11 +56,11 @@ export function FooterPlayer({
 
         {/* Progress bar */}
         <div
-          className="flex-1 h-2 bg-gray-200 rounded-full cursor-pointer relative overflow-hidden"
+          className="flex-1 h-2 bg-muted rounded-full cursor-pointer relative overflow-hidden"
           onClick={handleProgressClick}
         >
           <div
-            className="absolute inset-y-0 left-0 bg-primary rounded-full transition-all duration-100"
+            className="absolute inset-y-0 left-0 bg-zinc-600 rounded-full transition-all duration-100"
             style={{ width: `${progress}%` }}
           />
         </div>
