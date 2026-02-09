@@ -4,6 +4,7 @@ import { useRef, useEffect, useCallback } from 'react';
 import type { OpenSheetMusicDisplay } from 'opensheetmusicdisplay';
 import { PlaybackEngine } from './PlaybackEngine';
 import { usePlaybackStore } from './store';
+import { useAudioStore } from './audioStore';
 import { useCurrentPreset } from '@/features/instrument';
 import { PlaybackHighlightController } from './PlaybackHighlightController';
 import { NoteheadColorStrategy } from './highlightStrategy';
@@ -41,6 +42,8 @@ export function usePlaybackEngine({
     resetPlaybackState,
   } = usePlaybackStore();
 
+  const { preloadInstruments, isLoadingInstruments } = useAudioStore();
+
   // Initialize PlaybackEngine
   useEffect(() => {
     if (!playbackEngineRef.current) {
@@ -52,17 +55,39 @@ export function usePlaybackEngine({
     };
   }, []);
 
-  // Load instrument when preset changes
+  // Set default instrument and preload when preset changes
   useEffect(() => {
     if (!playbackEngineRef.current) return;
 
-    if (currentPreset) {
-      const soundfont = currentPreset.soundfontId || 'acoustic_grand_piano';
-      playbackEngineRef.current.loadInstrument(soundfont).catch((err: unknown) => {
-        console.error('Failed to load instrument:', err);
-      });
+    const soundfont = currentPreset?.soundfontId || 'acoustic_grand_piano';
+    playbackEngineRef.current.setDefaultInstrument(soundfont);
+
+    // Preload the default instrument
+    preloadInstruments([soundfont, 'acoustic_grand_piano']);
+  }, [currentPreset, preloadInstruments]);
+
+  // Preload all instruments when playback data changes
+  useEffect(() => {
+    if (!currentPlaybackData) return;
+
+    // Collect all unique instruments from the playback data
+    const instruments = new Set<string>();
+    for (const note of currentPlaybackData.notes) {
+      if (note.instrument) {
+        instruments.add(note.instrument);
+      }
     }
-  }, [currentPreset]);
+    // Always include piano for chords
+    instruments.add('acoustic_grand_piano');
+
+    // Also include the current preset instrument
+    if (currentPreset?.soundfontId) {
+      instruments.add(currentPreset.soundfontId);
+    }
+
+    // Preload all instruments in the background
+    preloadInstruments(Array.from(instruments));
+  }, [currentPlaybackData, currentPreset, preloadInstruments]);
 
   // Initialize highlight controller when OSMD and playback data are ready
   useEffect(() => {
@@ -88,19 +113,13 @@ export function usePlaybackEngine({
     };
   }, [currentPlaybackData, osmd, osmdRenderCount]);
 
-  // Play handler
+  // Play handler - instruments should already be preloaded, so this should be instant
   const play = useCallback(async () => {
     if (!playbackEngineRef.current || !currentPlaybackData) {
       return;
     }
 
     try {
-      // Ensure instrument is loaded
-      if (currentPreset) {
-        const soundfont = currentPreset.soundfontId || 'acoustic_grand_piano';
-        await playbackEngineRef.current.loadInstrument(soundfont);
-      }
-
       await playbackEngineRef.current.play(
         currentPlaybackData,
         (beat: number) => {
@@ -117,7 +136,7 @@ export function usePlaybackEngine({
     } catch (err: unknown) {
       console.error('Playback error:', err);
     }
-  }, [currentPlaybackData, currentPreset, setCurrentBeat, setIsPlaying, onProgress]);
+  }, [currentPlaybackData, setCurrentBeat, setIsPlaying, onProgress]);
 
   // Pause handler
   const pause = useCallback(() => {
@@ -147,7 +166,8 @@ export function usePlaybackEngine({
     }
   }, [setCurrentBeat, currentPlaybackData]);
 
-  const isReady = !!currentPlaybackData && !isLoadingPlayback;
+  // Ready when playback data is loaded AND instruments are loaded
+  const isReady = !!currentPlaybackData && !isLoadingPlayback && !isLoadingInstruments;
 
   return {
     play,

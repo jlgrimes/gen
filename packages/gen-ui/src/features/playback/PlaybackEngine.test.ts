@@ -2,12 +2,33 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import type { PlaybackData, PlaybackNote } from './types';
 
 // Mock soundfont-player
+const mockInstrument = {
+  play: vi.fn(),
+  stop: vi.fn(),
+};
+
 vi.mock('soundfont-player', () => ({
   default: {
-    instrument: vi.fn().mockResolvedValue({
-      play: vi.fn(),
-      stop: vi.fn(),
-    }),
+    instrument: vi.fn().mockResolvedValue(mockInstrument),
+  },
+}));
+
+// Mock the audio store
+vi.mock('./audioStore', () => ({
+  useAudioStore: {
+    getState: vi.fn(() => ({
+      getAudioContext: vi.fn(() => ({
+        currentTime: 0,
+        state: 'running',
+      })),
+      resumeAudioContext: vi.fn().mockResolvedValue(undefined),
+      getInstrument: vi.fn().mockResolvedValue(mockInstrument),
+      stopAllInstruments: vi.fn(),
+      audioContext: {
+        currentTime: 0,
+        state: 'running',
+      },
+    })),
   },
 }));
 
@@ -42,34 +63,11 @@ function createMockPlaybackData(notes: PlaybackNote[], tempo = 120): PlaybackDat
 
 describe('PlaybackEngine', () => {
   let PlaybackEngine: typeof import('./PlaybackEngine').PlaybackEngine;
-  let mockAudioContext: {
-    currentTime: number;
-    state: string;
-    resume: ReturnType<typeof vi.fn>;
-    close: ReturnType<typeof vi.fn>;
-  };
 
   beforeEach(async () => {
     // Reset modules to get fresh instance
     vi.resetModules();
 
-    // Mock AudioContext
-    mockAudioContext = {
-      currentTime: 0,
-      state: 'running',
-      resume: vi.fn().mockResolvedValue(undefined),
-      close: vi.fn().mockResolvedValue(undefined),
-    };
-
-    vi.stubGlobal(
-      'AudioContext',
-      class MockAudioContext {
-        currentTime = mockAudioContext.currentTime;
-        state = mockAudioContext.state;
-        resume = mockAudioContext.resume;
-        close = mockAudioContext.close;
-      }
-    );
     vi.stubGlobal('requestAnimationFrame', vi.fn((_cb) => {
       // Don't actually call the callback to prevent infinite loops in tests
       return 1;
@@ -89,7 +87,7 @@ describe('PlaybackEngine', () => {
   describe('seek', () => {
     it('should preserve seek position when playing after seek', async () => {
       const engine = new PlaybackEngine();
-      await engine.loadInstrument('acoustic_grand_piano');
+      engine.setDefaultInstrument('acoustic_grand_piano');
 
       // Create a long score (100 beats at 120 BPM = 50 seconds)
       const notes = Array.from({ length: 100 }, (_, i) =>
@@ -123,7 +121,7 @@ describe('PlaybackEngine', () => {
 
     it('should not reset pausedAt to 0 during seek', async () => {
       const engine = new PlaybackEngine();
-      await engine.loadInstrument('acoustic_grand_piano');
+      engine.setDefaultInstrument('acoustic_grand_piano');
 
       const notes = [
         createMockNote({ startTime: 0, duration: 4 }),
@@ -148,7 +146,7 @@ describe('PlaybackEngine', () => {
 
     it('should resume playback from seek position if was playing', async () => {
       const engine = new PlaybackEngine();
-      await engine.loadInstrument('acoustic_grand_piano');
+      engine.setDefaultInstrument('acoustic_grand_piano');
 
       const notes = Array.from({ length: 20 }, (_, i) =>
         createMockNote({ startTime: i, duration: 1, noteIndex: i })
@@ -170,7 +168,7 @@ describe('PlaybackEngine', () => {
 
     it('should handle seek with tempo changes correctly', async () => {
       const engine = new PlaybackEngine();
-      await engine.loadInstrument('acoustic_grand_piano');
+      engine.setDefaultInstrument('acoustic_grand_piano');
 
       const notes = Array.from({ length: 20 }, (_, i) =>
         createMockNote({ startTime: i, duration: 1, noteIndex: i })
@@ -193,21 +191,21 @@ describe('PlaybackEngine', () => {
 
     it('should stop all instruments during seek', async () => {
       const engine = new PlaybackEngine();
-      await engine.loadInstrument('acoustic_grand_piano');
+      engine.setDefaultInstrument('acoustic_grand_piano');
 
       const notes = [createMockNote({ startTime: 0, duration: 10 })];
       const data = createMockPlaybackData(notes);
 
       await engine.play(data);
 
-      // Get the mock instrument to verify stop was called
-      const Soundfont = await import('soundfont-player');
-      const mockInstrument = await Soundfont.default.instrument(null as any, 'acoustic_grand_piano' as any);
+      // Get the mock audio store to verify stopAllInstruments was called
+      const { useAudioStore } = await import('./audioStore');
+      const mockStore = useAudioStore.getState();
 
       // Seek should stop all instruments
       await engine.seek(5, data);
 
-      expect(mockInstrument.stop).toHaveBeenCalled();
+      expect(mockStore.stopAllInstruments).toHaveBeenCalled();
     });
   });
 });

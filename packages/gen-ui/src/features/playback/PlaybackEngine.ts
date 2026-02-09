@@ -1,7 +1,7 @@
 // PlaybackEngine - handles audio playback via Web Audio API and Soundfont
 
-import Soundfont from 'soundfont-player';
 import type { PlaybackData, TempoChange } from './types';
+import { useAudioStore } from './audioStore';
 
 export type PlaybackState = 'stopped' | 'playing' | 'paused';
 
@@ -80,10 +80,6 @@ function secondsToBeat(seconds: number, initialTempo: number, tempoChanges: Temp
 }
 
 export class PlaybackEngine {
-  private audioContext: AudioContext;
-  private instruments: Map<string, any> = new Map(); // Map of soundfont name -> Soundfont.Player
-  private defaultInstrument: any; // Default instrument for single-part scores
-  private defaultInstrumentName: string | null = null;
   private startTime: number = 0;
   private pausedAt: number = 0;
   private currentBeat: number = 0;
@@ -93,6 +89,9 @@ export class PlaybackEngine {
   private onEndCallback?: () => void;
   private totalBeats: number = 0;
   private currentData: PlaybackData | null = null;
+
+  // Track current default instrument name for single-part scores
+  private defaultInstrumentName: string | null = null;
 
   // Progressive scheduling state
   private nextNoteIndex: number = 0;
@@ -104,73 +103,12 @@ export class PlaybackEngine {
   // How often to check if we need to schedule more (in seconds)
   private static readonly SCHEDULE_CHECK_INTERVAL = 0.5;
 
-  constructor() {
-    this.audioContext = new AudioContext();
-  }
-
   /**
-   * Load a single instrument (for single-part scores using the UI dropdown)
+   * Set the default instrument name for single-part scores.
+   * The actual loading is handled by the audio store.
    */
-  async loadInstrument(instrumentName: string): Promise<void> {
-    // Only load if different instrument
-    if (this.defaultInstrumentName === instrumentName && this.defaultInstrument) {
-      return;
-    }
-
+  setDefaultInstrument(instrumentName: string): void {
     this.defaultInstrumentName = instrumentName;
-    try {
-      // Load default instrument (for single-part or as fallback)
-      this.defaultInstrument = await this.getOrLoadInstrument(instrumentName);
-
-      // Always ensure piano is loaded for chords
-      if (instrumentName !== 'acoustic_grand_piano') {
-        await this.getOrLoadInstrument('acoustic_grand_piano');
-      }
-    } catch (err) {
-      console.error('Failed to load instrument:', err);
-      throw err;
-    }
-  }
-
-  /**
-   * Get an instrument from cache or load it
-   */
-  private async getOrLoadInstrument(instrumentName: string): Promise<any> {
-    if (this.instruments.has(instrumentName)) {
-      return this.instruments.get(instrumentName);
-    }
-
-    console.log('[Playback] Loading instrument:', instrumentName);
-    const instrument = await Soundfont.instrument(
-      this.audioContext,
-      instrumentName as any,
-      { soundfont: 'MusyngKite' } // High-quality soundfont from CDN
-    );
-    this.instruments.set(instrumentName, instrument);
-    return instrument;
-  }
-
-  /**
-   * Load all unique instruments needed for multi-part playback
-   */
-  private async loadInstrumentsForPlayback(data: PlaybackData): Promise<void> {
-    // Collect unique instrument names from notes
-    const instrumentNames = new Set<string>();
-    for (const note of data.notes) {
-      if (note.instrument) {
-        instrumentNames.add(note.instrument);
-      }
-    }
-
-    // Always need piano for chords
-    instrumentNames.add('acoustic_grand_piano');
-
-    // Load all instruments in parallel
-    const loadPromises = Array.from(instrumentNames).map(name =>
-      this.getOrLoadInstrument(name)
-    );
-    await Promise.all(loadPromises);
-    console.log('[Playback] Loaded instruments:', Array.from(instrumentNames));
   }
 
   async play(
@@ -178,45 +116,27 @@ export class PlaybackEngine {
     onProgress?: (beat: number) => void,
     onEnd?: () => void
   ): Promise<void> {
-    // Recreate audio context if it was closed
-    if (this.audioContext.state === 'closed') {
-      this.audioContext = new AudioContext();
-      this.instruments.clear(); // Need to reload all instruments with new context
-      this.defaultInstrument = null;
-      this.defaultInstrumentName = null;
-    }
+    const audioStore = useAudioStore.getState();
 
-    // Check if this is a multi-part score (notes have instrument field)
-    const isMultiPart = data.notes.some(n => n.instrument);
+    // Get or create the shared audio context
+    const audioContext = audioStore.getAudioContext();
 
-    if (isMultiPart) {
-      // Load all instruments needed for multi-part playback
-      await this.loadInstrumentsForPlayback(data);
-    } else {
-      // Single-part: use default instrument
-      if (!this.defaultInstrument) {
-        throw new Error('Instrument not loaded');
-      }
+    // Resume audio context if suspended (browser autoplay policy)
+    await audioStore.resumeAudioContext();
+
+    // Verify audio context is running
+    if (audioContext.state !== 'running') {
+      throw new Error('Audio context failed to start');
     }
 
     // Always ensure piano is available for chords
-    const pianoInstrument = await this.getOrLoadInstrument('acoustic_grand_piano');
-
-    // Resume audio context if suspended (browser autoplay policy)
-    if (this.audioContext.state === 'suspended') {
-      await this.audioContext.resume();
-    }
-
-    // Verify audio context is running
-    if (this.audioContext.state !== 'running') {
-      throw new Error('Audio context failed to start');
-    }
+    const pianoInstrument = await audioStore.getInstrument('acoustic_grand_piano');
 
     this.state = 'playing';
     this.currentData = data;
     this.onProgressCallback = onProgress;
     this.onEndCallback = onEnd;
-    this.startTime = this.audioContext.currentTime - this.pausedAt;
+    this.startTime = audioContext.currentTime - this.pausedAt;
     console.log('[Playback] Initial tempo from backend:', data.tempo, 'BPM');
     if (data.tempoChanges && data.tempoChanges.length > 0) {
       console.log('[Playback] Tempo changes:', data.tempoChanges);
@@ -248,6 +168,16 @@ export class PlaybackEngine {
     });
     const sortedChords = [...(data.chords || [])].sort((a, b) => a.startTime - b.startTime);
 
+    // Pre-resolve instruments for all unique instrument names in the score
+    const uniqueInstruments = new Set<string>();
+    for (const note of sortedNotes) {
+      uniqueInstruments.add(note.instrument || this.defaultInstrumentName || 'acoustic_grand_piano');
+    }
+    const instrumentMap = new Map<string, Awaited<ReturnType<typeof audioStore.getInstrument>>>();
+    for (const name of uniqueInstruments) {
+      instrumentMap.set(name, await audioStore.getInstrument(name));
+    }
+
     // Initialize progressive scheduling state
     // Find the starting index based on pausedAt position
     const startingSeconds = this.pausedAt;
@@ -268,7 +198,7 @@ export class PlaybackEngine {
 
     // Function to schedule notes up to a certain time
     const scheduleUpTo = (targetSeconds: number) => {
-      const currentTime = this.audioContext.currentTime;
+      const currentTime = audioContext.currentTime;
 
       // Schedule notes
       while (this.nextNoteIndex < sortedNotes.length) {
@@ -290,15 +220,8 @@ export class PlaybackEngine {
           if (absoluteTime > currentTime) {
             const noteName = midiToNoteName(note.midiNote);
 
-            let instrument: any;
-            if (note.instrument) {
-              instrument = this.instruments.get(note.instrument);
-              if (!instrument) {
-                instrument = this.defaultInstrument || pianoInstrument;
-              }
-            } else {
-              instrument = this.defaultInstrument || pianoInstrument;
-            }
+            const instrumentName = note.instrument || this.defaultInstrumentName || 'acoustic_grand_piano';
+            const instrument = instrumentMap.get(instrumentName) || pianoInstrument;
 
             const velocity = note.velocity ?? 80;
             const gain = Math.pow(velocity / 127, 0.7);
@@ -347,7 +270,7 @@ export class PlaybackEngine {
     const updateProgress = () => {
       if (this.state !== 'playing') return;
 
-      const elapsed = this.audioContext.currentTime - this.startTime;
+      const elapsed = audioContext.currentTime - this.startTime;
       const adjustedElapsed = Math.max(0, elapsed - startBuffer);
 
       // Convert elapsed seconds to beats accounting for tempo changes
@@ -385,16 +308,19 @@ export class PlaybackEngine {
   pause(): void {
     if (this.state !== 'playing') return;
 
+    const audioStore = useAudioStore.getState();
+    const audioContext = audioStore.audioContext;
+
     this.state = 'paused';
-    this.pausedAt = this.audioContext.currentTime - this.startTime;
+    this.pausedAt = audioContext ? audioContext.currentTime - this.startTime : 0;
 
     if (this.animationFrame) {
       cancelAnimationFrame(this.animationFrame);
       this.animationFrame = undefined;
     }
 
-    // Stop all scheduled notes on all instruments
-    this.stopAllInstruments();
+    // Stop all scheduled notes
+    audioStore.stopAllInstruments();
   }
 
   stop(): void {
@@ -407,18 +333,8 @@ export class PlaybackEngine {
       this.animationFrame = undefined;
     }
 
-    // Stop all scheduled notes on all instruments
-    this.stopAllInstruments();
-  }
-
-  private stopAllInstruments(): void {
-    // Stop default instrument
-    this.defaultInstrument?.stop();
-
-    // Stop all loaded instruments
-    for (const instrument of this.instruments.values()) {
-      instrument?.stop();
-    }
+    // Stop all scheduled notes
+    useAudioStore.getState().stopAllInstruments();
   }
 
   async seek(beat: number, playbackData?: PlaybackData): Promise<void> {
@@ -430,7 +346,7 @@ export class PlaybackEngine {
       cancelAnimationFrame(this.animationFrame);
       this.animationFrame = undefined;
     }
-    this.stopAllInstruments();
+    useAudioStore.getState().stopAllInstruments();
 
     // Use provided data or fall back to current data
     const data = playbackData ?? this.currentData;
@@ -466,8 +382,6 @@ export class PlaybackEngine {
 
   dispose(): void {
     this.stop();
-    if (this.audioContext.state !== 'closed') {
-      this.audioContext.close();
-    }
+    // Don't close the audio context - it's shared via the store
   }
 }

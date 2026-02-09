@@ -4,6 +4,9 @@
 export { usePlaybackStore } from './store';
 export type { PlaybackStore } from './store';
 
+export { useAudioStore } from './audioStore';
+export type { AudioStore } from './audioStore';
+
 export { usePlaybackEngine } from './usePlaybackEngine';
 
 export { PlaybackControls } from './PlaybackControls';
