@@ -3,4 +3,5 @@
 
 export { useOSMD } from './useOSMD';
 export { PartTabs } from './PartTabs';
+export { SheetMusicContainer } from './SheetMusicContainer';
 export type { CompileResult, CompileError, CompilerAdapter } from './types';

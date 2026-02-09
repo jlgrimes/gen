@@ -90,6 +90,7 @@ function getDefaultZoom(sheet: OpenSheetMusicDisplay['Sheet']): number {
 interface UseOSMDReturn {
   osmd: OpenSheetMusicDisplay | null;
   isCompiling: boolean;
+  isRendering: boolean;
   error: CompileError | null;
   renderCount: number;
 }
@@ -99,6 +100,7 @@ export function useOSMD({ containerRef, compiler, source }: UseOSMDOptions): Use
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
 
   const [isCompiling, setIsCompiling] = useState(false);
+  const [isRendering, setIsRendering] = useState(false);
   const [error, setError] = useState<CompileError | null>(null);
   const [renderCount, setRenderCount] = useState(0);
 
@@ -201,6 +203,14 @@ export function useOSMD({ containerRef, compiler, source }: UseOSMDOptions): Use
           }
         }
 
+        // Set rendering state and allow UI to paint before blocking OSMD operations
+        setIsRendering(true);
+        await new Promise<void>(resolve => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => resolve());
+          });
+        });
+
         await osmdRef.current.load(xml);
 
         // Adjust default zoom based on number of parts and note density
@@ -214,12 +224,14 @@ export function useOSMD({ containerRef, compiler, source }: UseOSMDOptions): Use
         }
 
         osmdRef.current.render();
+        setIsRendering(false);
         setRenderCount(prev => prev + 1);
         setHasRenderedContent(true);
       }
     } catch (e) {
       setError({ message: String(e), line: null, column: null });
       setHasRenderedContent(false);
+      setIsRendering(false);
     } finally {
       setIsCompiling(false);
     }
@@ -263,6 +275,7 @@ export function useOSMD({ containerRef, compiler, source }: UseOSMDOptions): Use
   return {
     osmd: osmdRef.current,
     isCompiling,
+    isRendering,
     error,
     renderCount,
   };

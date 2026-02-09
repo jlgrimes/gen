@@ -424,8 +424,13 @@ export class PlaybackEngine {
   async seek(beat: number, playbackData?: PlaybackData): Promise<void> {
     const wasPlaying = this.state === 'playing';
 
-    // Stop current playback
-    this.stop();
+    // Stop animation and notes without resetting pausedAt (which stop() does)
+    this.state = 'stopped';
+    if (this.animationFrame) {
+      cancelAnimationFrame(this.animationFrame);
+      this.animationFrame = undefined;
+    }
+    this.stopAllInstruments();
 
     // Use provided data or fall back to current data
     const data = playbackData ?? this.currentData;

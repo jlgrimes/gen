@@ -27,7 +27,7 @@ import {
   usePlaybackEngine,
   PlaybackControls,
 } from '@/features/playback';
-import { useOSMD, PartTabs } from '@/features/sheet-music';
+import { useOSMD, PartTabs, SheetMusicContainer } from '@/features/sheet-music';
 import { GenMonacoEditor } from '@/features/editor';
 import { useMeasureClick } from '@/features/scroll';
 import { useSyncController } from '@/features/sync';
@@ -269,7 +269,7 @@ export function GenApp({
   }, [parts, setInstrumentById]);
 
   // OSMD rendering (uses displaySource which may be filtered to a single part)
-  const { osmd, isCompiling, error, renderCount } = useOSMD({
+  const { osmd, isCompiling, isRendering, error, renderCount } = useOSMD({
     containerRef: sheetMusicRef,
     compiler,
     source: displaySource,
@@ -608,9 +608,11 @@ export function GenApp({
                     source={genSource}
                     isMultiPart={isMultiPart}
                   />
-                  <div ref={sheetMusicScrollRef} className='flex-1 overflow-auto p-4'>
-                    <div ref={sheetMusicRef} className='w-full' />
-                  </div>
+                  <SheetMusicContainer
+                    ref={sheetMusicRef}
+                    scrollRef={sheetMusicScrollRef}
+                    isLoading={isCompiling || isRendering}
+                  />
                 </div>
               </div>
             </div>
