@@ -17,63 +17,10 @@ import {
 } from './constants';
 import { parseKeySignatureFromSource, getTransposedKeyInfo } from './utils';
 import type { Clef } from './types';
-import { PlaybackControls } from '@/features/playback/PlaybackControls';
 import { NativeSelect } from '@/components/ui/native-select';
 
 // Category order for grouping
 const CATEGORY_ORDER = ['Strings', 'Woodwinds', 'Brass', 'Keyboards'];
-
-// Zoom and playback controls for the menubar
-interface ZoomPlaybackControlsProps {
-  onPlay?: () => void;
-  onPause?: () => void;
-  onStop?: () => void;
-  onSeek?: (beat: number) => void;
-  isPlaybackReady?: boolean;
-}
-
-export function ZoomPlaybackControls({
-  onPlay,
-  onPause,
-  onStop,
-  onSeek,
-  isPlaybackReady = false,
-}: ZoomPlaybackControlsProps) {
-  const { zoom, setZoom } = useInstrumentStore();
-
-  return (
-    <div className="flex items-center gap-4">
-      {/* Zoom control */}
-      <div className="flex items-center gap-2">
-        <label className="text-xs font-medium text-gray-600">Zoom:</label>
-        <input
-          type="range"
-          min="0.3"
-          max="1.5"
-          step="0.05"
-          value={zoom}
-          onChange={e => setZoom(Number(e.target.value))}
-          disabled={!isPlaybackReady}
-          className="w-20 md:w-24 h-1.5 bg-gray-200 rounded-lg appearance-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-        />
-        <span className="text-xs text-gray-500 w-10">
-          {Math.round(zoom * 100)}%
-        </span>
-      </div>
-
-      {/* Playback controls - always shown, disabled when no data */}
-      {onPlay && onPause && onStop && onSeek && (
-        <PlaybackControls
-          onPlay={onPlay}
-          onPause={onPause}
-          onStop={onStop}
-          onSeek={onSeek}
-          isReady={isPlaybackReady}
-        />
-      )}
-    </div>
-  );
-}
 
 interface InstrumentToolbarProps {
   source: string; // For key signature detection

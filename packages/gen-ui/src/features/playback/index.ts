@@ -9,7 +9,6 @@ export type { AudioStore } from './audioStore';
 
 export { usePlaybackEngine } from './usePlaybackEngine';
 
-export { PlaybackControls } from './PlaybackControls';
 export { PlaybackEngine } from './PlaybackEngine';
 export { PlaybackHighlightController } from './PlaybackHighlightController';
 export { HighlightStrategy, NoteheadColorStrategy } from './highlightStrategy';

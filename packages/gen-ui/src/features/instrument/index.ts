@@ -13,7 +13,7 @@ export {
 } from './store';
 export type { InstrumentStore } from './store';
 
-export { InstrumentToolbar, ZoomPlaybackControls } from './InstrumentToolbar';
+export { InstrumentToolbar } from './InstrumentToolbar';
 
 export type { Clef, InstrumentPreset } from './types';
 

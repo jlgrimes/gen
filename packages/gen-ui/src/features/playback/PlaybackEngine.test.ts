@@ -13,17 +13,22 @@ vi.mock('soundfont-player', () => ({
   },
 }));
 
-// Mock the audio store
+// Mock the audio store - hoist mock functions so they're the same across getState calls
+const mockStopAllInstruments = vi.fn();
+const mockGetAudioContext = vi.fn(() => ({
+  currentTime: 0,
+  state: 'running',
+}));
+const mockResumeAudioContext = vi.fn().mockResolvedValue(undefined);
+const mockGetInstrument = vi.fn().mockResolvedValue(mockInstrument);
+
 vi.mock('./audioStore', () => ({
   useAudioStore: {
     getState: vi.fn(() => ({
-      getAudioContext: vi.fn(() => ({
-        currentTime: 0,
-        state: 'running',
-      })),
-      resumeAudioContext: vi.fn().mockResolvedValue(undefined),
-      getInstrument: vi.fn().mockResolvedValue(mockInstrument),
-      stopAllInstruments: vi.fn(),
+      getAudioContext: mockGetAudioContext,
+      resumeAudioContext: mockResumeAudioContext,
+      getInstrument: mockGetInstrument,
+      stopAllInstruments: mockStopAllInstruments,
       audioContext: {
         currentTime: 0,
         state: 'running',
@@ -198,14 +203,10 @@ describe('PlaybackEngine', () => {
 
       await engine.play(data);
 
-      // Get the mock audio store to verify stopAllInstruments was called
-      const { useAudioStore } = await import('./audioStore');
-      const mockStore = useAudioStore.getState();
-
       // Seek should stop all instruments
       await engine.seek(5, data);
 
-      expect(mockStore.stopAllInstruments).toHaveBeenCalled();
+      expect(mockStopAllInstruments).toHaveBeenCalled();
     });
   });
 });

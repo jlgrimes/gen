@@ -6,7 +6,7 @@ expect.extend(matchers);
 
 // Mock canvas for OSMD - VexFlow requires measureText and other canvas methods
 beforeAll(() => {
-  global.HTMLCanvasElement.prototype.getContext = function () {
+  (global.HTMLCanvasElement.prototype.getContext as unknown) = function () {
     return {
       measureText: (text: string) => ({
         width: text.length * 10,

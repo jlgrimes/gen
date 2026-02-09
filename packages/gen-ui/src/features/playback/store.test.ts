@@ -86,7 +86,7 @@ describe('usePlaybackStore', () => {
 
       const result = await usePlaybackStore
         .getState()
-        .loadPlaybackData('C D E F', { clef: 'treble' });
+        .loadPlaybackData('C D E F', { clef: 'treble', octaveShift: 0 });
 
       expect(result).toEqual(mockPlaybackData);
       expect(usePlaybackStore.getState().currentPlaybackData).toEqual(
@@ -102,13 +102,13 @@ describe('usePlaybackStore', () => {
       // First load some data
       await usePlaybackStore
         .getState()
-        .loadPlaybackData('C D E F', { clef: 'treble' });
+        .loadPlaybackData('C D E F', { clef: 'treble', octaveShift: 0 });
       expect(usePlaybackStore.getState().currentPlaybackData).not.toBeNull();
 
       // Now clear it with empty source
       const result = await usePlaybackStore
         .getState()
-        .loadPlaybackData('', { clef: 'treble' });
+        .loadPlaybackData('', { clef: 'treble', octaveShift: 0 });
 
       expect(result).toBeNull();
       expect(usePlaybackStore.getState().currentPlaybackData).toBeNull();
@@ -122,12 +122,12 @@ describe('usePlaybackStore', () => {
       // First load some data
       await usePlaybackStore
         .getState()
-        .loadPlaybackData('C D E F', { clef: 'treble' });
+        .loadPlaybackData('C D E F', { clef: 'treble', octaveShift: 0 });
 
       // Now clear it with whitespace
       const result = await usePlaybackStore
         .getState()
-        .loadPlaybackData('   \n  ', { clef: 'treble' });
+        .loadPlaybackData('   \n  ', { clef: 'treble', octaveShift: 0 });
 
       expect(result).toBeNull();
       expect(usePlaybackStore.getState().currentPlaybackData).toBeNull();
@@ -137,7 +137,7 @@ describe('usePlaybackStore', () => {
       // Don't init adapter
       const result = await usePlaybackStore
         .getState()
-        .loadPlaybackData('C D E F', { clef: 'treble' });
+        .loadPlaybackData('C D E F', { clef: 'treble', octaveShift: 0 });
 
       expect(result).toBeNull();
     });
@@ -149,12 +149,12 @@ describe('usePlaybackStore', () => {
       // Load first time
       await usePlaybackStore
         .getState()
-        .loadPlaybackData('C D E F', { clef: 'treble' });
+        .loadPlaybackData('C D E F', { clef: 'treble', octaveShift: 0 });
 
       // Load second time with same source and options
       await usePlaybackStore
         .getState()
-        .loadPlaybackData('C D E F', { clef: 'treble' });
+        .loadPlaybackData('C D E F', { clef: 'treble', octaveShift: 0 });
 
       // Should only call adapter once (second call uses cache)
       expect(adapter.generatePlaybackData).toHaveBeenCalledTimes(1);
@@ -166,10 +166,10 @@ describe('usePlaybackStore', () => {
 
       await usePlaybackStore
         .getState()
-        .loadPlaybackData('C D E F', { clef: 'treble' });
+        .loadPlaybackData('C D E F', { clef: 'treble', octaveShift: 0 });
       await usePlaybackStore
         .getState()
-        .loadPlaybackData('G A B C', { clef: 'treble' });
+        .loadPlaybackData('G A B C', { clef: 'treble', octaveShift: 0 });
 
       expect(adapter.generatePlaybackData).toHaveBeenCalledTimes(2);
     });
@@ -187,7 +187,7 @@ describe('usePlaybackStore', () => {
 
       const loadPromise = usePlaybackStore
         .getState()
-        .loadPlaybackData('C D E F', { clef: 'treble' });
+        .loadPlaybackData('C D E F', { clef: 'treble', octaveShift: 0 });
 
       expect(usePlaybackStore.getState().isLoadingPlayback).toBe(true);
 
@@ -237,7 +237,7 @@ describe('usePlaybackStore', () => {
       // Load some data
       await usePlaybackStore
         .getState()
-        .loadPlaybackData('C D E F', { clef: 'treble' });
+        .loadPlaybackData('C D E F', { clef: 'treble', octaveShift: 0 });
 
       expect(usePlaybackStore.getState().currentPlaybackData).not.toBeNull();
 
@@ -332,7 +332,7 @@ describe('Playback reset on new document flow', () => {
     // Simulate having an existing document with playback data
     await usePlaybackStore
       .getState()
-      .loadPlaybackData('C D E F', { clef: 'treble' });
+      .loadPlaybackData('C D E F', { clef: 'treble', octaveShift: 0 });
     usePlaybackStore.setState({
       isPlaying: true,
       currentBeat: 2.5,
@@ -345,7 +345,7 @@ describe('Playback reset on new document flow', () => {
 
     // Simulate new document: reset state and load empty source
     usePlaybackStore.getState().resetPlaybackState();
-    await usePlaybackStore.getState().loadPlaybackData('', { clef: 'treble' });
+    await usePlaybackStore.getState().loadPlaybackData('', { clef: 'treble', octaveShift: 0 });
 
     // After new document, everything should be cleared
     expect(usePlaybackStore.getState().currentPlaybackData).toBeNull();

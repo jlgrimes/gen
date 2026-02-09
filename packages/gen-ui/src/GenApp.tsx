@@ -146,7 +146,7 @@ export function GenApp({
   const editorInstanceRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
 
   // Local UI state (not in stores)
-  const [isEditorVisible, setIsEditorVisible] = useState(true);
+  const [isEditorVisible] = useState(true);
   const [isEditorOverlayOpen, setIsEditorOverlayOpen] = useState(false);
   const [midiDialogOpen, setMidiDialogOpen] = useState(false);
   const [musicXmlDialogOpen, setMusicXmlDialogOpen] = useState(false);
@@ -194,11 +194,6 @@ export function GenApp({
   const importDocument = useDocumentStore(s => s.importDocument);
   const importMidiFromFile = useDocumentStore(s => s.importMidiFromFile);
   const importMusicXmlFromFile = useDocumentStore(s => s.importMusicXmlFromFile);
-
-  // Check if MIDI import is available
-  const hasMidiImport = !!storage?.convertMidiData;
-  // Check if MusicXML import is available
-  const hasMusicXmlImport = !!storage?.convertMusicXmlData;
 
   // Handle MIDI import from dialog
   const handleMidiImport = useCallback(

@@ -1,5 +1,5 @@
 import { Play, Pause } from 'lucide-react';
-import { usePlaybackStore } from '@/features/playback';
+import { usePlaybackStore, useAudioStore } from '@/features/playback';
 
 interface FooterPlayerProps {
   onPlay: () => void;
@@ -16,6 +16,7 @@ export function FooterPlayer({
 }: FooterPlayerProps) {
   const { isPlaying, currentBeat, totalBeats, currentPlaybackData, isLoadingPlayback } =
     usePlaybackStore();
+  const { isLoadingInstruments, instrumentsToLoad, instrumentsLoaded } = useAudioStore();
 
   const isDisabled = !isReady && !currentPlaybackData;
 
@@ -43,6 +44,22 @@ export function FooterPlayer({
 
   return (
     <div className="border-t border-border bg-white shrink-0 pb-safe">
+      {/* Instrument loading progress bar */}
+      {isLoadingInstruments && instrumentsToLoad.length > 0 && (
+        <div className="px-4 py-2 border-b border-border">
+          <div className="flex items-center gap-3">
+            <div className="flex-1 h-1.5 bg-muted rounded-full overflow-hidden">
+              <div
+                className="h-full bg-zinc-600 transition-all duration-200"
+                style={{ width: `${(instrumentsLoaded / instrumentsToLoad.length) * 100}%` }}
+              />
+            </div>
+            <span className="text-xs text-gray-500 whitespace-nowrap">
+              Loading instruments {instrumentsLoaded}/{instrumentsToLoad.length}
+            </span>
+          </div>
+        </div>
+      )}
       <div className="flex items-center gap-4 px-4 py-3">
         {/* Play/Pause button */}
         <button

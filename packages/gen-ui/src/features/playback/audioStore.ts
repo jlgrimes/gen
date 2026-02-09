@@ -13,6 +13,9 @@ interface AudioStoreState {
   loadedInstruments: Set<string>;
   // Track loading state for UI
   isLoadingInstruments: boolean;
+  // Track loading progress for UI (instruments currently being loaded for the current song)
+  instrumentsToLoad: string[];
+  instrumentsLoaded: number;
 }
 
 interface AudioStoreActions {
@@ -37,6 +40,8 @@ export const useAudioStore = create<AudioStore>((set, get) => ({
   instrumentCache: new Map(),
   loadedInstruments: new Set(),
   isLoadingInstruments: false,
+  instrumentsToLoad: [],
+  instrumentsLoaded: 0,
 
   getAudioContext: () => {
     const { audioContext } = get();
@@ -90,18 +95,35 @@ export const useAudioStore = create<AudioStore>((set, get) => ({
 
     // Filter to only unloaded instruments
     const toLoad = names.filter(name => !loadedInstruments.has(name));
-    if (toLoad.length === 0) return;
+    if (toLoad.length === 0) {
+      // All already loaded
+      set({ isLoadingInstruments: false, instrumentsToLoad: [], instrumentsLoaded: 0 });
+      return;
+    }
 
-    set({ isLoadingInstruments: true });
+    set({
+      isLoadingInstruments: true,
+      instrumentsToLoad: toLoad,
+      instrumentsLoaded: 0,
+    });
 
-    // Load all in parallel, fire and forget
-    Promise.all(toLoad.map(name => getInstrument(name)))
+    // Load all in parallel, tracking progress
+    let loaded = 0;
+    const loadPromises = toLoad.map(name =>
+      getInstrument(name).then(instrument => {
+        loaded++;
+        set({ instrumentsLoaded: loaded });
+        return instrument;
+      })
+    );
+
+    Promise.all(loadPromises)
       .then(() => {
-        set({ isLoadingInstruments: false });
+        set({ isLoadingInstruments: false, instrumentsToLoad: [], instrumentsLoaded: 0 });
       })
       .catch(err => {
         console.error('Failed to preload instruments:', err);
-        set({ isLoadingInstruments: false });
+        set({ isLoadingInstruments: false, instrumentsToLoad: [], instrumentsLoaded: 0 });
       });
   },
 
