@@ -4,8 +4,8 @@
   "workspaces": ["packages/*"],
   "scripts": {
     "test": "pnpm --filter gen-ui test && cargo test --workspace",
-    "test:coverage": "pnpm --filter gen-ui test:coverage; cargo tarpaulin --workspace --exclude gen-wasm --exclude gen-app --exclude-files 'packages/gen-compiler/src/main.rs' --exclude-files 'packages/gen-cli/src/main.rs' --out Html --output-dir coverage/rust",
+    "test:coverage": "pnpm --filter gen-ui test:coverage; cargo tarpaulin --workspace --exclude gen-wasm --exclude gen-app --exclude-files 'packages/gen-compiler/src/main.rs' --out Html --output-dir coverage/rust",
     "test:coverage:ts": "pnpm --filter gen-ui test:coverage",
-    "test:coverage:rust": "cargo tarpaulin --workspace --exclude gen-wasm --exclude gen-app --exclude-files 'packages/gen-compiler/src/main.rs' --exclude-files 'packages/gen-cli/src/main.rs' --out Html --output-dir coverage/rust"
+    "test:coverage:rust": "cargo tarpaulin --workspace --exclude gen-wasm --exclude gen-app --exclude-files 'packages/gen-compiler/src/main.rs' --out Html --output-dir coverage/rust"
   }
 }

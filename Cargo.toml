@@ -2,7 +2,6 @@
 resolver = "2"
 members = [
   "packages/gen-compiler",
-  "packages/gen-cli",
   "packages/gen-wasm",
   "packages/gen-app/src-tauri",
 ]
