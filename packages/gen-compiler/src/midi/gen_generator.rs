@@ -1,7 +1,7 @@
 //! Generate Gen source code from parsed MIDI
 
 use super::parser::{MidiError, MidiMetadata, MidiNoteEvent, MidiScore, MidiTrack, parse_midi};
-use super::quantizer::{ticks_to_duration, QuantizedDuration};
+use super::quantizer::{generate_exact_rest_sequence, ticks_to_duration, QuantizedDuration};
 use crate::ast::Instrument;
 use crate::gen_syntax::{duration_suffix, key_fifths_to_string};
 
@@ -34,7 +34,21 @@ pub fn convert_midi_to_gen_with_options(data: &[u8], options: &MidiConvertOption
 fn generate_gen_source(score: &MidiScore, options: &MidiConvertOptions) -> String {
     let mut output = String::new();
 
-    // Generate metadata
+    let tpq = score.metadata.ticks_per_quarter;
+    let (num, denom) = score.metadata.time_signature;
+    let ticks_per_measure = (tpq as u64 * 4 * num as u64) / denom as u64;
+
+    // Generate music content first (Gen prefers music before metadata)
+    if score.tracks.len() > 1 {
+        output.push_str(&generate_multi_part(&score.tracks, tpq, ticks_per_measure, &score.metadata));
+    } else if score.tracks.len() == 1 {
+        output.push_str(&generate_single_part(&score.tracks[0], tpq, ticks_per_measure, &score.metadata));
+    }
+
+    // Add metadata at the end
+    if !output.is_empty() && !output.ends_with('\n') {
+        output.push('\n');
+    }
     output.push_str("---\n");
     let title = score.metadata.title.as_ref()
         .or(options.default_title.as_ref())
@@ -50,18 +64,7 @@ fn generate_gen_source(score: &MidiScore, options: &MidiConvertOptions) -> Strin
         key_fifths_to_string(score.metadata.key_signature, score.metadata.key_is_minor)
     ));
     output.push_str(&format!("tempo: {}\n", score.metadata.tempo_bpm));
-    output.push_str("---\n\n");
-
-    let tpq = score.metadata.ticks_per_quarter;
-    let (num, denom) = score.metadata.time_signature;
-    let ticks_per_measure = (tpq as u64 * 4 * num as u64) / denom as u64;
-
-    // Check if we have multiple tracks (multi-part score)
-    if score.tracks.len() > 1 {
-        output.push_str(&generate_multi_part(&score.tracks, tpq, ticks_per_measure, &score.metadata));
-    } else if score.tracks.len() == 1 {
-        output.push_str(&generate_single_part(&score.tracks[0], tpq, ticks_per_measure, &score.metadata));
-    }
+    output.push_str("---\n");
 
     output
 }
@@ -69,24 +72,6 @@ fn generate_gen_source(score: &MidiScore, options: &MidiConvertOptions) -> Strin
 /// Generate Gen source code for piano mode (all tracks combined into treble/bass clefs)
 fn generate_piano_source(score: &MidiScore, options: &MidiConvertOptions) -> String {
     let mut output = String::new();
-
-    // Generate metadata
-    output.push_str("---\n");
-    let title = score.metadata.title.as_ref()
-        .or(options.default_title.as_ref())
-        .map(|s| s.as_str())
-        .unwrap_or("Untitled");
-    output.push_str(&format!("title: {}\n", title));
-    output.push_str(&format!(
-        "time-signature: {}/{}\n",
-        score.metadata.time_signature.0, score.metadata.time_signature.1
-    ));
-    output.push_str(&format!(
-        "key-signature: {}\n",
-        key_fifths_to_string(score.metadata.key_signature, score.metadata.key_is_minor)
-    ));
-    output.push_str(&format!("tempo: {}\n", score.metadata.tempo_bpm));
-    output.push_str("---\n\n");
 
     let tpq = score.metadata.ticks_per_quarter;
     let (num, denom) = score.metadata.time_signature;
@@ -147,6 +132,27 @@ fn generate_piano_source(score: &MidiScore, options: &MidiConvertOptions) -> Str
         output.push_str(&format!("{}\n", treble_measures[measure_idx]));
         output.push_str(&format!("{}\n", bass_measures[measure_idx]));
     }
+
+    // Add metadata at the end
+    if !output.is_empty() && !output.ends_with('\n') {
+        output.push('\n');
+    }
+    output.push_str("---\n");
+    let title = score.metadata.title.as_ref()
+        .or(options.default_title.as_ref())
+        .map(|s| s.as_str())
+        .unwrap_or("Untitled");
+    output.push_str(&format!("title: {}\n", title));
+    output.push_str(&format!(
+        "time-signature: {}/{}\n",
+        score.metadata.time_signature.0, score.metadata.time_signature.1
+    ));
+    output.push_str(&format!(
+        "key-signature: {}\n",
+        key_fifths_to_string(score.metadata.key_signature, score.metadata.key_is_minor)
+    ));
+    output.push_str(&format!("tempo: {}\n", score.metadata.tempo_bpm));
+    output.push_str("---\n");
 
     output
 }
@@ -296,6 +302,10 @@ fn generate_track_measures_with_metadata(
 /// Generate a single measure without voice separation
 /// Groups simultaneous notes into chords based on their start time
 /// Returns (measure_string, last_dynamic_level) so dynamics can persist across measures
+///
+/// IMPORTANT: This function tracks accumulated QUANTIZED ticks to ensure the measure
+/// sums to exactly ticks_per_measure. The original MIDI tick positions are used for
+/// gap detection, but the quantized durations are used for accumulation.
 fn generate_measure_simple(
     notes: &[MidiNoteEvent],
     measure_start: u64,
@@ -306,7 +316,8 @@ fn generate_measure_simple(
     key_fifths: i8,
 ) -> (String, Option<u8>) {
     let mut output = String::new();
-    let mut current_tick = measure_start;
+    // Track the accumulated quantized ticks (what the Gen output actually represents)
+    let mut accumulated_quantized_ticks: u64 = 0;
     let mut last_dynamic_level = initial_dynamic_level;
 
     // Filter notes in this measure and sort by start time
@@ -345,6 +356,7 @@ fn generate_measure_simple(
     }
 
     // Convert time groups to NoteUnits (chords or single notes)
+    // Store both original start tick (for gap detection) and quantized duration
     let mut note_units: Vec<NoteUnit> = Vec::new();
 
     for (group_idx, group) in time_groups.iter().enumerate() {
@@ -375,6 +387,8 @@ fn generate_measure_simple(
 
         let duration_ticks = elem_end - group_start;
         let quantized = ticks_to_duration(duration_ticks, tpq);
+        // Store the quantized tick value for accumulation
+        let quantized_ticks = quantized.to_ticks(tpq);
         let avg_velocity = (group.iter().map(|n| n.velocity as u32).sum::<u32>() / group.len() as u32) as u8;
 
         if group.len() == 1 {
@@ -382,7 +396,7 @@ fn generate_measure_simple(
                 pitch_str: midi_to_gen_pitch(group[0].pitch, key_fifths),
                 duration: quantized,
                 start_tick: group_start,
-                end_tick: elem_end,
+                quantized_ticks,
                 velocity: group[0].velocity,
             });
         } else {
@@ -401,7 +415,7 @@ fn generate_measure_simple(
                 pitch_str: chord_str,
                 duration: quantized,
                 start_tick: group_start,
-                end_tick: elem_end,
+                quantized_ticks,
                 velocity: avg_velocity,
             });
         }
@@ -410,18 +424,23 @@ fn generate_measure_simple(
     // Group consecutive notes with same groupable duration
     let grouped = group_consecutive_notes(note_units);
 
-    // Output the grouped notes
+    // Output the grouped notes, tracking accumulated quantized time
     for group in grouped {
         let group_start = group.first().map(|n| n.start_tick).unwrap_or(measure_start);
+        let relative_start = group_start - measure_start;
 
-        // Fill gap with rests if needed
-        if group_start > current_tick {
-            let gap = group_start - current_tick;
+        // Fill gap with rests if the note starts after our current accumulated position
+        // Use the original MIDI tick position to detect gaps, but generate exact rests
+        if relative_start > accumulated_quantized_ticks {
+            let gap = relative_start - accumulated_quantized_ticks;
             if !output.is_empty() {
                 output.push(' ');
             }
-            output.push_str(&generate_rest_for_duration(gap, tpq));
-            current_tick = group_start;
+            let rest_str = generate_rest_for_duration(gap, tpq);
+            // Calculate exactly how many ticks the generated rests represent
+            let rest_ticks = calculate_rest_string_ticks(&rest_str, tpq);
+            output.push_str(&rest_str);
+            accumulated_quantized_ticks += rest_ticks;
         }
 
         // Handle dynamics for first note in group
@@ -438,13 +457,13 @@ fn generate_measure_simple(
             output.push(' ');
         }
 
-        // Output the group
+        // Output the group and accumulate quantized ticks
         if group.len() == 1 {
             let note = &group[0];
             output.push_str(&note.pitch_str);
             // Single notes should never have triplet markers - output without tuplet
             output.push_str(&duration_to_gen_suffix_no_tuplet(&note.duration));
-            current_tick = note.end_tick;
+            accumulated_quantized_ticks += note.quantized_ticks;
         } else {
             // Multiple notes - use bracket notation
             let first = &group[0];
@@ -457,13 +476,14 @@ fn generate_measure_simple(
             }
             output.push(']');
             output.push_str(&duration_to_gen_suffix(&first.duration));
-            current_tick = group.last().map(|n| n.end_tick).unwrap_or(current_tick);
+            // Sum quantized ticks for all notes in the group
+            accumulated_quantized_ticks += group.iter().map(|n| n.quantized_ticks).sum::<u64>();
         }
     }
 
-    // Fill remaining time with rests
-    if current_tick < measure_end {
-        let gap = measure_end - current_tick;
+    // Fill remaining time with rests to hit exactly ticks_per_measure
+    if accumulated_quantized_ticks < ticks_per_measure {
+        let gap = ticks_per_measure - accumulated_quantized_ticks;
         if !output.is_empty() {
             output.push(' ');
         }
@@ -473,13 +493,44 @@ fn generate_measure_simple(
     (output, last_dynamic_level)
 }
 
+/// Calculate how many ticks a rest string represents
+fn calculate_rest_string_ticks(rest_str: &str, tpq: u16) -> u64 {
+    let tpq64 = tpq as u64;
+    let mut total = 0u64;
+
+    for rest in rest_str.split_whitespace() {
+        if !rest.starts_with('$') {
+            continue;
+        }
+        let suffix = &rest[1..]; // Remove '$'
+        let (base_ticks, is_dotted) = match suffix {
+            "o" => (4 * tpq64, false),
+            "o*" => (4 * tpq64, true),
+            "p" => (2 * tpq64, false),
+            "p*" => (2 * tpq64, true),
+            "" => (tpq64, false),       // quarter
+            "*" => (tpq64, true),       // dotted quarter
+            "/" => (tpq64 / 2, false),
+            "/*" => (tpq64 / 2, true),
+            "//" => (tpq64 / 4, false),
+            "//*" => (tpq64 / 4, true),
+            "///" => (tpq64 / 8, false),
+            "///*" => (tpq64 / 8, true),
+            _ => (tpq64, false), // fallback to quarter
+        };
+        total += if is_dotted { base_ticks * 3 / 2 } else { base_ticks };
+    }
+
+    total
+}
+
 /// Represents a groupable unit for bracket notation
 #[derive(Debug, Clone)]
 struct NoteUnit {
     pitch_str: String,          // The pitch part (e.g., "C", "^D#")
     duration: QuantizedDuration,
-    start_tick: u64,
-    end_tick: u64,
+    start_tick: u64,            // Original MIDI start tick (for gap detection)
+    quantized_ticks: u64,       // Quantized duration in ticks (for accumulation)
     velocity: u8,
 }
 
@@ -535,9 +586,11 @@ fn group_consecutive_notes(notes: Vec<NoteUnit>) -> Vec<Vec<NoteUnit>> {
                 if let Some(group_size) = key.max_group_size() {
                     // Triplets: cap at 3x single note duration
                     if let Some(start) = group_start_tick {
-                        let single_duration = note.end_tick - note.start_tick;
+                        let single_duration = note.quantized_ticks;
                         let max_group_duration = single_duration * group_size as u64;
-                        note.end_tick - start > max_group_duration
+                        // Calculate how far from the group start this note ends
+                        let note_end_from_start = note.start_tick + note.quantized_ticks - start;
+                        note_end_from_start > max_group_duration
                     } else {
                         false
                     }
@@ -586,24 +639,28 @@ fn group_consecutive_notes(notes: Vec<NoteUnit>) -> Vec<Vec<NoteUnit>> {
     groups
 }
 
-/// Generate rest(s) to fill a duration
+/// Generate rest(s) to fill a duration exactly.
+/// Uses generate_exact_rest_sequence to ensure the rests sum to exactly the given ticks.
 fn generate_rest_for_duration(ticks: u64, tpq: u16) -> String {
     if ticks == 0 {
         return String::new();
     }
 
-    let quantized = ticks_to_duration(ticks, tpq);
-    let mut rest = "$".to_string();
+    let rest_sequence = generate_exact_rest_sequence(ticks, tpq);
+    let mut output = String::new();
 
-    // Rests can't have tuplet modifiers directly - only use base duration
-    // (tuplet rests would need bracket groups like [$]3)
-    rest.push_str(duration_suffix(quantized.duration));
-
-    if quantized.dotted {
-        rest.push('*');
+    for (i, quantized) in rest_sequence.iter().enumerate() {
+        if i > 0 {
+            output.push(' ');
+        }
+        output.push('$');
+        output.push_str(duration_suffix(quantized.duration));
+        if quantized.dotted {
+            output.push('*');
+        }
     }
 
-    rest
+    output
 }
 
 /// Convert MIDI pitch (0-127) to Gen pitch string (octave + note + accidental)
@@ -881,42 +938,42 @@ mod tests {
                 pitch_str: "C".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 0,
-                end_tick: 160,
+                quantized_ticks: 160,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "D".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 160,
-                end_tick: 320,
+                quantized_ticks: 160,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "E".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 320,
-                end_tick: 480,
+                quantized_ticks: 160,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "F".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 480,
-                end_tick: 640,
+                quantized_ticks: 160,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "G".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 640,
-                end_tick: 800,
+                quantized_ticks: 160,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "A".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 800,
-                end_tick: 960,
+                quantized_ticks: 160,
                 velocity: 80,
             },
         ];
@@ -944,7 +1001,7 @@ mod tests {
                 pitch_str: "C".to_string(),
                 duration: sixteenth_duration.clone(),
                 start_tick: i * 120,
-                end_tick: (i + 1) * 120,
+                quantized_ticks: 120,
                 velocity: 80,
             }
         }).collect();
@@ -975,28 +1032,28 @@ mod tests {
                 pitch_str: "C".to_string(),
                 duration: quarter_duration.clone(),
                 start_tick: 0,
-                end_tick: 480,
+                quantized_ticks: 480,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "D".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 480,
-                end_tick: 640,
+                quantized_ticks: 640,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "E".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 640,
-                end_tick: 800,
+                quantized_ticks: 800,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "F".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 800,
-                end_tick: 960,
+                quantized_ticks: 960,
                 velocity: 80,
             },
         ];
@@ -1024,28 +1081,28 @@ mod tests {
                 pitch_str: "C".to_string(),
                 duration: sixteenth_duration.clone(),
                 start_tick: 0,
-                end_tick: 120,
+                quantized_ticks: 120,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "D".to_string(),
                 duration: sixteenth_duration.clone(),
                 start_tick: 120,
-                end_tick: 240,
+                quantized_ticks: 240,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "E".to_string(),
                 duration: sixteenth_duration.clone(),
                 start_tick: 240,
-                end_tick: 360,
+                quantized_ticks: 360,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "F".to_string(),
                 duration: sixteenth_duration.clone(),
                 start_tick: 360,
-                end_tick: 480,
+                quantized_ticks: 480,
                 velocity: 80,
             },
         ];
@@ -1074,28 +1131,28 @@ mod tests {
                 pitch_str: "G".to_string(),
                 duration: eighth_duration.clone(),
                 start_tick: 0,
-                end_tick: 240,
+                quantized_ticks: 240,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "A".to_string(),
                 duration: eighth_duration.clone(),
                 start_tick: 240,
-                end_tick: 480,
+                quantized_ticks: 480,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "B".to_string(),
                 duration: eighth_duration.clone(),
                 start_tick: 480,
-                end_tick: 720,
+                quantized_ticks: 720,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "^C".to_string(),
                 duration: eighth_duration.clone(),
                 start_tick: 720,
-                end_tick: 960,
+                quantized_ticks: 960,
                 velocity: 80,
             },
         ];
@@ -1123,21 +1180,21 @@ mod tests {
                 pitch_str: "C".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 0,
-                end_tick: 160,
+                quantized_ticks: 160,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "D".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 160,
-                end_tick: 320,
+                quantized_ticks: 320,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "E".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 320,
-                end_tick: 480,
+                quantized_ticks: 480,
                 velocity: 80,
             },
         ];
@@ -1165,21 +1222,21 @@ mod tests {
                 pitch_str: "F".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 0,
-                end_tick: 320,
+                quantized_ticks: 320,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "G".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 320,
-                end_tick: 640,
+                quantized_ticks: 640,
                 velocity: 80,
             },
             NoteUnit {
                 pitch_str: "A".to_string(),
                 duration: triplet_duration.clone(),
                 start_tick: 640,
-                end_tick: 960,
+                quantized_ticks: 960,
                 velocity: 80,
             },
         ];

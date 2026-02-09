@@ -72,10 +72,10 @@ pnpm tauri dev
 ## Gen Language Syntax
 
 ### Document Structure
-YAML metadata can be at the **beginning OR end** of the file (between `---` delimiters):
+YAML metadata **MUST** go at the **end** of the file (between `---` delimiters). Music comes first, metadata follows:
 
 ```
-# Metadata at end (preferred for readability - music first)
+# CORRECT: Metadata at end (ALWAYS do this)
 C D E F
 G A B ^C
 ---
@@ -88,18 +88,16 @@ tempo: 120
 ```
 
 ```
-# Metadata at beginning (also valid)
+# WRONG: Metadata at beginning (do NOT do this)
+# The parser accepts it, but all Gen code should use metadata at the END
 ---
 title: Song Title
-composer: Composer Name
-time-signature: 4/4
-key-signature: G
-tempo: 120
+...
 ---
-
 C D E F
-G A B ^C
 ```
+
+**IMPORTANT:** When generating Gen code (MIDI import, MusicXML import, or any other code generation), metadata **ALWAYS** goes at the bottom. No exceptions.
 
 **Tempo field:**
 The `tempo` field accepts BPM with optional rhythm modifiers at the END:

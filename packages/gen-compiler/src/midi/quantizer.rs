@@ -89,6 +89,88 @@ pub fn ticks_to_duration(ticks: u64, tpq: u16) -> QuantizedDuration {
     }
 }
 
+impl QuantizedDuration {
+    /// Convert this duration to ticks given ticks per quarter note
+    pub fn to_ticks(&self, tpq: u16) -> u64 {
+        let tpq = tpq as u64;
+        let base_ticks = match self.duration {
+            Duration::Whole => 4 * tpq,
+            Duration::Half => 2 * tpq,
+            Duration::Quarter => tpq,
+            Duration::Eighth => tpq / 2,
+            Duration::Sixteenth => tpq / 4,
+            Duration::ThirtySecond => tpq / 8,
+        };
+        let dotted_ticks = if self.dotted { base_ticks * 3 / 2 } else { base_ticks };
+
+        match self.tuplet {
+            Some(3) => dotted_ticks * 2 / 3,
+            Some(5) => dotted_ticks * 4 / 5,
+            Some(n) => dotted_ticks * 2 / n as u64,
+            None => dotted_ticks,
+        }
+    }
+}
+
+/// Generate a sequence of rests that sum to exactly the given number of ticks.
+/// This ensures measures add up to exactly the correct duration.
+pub fn generate_exact_rest_sequence(ticks: u64, tpq: u16) -> Vec<QuantizedDuration> {
+    if ticks == 0 {
+        return vec![];
+    }
+
+    let tpq64 = tpq as u64;
+
+    // Available rest durations in descending order (ticks, Duration, dotted)
+    // We don't use tuplets for rests to keep it simple
+    let rest_options: Vec<(u64, Duration, bool)> = vec![
+        (4 * tpq64, Duration::Whole, false),
+        (3 * tpq64, Duration::Half, true),           // dotted half
+        (2 * tpq64, Duration::Half, false),
+        (3 * tpq64 / 2, Duration::Quarter, true),    // dotted quarter
+        (tpq64, Duration::Quarter, false),
+        (3 * tpq64 / 4, Duration::Eighth, true),     // dotted eighth
+        (tpq64 / 2, Duration::Eighth, false),
+        (3 * tpq64 / 8, Duration::Sixteenth, true),  // dotted sixteenth
+        (tpq64 / 4, Duration::Sixteenth, false),
+        (3 * tpq64 / 16, Duration::ThirtySecond, true), // dotted 32nd
+        (tpq64 / 8, Duration::ThirtySecond, false),
+    ];
+
+    let mut remaining = ticks;
+    let mut result = vec![];
+
+    // Greedy algorithm: take the largest rest that fits
+    while remaining > 0 {
+        let mut found = false;
+        for (rest_ticks, duration, dotted) in &rest_options {
+            if *rest_ticks <= remaining {
+                result.push(QuantizedDuration {
+                    duration: duration.clone(),
+                    dotted: *dotted,
+                    tuplet: None,
+                });
+                remaining -= rest_ticks;
+                found = true;
+                break;
+            }
+        }
+
+        if !found {
+            // No standard rest fits - this shouldn't happen with reasonable MIDI files
+            // Fall back to smallest rest and accept the error
+            result.push(QuantizedDuration {
+                duration: Duration::ThirtySecond,
+                dotted: false,
+                tuplet: None,
+            });
+            break;
+        }
+    }
+
+    result
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,5 +233,66 @@ mod tests {
         let result = ticks_to_duration(160, tpq);
         assert!(matches!(result.duration, Duration::Eighth));
         assert_eq!(result.tuplet, Some(3));
+    }
+
+    #[test]
+    fn test_exact_rest_sequence_3_8_time() {
+        let tpq: u16 = 480;
+        // 3/8 time has 3 eighth notes = 3 * (tpq/2) = 720 ticks per measure
+        let ticks_per_measure = 720u64;
+
+        let rests = generate_exact_rest_sequence(ticks_per_measure, tpq);
+
+        // Calculate total ticks
+        let total: u64 = rests.iter().map(|r| r.to_ticks(tpq)).sum();
+        assert_eq!(total, ticks_per_measure, "Rest sequence should sum to exactly 720 ticks (3/8 measure)");
+    }
+
+    #[test]
+    fn test_exact_rest_sequence_various_durations() {
+        let tpq: u16 = 480;
+
+        // Test various durations that might be tricky
+        let test_cases = [
+            (240, "eighth note"),       // tpq/2
+            (360, "dotted eighth"),     // 3*tpq/4
+            (180, "dotted sixteenth"),  // 3*tpq/8
+            (120, "sixteenth"),         // tpq/4
+            (720, "dotted quarter"),    // 3*tpq/2
+            (960, "half note"),         // 2*tpq
+        ];
+
+        for (ticks, name) in test_cases {
+            let rests = generate_exact_rest_sequence(ticks, tpq);
+            let total: u64 = rests.iter().map(|r| r.to_ticks(tpq)).sum();
+            assert_eq!(total, ticks, "Rest sequence for {} should sum to exactly {} ticks", name, ticks);
+        }
+    }
+
+    #[test]
+    fn test_to_ticks_roundtrip() {
+        let tpq: u16 = 480;
+
+        // Verify that to_ticks produces expected values
+        let quarter = QuantizedDuration {
+            duration: Duration::Quarter,
+            dotted: false,
+            tuplet: None,
+        };
+        assert_eq!(quarter.to_ticks(tpq), 480);
+
+        let dotted_eighth = QuantizedDuration {
+            duration: Duration::Eighth,
+            dotted: true,
+            tuplet: None,
+        };
+        assert_eq!(dotted_eighth.to_ticks(tpq), 360);
+
+        let dotted_sixteenth = QuantizedDuration {
+            duration: Duration::Sixteenth,
+            dotted: true,
+            tuplet: None,
+        };
+        assert_eq!(dotted_sixteenth.to_ticks(tpq), 180);
     }
 }
