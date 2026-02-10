@@ -64,6 +64,14 @@ export const useDocumentStore = create<DocumentStore>((set, get) => ({
       const docs = await storage.listDocuments();
       set({ userDocuments: docs });
     }
+    // Default to star-wars.gen on startup
+    const defaultExample = examples.find(e => e.name === 'ensemble/star-wars.gen');
+    if (defaultExample) {
+      set({
+        genSource: defaultExample.content,
+        selectedExample: defaultExample.name,
+      });
+    }
   },
 
   // Set source text and track dirty state
