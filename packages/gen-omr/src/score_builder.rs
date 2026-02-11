@@ -1,4 +1,4 @@
-use crate::assembly::{EventType, MusicalEvent};
+use crate::scanner::ScannedSymbol;
 use crate::staff::StaffGroup;
 
 /// Detect whether the staff uses bass clef based on clef symbol position
@@ -9,34 +9,62 @@ pub enum DetectedClef {
     Bass,
 }
 
-/// Build a gen::Score from assembled musical events.
+/// Build a gen::Score from scanned symbols.
 pub fn build_score(
-    events: &[MusicalEvent],
+    symbols: &[ScannedSymbol],
     _staff: &StaffGroup,
     clef: DetectedClef,
     title: Option<String>,
 ) -> gen::Score {
-    // Group events by measure
-    let max_measure = events.iter().map(|e| e.measure_idx).max().unwrap_or(0);
+    // Extract barline x-positions for measure partitioning
+    let mut barline_xs: Vec<f64> = symbols
+        .iter()
+        .filter_map(|s| match s {
+            ScannedSymbol::Barline { x } => Some(*x as f64),
+            _ => None,
+        })
+        .collect();
+    barline_xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+
+    // Collect non-barline symbols with their measure index
+    let mut measure_events: Vec<(usize, f64, &ScannedSymbol)> = Vec::new();
+    for sym in symbols {
+        let x = match sym {
+            ScannedSymbol::Barline { .. } => continue,
+            ScannedSymbol::Note { x, .. } => *x,
+            ScannedSymbol::Rest { x, .. } => *x,
+            ScannedSymbol::Chord { x, .. } => *x,
+        };
+        let measure_idx = find_measure(x, &barline_xs);
+        measure_events.push((measure_idx, x, sym));
+    }
+
+    // Group by measure
+    let max_measure = measure_events
+        .iter()
+        .map(|(m, _, _)| *m)
+        .max()
+        .unwrap_or(0);
 
     let mut measures: Vec<gen::Measure> = Vec::new();
 
     for m in 0..=max_measure {
-        let mut measure_events: Vec<&MusicalEvent> = events
+        let mut events: Vec<(f64, &ScannedSymbol)> = measure_events
             .iter()
-            .filter(|e| e.measure_idx == m && !matches!(e.event, EventType::Barline))
+            .filter(|(mi, _, _)| *mi == m)
+            .map(|(_, x, s)| (*x, *s))
             .collect();
-
-        measure_events.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap());
+        events.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
 
         let mut elements: Vec<gen::Element> = Vec::new();
 
-        for event in &measure_events {
-            match &event.event {
-                EventType::Note {
+        for (_, sym) in &events {
+            match sym {
+                ScannedSymbol::Note {
                     pitch_position,
                     duration,
                     dotted,
+                    ..
                 } => {
                     let (name, octave) = position_to_pitch(*pitch_position, clef);
                     elements.push(gen::Element::Note(gen::Note {
@@ -62,7 +90,7 @@ pub fn build_score(
                         source_span: None,
                     }));
                 }
-                EventType::Rest { duration } => {
+                ScannedSymbol::Rest { duration, .. } => {
                     elements.push(gen::Element::Rest {
                         duration: *duration,
                         dotted: false,
@@ -73,10 +101,11 @@ pub fn build_score(
                         source_span: None,
                     });
                 }
-                EventType::Chord {
+                ScannedSymbol::Chord {
                     pitches,
                     duration,
                     dotted,
+                    ..
                 } => {
                     let notes: Vec<gen::Note> = pitches
                         .iter()
@@ -126,7 +155,7 @@ pub fn build_score(
                         source_span: None,
                     });
                 }
-                EventType::Barline => {}
+                ScannedSymbol::Barline { .. } => {}
             }
         }
 
@@ -147,7 +176,25 @@ pub fn build_score(
         });
     }
 
-    // Build metadata
+    // Handle empty case — produce at least one empty measure
+    if measures.is_empty() && !symbols.is_empty() {
+        measures.push(gen::Measure {
+            elements: vec![],
+            voices: vec![],
+            repeat_start: false,
+            repeat_end: false,
+            ending: None,
+            key_change: None,
+            tempo_change: None,
+            time_sig_change: None,
+            is_pickup: false,
+            treble_elements: None,
+            bass_elements: None,
+            treble_voices: vec![],
+            bass_voices: vec![],
+        });
+    }
+
     let metadata = gen::Metadata {
         title,
         composer: None,
@@ -165,6 +212,16 @@ pub fn build_score(
         mod_points: gen::ModPoints::default(),
         line_to_measure: std::collections::HashMap::new(),
     }
+}
+
+/// Find which measure a given x position belongs to.
+fn find_measure(x: f64, barline_xs: &[f64]) -> usize {
+    for (i, &bx) in barline_xs.iter().enumerate() {
+        if x < bx {
+            return i;
+        }
+    }
+    barline_xs.len()
 }
 
 /// Convert staff position to pitch using the appropriate clef.
@@ -190,15 +247,13 @@ mod tests {
             x_end: 200,
         };
 
-        let events = vec![];
-        let score = build_score(&events, &staff, DetectedClef::Treble, Some("Test".to_string()));
+        let symbols = vec![];
+        let score = build_score(&symbols, &staff, DetectedClef::Treble, Some("Test".to_string()));
         assert_eq!(score.metadata.title, Some("Test".to_string()));
     }
 
     #[test]
     fn test_build_single_note() {
-        use crate::assembly::{EventType, MusicalEvent};
-
         let staff = StaffGroup {
             lines: vec![],
             staff_space: 10.0,
@@ -208,17 +263,14 @@ mod tests {
             x_end: 200,
         };
 
-        let events = vec![MusicalEvent {
-            event: EventType::Note {
-                pitch_position: 6, // G4 in treble
-                duration: gen::Duration::Quarter,
-                dotted: false,
-            },
+        let symbols = vec![ScannedSymbol::Note {
             x: 50.0,
-            measure_idx: 0,
+            pitch_position: 6, // G4 in treble
+            duration: gen::Duration::Quarter,
+            dotted: false,
         }];
 
-        let score = build_score(&events, &staff, DetectedClef::Treble, None);
+        let score = build_score(&symbols, &staff, DetectedClef::Treble, None);
         assert_eq!(score.measures.len(), 1);
         assert_eq!(score.measures[0].elements.len(), 1);
 
@@ -229,5 +281,14 @@ mod tests {
         } else {
             panic!("Expected Note element");
         }
+    }
+
+    #[test]
+    fn test_find_measure() {
+        let barlines = vec![100.0, 200.0, 300.0];
+        assert_eq!(find_measure(50.0, &barlines), 0);
+        assert_eq!(find_measure(150.0, &barlines), 1);
+        assert_eq!(find_measure(250.0, &barlines), 2);
+        assert_eq!(find_measure(350.0, &barlines), 3);
     }
 }

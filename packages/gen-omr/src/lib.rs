@@ -1,16 +1,14 @@
 //! # gen-omr: Optical Music Recognition for Gen
 //!
 //! Processes PNG/JPG images of printed sheet music and outputs Gen notation.
-//! Uses image processing heuristics (no ML) to detect staff lines, note heads,
-//! stems, beams, and rests, then builds a gen::Score AST.
+//! Uses image processing heuristics (no ML) to detect staff lines, then scans
+//! each staff horizontally left-to-right to find notes, rests, and barlines.
 
 pub mod error;
 pub mod binary_image;
 pub mod preprocessing;
 pub mod staff;
-pub mod segments;
-pub mod classifier;
-pub mod assembly;
+pub mod scanner;
 pub mod score_builder;
 
 use error::OmrError;
@@ -53,61 +51,25 @@ fn recognize_to_score_with_options(
     // 3. Remove staff lines (preserving symbols)
     staff::remove_staff_lines(&mut bin_img, &staves);
 
-    // 4. Find connected components
-    let min_pixels = {
-        let s = staves[0].staff_space;
-        ((s * 0.1) * (s * 0.1)).max(4.0) as u32
-    };
-    let components = segments::find_connected_components(&bin_img, min_pixels);
+    // 4. Scan each staff horizontally L→R
+    let mut all_symbols = Vec::new();
+    for staff_group in &staves {
+        let symbols = scanner::scan_staff(&bin_img, staff_group);
+        all_symbols.extend(symbols);
+    }
 
-    if components.is_empty() {
+    if all_symbols.is_empty() {
         return Err(OmrError::ClassificationError(
             "No musical symbols found after staff removal".to_string(),
         ));
     }
 
-    // 5. Process each staff independently
-    let mut all_events = Vec::new();
-    let mut measure_offset = 0usize;
-
-    for staff_group in &staves {
-        // Filter components that belong to this staff (within vertical extent + margin)
-        let margin = staff_group.staff_space * 2.0;
-        let staff_top = staff_group.top_y - margin;
-        let staff_bottom = staff_group.bottom_y + margin;
-
-        let staff_components: Vec<_> = components
-            .iter()
-            .filter(|c| {
-                let cy = c.center_y();
-                cy >= staff_top && cy <= staff_bottom
-            })
-            .cloned()
-            .collect();
-
-        // 6. Classify
-        let classified = classifier::classify_components(&staff_components, staff_group);
-
-        // 7. Assemble events
-        let mut events = assembly::assemble_events(&classified, staff_group);
-
-        // Offset measure indices for multi-staff
-        for event in &mut events {
-            event.measure_idx += measure_offset;
-        }
-
-        let max_measure = events.iter().map(|e| e.measure_idx).max().unwrap_or(0);
-        measure_offset = max_measure + 1;
-
-        all_events.extend(events);
-    }
-
-    // 8. Detect clef (default to treble)
+    // 5. Detect clef (default to treble)
     let clef = score_builder::DetectedClef::Treble;
 
-    // 9. Build score
+    // 6. Build score
     let title = options.default_title.clone();
-    let score = score_builder::build_score(&all_events, &staves[0], clef, title);
+    let score = score_builder::build_score(&all_symbols, &staves[0], clef, title);
 
     Ok(score)
 }
