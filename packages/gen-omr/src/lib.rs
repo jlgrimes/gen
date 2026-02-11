@@ -53,9 +53,14 @@ fn recognize_to_score_with_options(
 
     // 4. Scan each staff horizontally L→R
     let mut all_symbols = Vec::new();
+    let mut detected_time_sig: Option<(u8, u8)> = None;
     for staff_group in &staves {
-        let symbols = scanner::scan_staff(&bin_img, staff_group);
-        all_symbols.extend(symbols);
+        let result = scanner::scan_staff(&bin_img, staff_group);
+        all_symbols.extend(result.symbols);
+        // Use first detected time signature
+        if detected_time_sig.is_none() {
+            detected_time_sig = result.time_signature;
+        }
     }
 
     if all_symbols.is_empty() {
@@ -69,7 +74,7 @@ fn recognize_to_score_with_options(
 
     // 6. Build score
     let title = options.default_title.clone();
-    let score = score_builder::build_score(&all_symbols, &staves[0], clef, title);
+    let score = score_builder::build_score(&all_symbols, &staves[0], clef, title, detected_time_sig);
 
     Ok(score)
 }
