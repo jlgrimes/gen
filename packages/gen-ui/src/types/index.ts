@@ -143,6 +143,19 @@ export interface MusicXmlConvertResult {
   error?: CompileError;
 }
 
+// Image/PDF import options
+export interface ImageImportOptions {
+  apiKey: string;
+  filename?: string;
+}
+
+// Image/PDF conversion result
+export interface ImageConvertResult {
+  status: 'success' | 'error';
+  gen_source?: string;
+  error?: CompileError;
+}
+
 export interface StorageAdapter {
   // Document CRUD operations
   listDocuments(): Promise<UserDocument[]>;
@@ -160,6 +173,8 @@ export interface StorageAdapter {
   convertMidiData?(data: Uint8Array, options: MidiImportOptions): Promise<string | null>;
   // Convert MusicXML data directly (for web/file upload)
   convertMusicXmlData?(data: Uint8Array, options: MusicXmlImportOptions): Promise<string | null>;
+  // Convert image/PDF data to Gen via Claude Vision API
+  convertImageData?(imagePages: Uint8Array[], options: ImageImportOptions): Promise<string | null>;
 }
 
 // Instrument information from Rust

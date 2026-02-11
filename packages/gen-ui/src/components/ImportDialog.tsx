@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback } from 'react';
-import { FileMusic, Import, Piano, Music2, FileUp } from 'lucide-react';
+import { FileMusic, Import, Piano, Music2, FileUp, ImageIcon, Eye, EyeOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   Dialog,
@@ -12,13 +12,14 @@ import {
 import type { MidiImportMode } from './MidiImportDialog';
 import type { MusicXmlImportOptions } from './MusicXmlImportDialog';
 
-type FileType = 'midi' | 'musicxml' | null;
+type FileType = 'midi' | 'musicxml' | 'image' | null;
 
 interface ImportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onImportMidi: (file: File, mode: MidiImportMode) => Promise<void>;
   onImportMusicXml: (file: File, options: MusicXmlImportOptions) => Promise<void>;
+  onImportImage?: (file: File, apiKey: string) => Promise<void>;
 }
 
 // Transposing instrument options for reverse transposition
@@ -33,6 +34,8 @@ const INSTRUMENT_OPTIONS = [
   { value: 'french-horn', label: 'French Horn (F)' },
 ];
 
+const API_KEY_STORAGE_KEY = 'gen-claude-api-key';
+
 function detectFileType(filename: string): FileType {
   const name = filename.toLowerCase();
   if (name.endsWith('.mid') || name.endsWith('.midi')) {
@@ -40,6 +43,9 @@ function detectFileType(filename: string): FileType {
   }
   if (name.endsWith('.xml') || name.endsWith('.musicxml') || name.endsWith('.mxl')) {
     return 'musicxml';
+  }
+  if (name.endsWith('.pdf') || name.endsWith('.png') || name.endsWith('.jpg') || name.endsWith('.jpeg')) {
+    return 'image';
   }
   return null;
 }
@@ -49,11 +55,14 @@ export function ImportDialog({
   onOpenChange,
   onImportMidi,
   onImportMusicXml,
+  onImportImage,
 }: ImportDialogProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileType, setFileType] = useState<FileType>(null);
   const [midiMode, setMidiMode] = useState<MidiImportMode>('multi-track');
   const [instrument, setInstrument] = useState<string>('');
+  const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem(API_KEY_STORAGE_KEY) || '');
+  const [showApiKey, setShowApiKey] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -94,11 +103,15 @@ export function ImportDialog({
     try {
       if (fileType === 'midi') {
         await onImportMidi(selectedFile, midiMode);
-      } else {
+      } else if (fileType === 'musicxml') {
         await onImportMusicXml(selectedFile, {
           instrument: instrument || undefined,
           filename: selectedFile.name,
         });
+      } else if (fileType === 'image' && onImportImage) {
+        // Save API key to localStorage
+        localStorage.setItem(API_KEY_STORAGE_KEY, apiKey);
+        await onImportImage(selectedFile, apiKey);
       }
       onOpenChange(false);
       resetState();
@@ -114,6 +127,7 @@ export function ImportDialog({
     setFileType(null);
     setMidiMode('multi-track');
     setInstrument('');
+    setShowApiKey(false);
   };
 
   const handleOpenChange = (newOpen: boolean) => {
@@ -122,6 +136,8 @@ export function ImportDialog({
     }
     onOpenChange(newOpen);
   };
+
+  const canImport = selectedFile && !isImporting && (fileType !== 'image' || apiKey.trim().length > 0);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -132,7 +148,7 @@ export function ImportDialog({
             Import
           </DialogTitle>
           <DialogDescription>
-            Upload a MIDI or MusicXML file to convert it to Gen format.
+            Upload a MIDI, MusicXML, PDF, or image file to convert it to Gen format.
           </DialogDescription>
         </DialogHeader>
 
@@ -154,7 +170,7 @@ export function ImportDialog({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".mid,.midi,.xml,.musicxml,.mxl"
+            accept=".mid,.midi,.xml,.musicxml,.mxl,.pdf,.png,.jpg,.jpeg"
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -163,7 +179,11 @@ export function ImportDialog({
           />
           {selectedFile ? (
             <div className="flex flex-col items-center gap-2">
-              <FileMusic className="h-8 w-8 text-green-500" />
+              {fileType === 'image' ? (
+                <ImageIcon className="h-8 w-8 text-green-500" />
+              ) : (
+                <FileMusic className="h-8 w-8 text-green-500" />
+              )}
               <p className="text-sm font-medium">{selectedFile.name}</p>
               <p className="text-xs text-muted-foreground">
                 Click to change file
@@ -175,7 +195,7 @@ export function ImportDialog({
               <p className="text-sm text-muted-foreground">
                 Drop a file here or click to browse
               </p>
-              <p className="text-xs text-muted-foreground">.mid, .midi, .xml, .musicxml, .mxl</p>
+              <p className="text-xs text-muted-foreground">.mid, .midi, .xml, .musicxml, .mxl, .pdf, .png, .jpg</p>
             </div>
           )}
         </div>
@@ -242,6 +262,32 @@ export function ImportDialog({
           </div>
         )}
 
+        {/* Image/PDF Options */}
+        {fileType === 'image' && (
+          <div className="space-y-3">
+            <label className="text-sm font-medium">Claude API Key</label>
+            <div className="relative">
+              <input
+                type={showApiKey ? 'text' : 'password'}
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                placeholder="sk-ant-..."
+                className="w-full px-3 py-2 pr-10 rounded-md border border-sidebar-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <button
+                type="button"
+                onClick={() => setShowApiKey(!showApiKey)}
+                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
+              >
+                {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              Sheet music will be sent to Claude's Vision API for transcription. Your API key is stored locally.
+            </p>
+          </div>
+        )}
+
         <DialogFooter>
           <button
             type="button"
@@ -253,15 +299,19 @@ export function ImportDialog({
           <button
             type="button"
             onClick={handleImport}
-            disabled={!selectedFile || isImporting}
+            disabled={!canImport}
             className={cn(
               'px-4 py-2 text-sm rounded-md transition-colors',
-              selectedFile && !isImporting
+              canImport
                 ? 'bg-blue-600 text-white hover:bg-blue-700'
                 : 'bg-muted text-muted-foreground cursor-not-allowed',
             )}
           >
-            {isImporting ? 'Importing...' : 'Import'}
+            {isImporting
+              ? fileType === 'image'
+                ? 'Transcribing...'
+                : 'Importing...'
+              : 'Import'}
           </button>
         </DialogFooter>
       </DialogContent>

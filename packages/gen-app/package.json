@@ -12,15 +12,16 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "gen-scores": "workspace:*",
-    "gen-ui": "workspace:*",
+    "@tailwindcss/vite": "^4.1.18",
     "@tauri-apps/api": "^2.0.0",
     "@tauri-apps/plugin-dialog": "^2.6.0",
     "@tauri-apps/plugin-fs": "^2.4.5",
+    "gen-scores": "workspace:*",
+    "gen-ui": "workspace:*",
+    "pdfjs-dist": "^5.4.624",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
-    "tailwindcss": "^4.1.18",
-    "@tailwindcss/vite": "^4.1.18"
+    "tailwindcss": "^4.1.18"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0",

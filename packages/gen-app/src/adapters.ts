@@ -25,6 +25,8 @@ import type {
   MidiImportOptions,
   MusicXmlConvertResult,
   MusicXmlImportOptions,
+  ImageConvertResult,
+  ImageImportOptions,
   InstrumentAdapter,
   InstrumentInfo,
 } from 'gen-ui';
@@ -226,6 +228,22 @@ export const tauriStorage: StorageAdapter = {
       return result.gen_source;
     } else {
       console.error('MusicXML conversion failed:', result.error?.message);
+      return null;
+    }
+  },
+
+  // Convert image/PDF data to Gen via Claude Vision API
+  async convertImageData(imagePages: Uint8Array[], options: ImageImportOptions): Promise<string | null> {
+    const result = await invoke<ImageConvertResult>('convert_image_to_gen', {
+      imagePages: imagePages.map(page => Array.from(page)),
+      apiKey: options.apiKey,
+      filename: options.filename ?? null,
+    });
+
+    if (result.status === 'success' && result.gen_source) {
+      return result.gen_source;
+    } else {
+      console.error('Image conversion failed:', result.error?.message);
       return null;
     }
   },

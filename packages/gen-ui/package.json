@@ -30,6 +30,7 @@
     "monaco-textmate": "^3.0.1",
     "onigasm": "^2.2.5",
     "opensheetmusicdisplay": "^1.8.0",
+    "pdfjs-dist": "^5.4.624",
     "radix-ui": "^1.4.3",
     "react-resizable-panels": "^4.5.2",
     "soundfont-player": "^0.12.0",

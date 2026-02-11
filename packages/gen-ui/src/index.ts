@@ -29,6 +29,8 @@ export type {
   MidiImportOptions,
   MusicXmlConvertResult,
   MusicXmlImportOptions,
+  ImageConvertResult,
+  ImageImportOptions,
   Clef,
   InstrumentInfo,
   InstrumentAdapter,

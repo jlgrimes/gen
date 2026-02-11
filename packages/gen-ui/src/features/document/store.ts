@@ -2,7 +2,7 @@
 
 import { create } from 'zustand';
 import type { UserDocument, ScoreInfo } from './types';
-import type { StorageAdapter, MidiImportOptions, MusicXmlImportOptions } from '@/adapters/types';
+import type { StorageAdapter, MidiImportOptions, MusicXmlImportOptions, ImageImportOptions } from '@/adapters/types';
 
 interface DocumentState {
   // State
@@ -36,6 +36,7 @@ interface DocumentActions {
   importMidi: () => Promise<void>;
   importMidiFromFile: (file: File, options: MidiImportOptions) => Promise<void>;
   importMusicXmlFromFile: (file: File, options: MusicXmlImportOptions) => Promise<void>;
+  importImageFromFile: (imagePages: Uint8Array[], options: ImageImportOptions) => Promise<void>;
 
   // Example operations
   selectExample: (example: ScoreInfo, skipConfirmation?: boolean) => boolean;
@@ -239,6 +240,22 @@ export const useDocumentStore = create<DocumentStore>((set, get) => ({
     const data = new Uint8Array(arrayBuffer);
     // Pass filename so it can be used as default title
     const genSource = await storage.convertMusicXmlData(data, { ...options, filename: file.name });
+    if (genSource) {
+      set({
+        currentDocument: null,
+        genSource,
+        selectedExample: null,
+        isDirty: true,
+      });
+    }
+  },
+
+  // Import from image/PDF via Claude Vision API
+  importImageFromFile: async (imagePages: Uint8Array[], options: ImageImportOptions) => {
+    const { storage } = get();
+    if (!storage?.convertImageData) return;
+
+    const genSource = await storage.convertImageData(imagePages, options);
     if (genSource) {
       set({
         currentDocument: null,

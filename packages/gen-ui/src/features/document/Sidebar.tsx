@@ -63,6 +63,7 @@ type PendingAction =
 interface SidebarProps {
   onOpenDocs?: () => void;
   onExportPdf?: () => void;
+  onImportImage?: (file: File, apiKey: string) => Promise<void>;
 }
 
 // Internal types
@@ -242,7 +243,7 @@ function DocumentItem({
   );
 }
 
-export function Sidebar({ onOpenDocs, onExportPdf }: SidebarProps) {
+export function Sidebar({ onOpenDocs, onExportPdf, onImportImage }: SidebarProps) {
   const { isMobile, setOpenMobile } = useSidebar();
 
   // Get state and actions from store
@@ -415,6 +416,7 @@ export function Sidebar({ onOpenDocs, onExportPdf }: SidebarProps) {
         onOpenChange={setImportDialogOpen}
         onImportMidi={handleMidiImport}
         onImportMusicXml={handleMusicXmlImport}
+        onImportImage={onImportImage}
       />
 
       <ShadcnSidebar collapsible='icon'>

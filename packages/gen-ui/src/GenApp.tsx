@@ -194,6 +194,7 @@ export function GenApp({
   const importDocument = useDocumentStore(s => s.importDocument);
   const importMidiFromFile = useDocumentStore(s => s.importMidiFromFile);
   const importMusicXmlFromFile = useDocumentStore(s => s.importMusicXmlFromFile);
+  const importImageFromFile = useDocumentStore(s => s.importImageFromFile);
 
   // Handle MIDI import from dialog
   const handleMidiImport = useCallback(
@@ -211,6 +212,29 @@ export function GenApp({
       setMusicXmlDialogOpen(false);
     },
     [importMusicXmlFromFile],
+  );
+
+  // Handle image/PDF import from dialog
+  const handleImageImport = useCallback(
+    async (file: File, apiKey: string) => {
+      const arrayBuffer = await file.arrayBuffer();
+      const data = new Uint8Array(arrayBuffer);
+      const filename = file.name;
+      const isPdf = filename.toLowerCase().endsWith('.pdf');
+
+      let imagePages: Uint8Array[];
+      if (isPdf) {
+        // Dynamically import PDF renderer to avoid bundle bloat
+        const { renderPdfToImages } = await import('@/lib/pdfRenderer');
+        imagePages = await renderPdfToImages(data);
+      } else {
+        // Direct image file - use as-is
+        imagePages = [data];
+      }
+
+      await importImageFromFile(imagePages, { apiKey, filename });
+    },
+    [importImageFromFile],
   );
 
   const currentInstrumentGroup = useCurrentInstrumentGroup();
@@ -490,7 +514,7 @@ export function GenApp({
         {/* Sidebar + Content area */}
         <div className='flex flex-1 min-h-0 relative'>
           {/* Sidebar */}
-          <Sidebar onOpenDocs={url ? handleOpenDocs : undefined} onExportPdf={exportToPdf} />
+          <Sidebar onOpenDocs={url ? handleOpenDocs : undefined} onExportPdf={exportToPdf} onImportImage={handleImageImport} />
 
           {/* Main content */}
           <SidebarInset className='flex flex-col min-h-0 flex-1'>
