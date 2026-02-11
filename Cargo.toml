@@ -4,4 +4,5 @@ members = [
   "packages/gen-compiler",
   "packages/gen-wasm",
   "packages/gen-app/src-tauri",
+  "packages/gen-omr",
 ]

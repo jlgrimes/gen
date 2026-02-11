@@ -18,12 +18,11 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 open = "5"
 
-# HTTP client for Claude API
-reqwest = { version = "0.12", features = ["json", "rustls-tls"] }
-base64 = "0.22"
-
 # Reference the gen-compiler as path dependency
 gen = { path = "../../gen-compiler" }
+
+# OMR engine for image-to-gen conversion
+gen-omr = { path = "../../gen-omr" }
 
 [features]
 default = ["custom-protocol"]

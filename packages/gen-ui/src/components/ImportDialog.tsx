@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback } from 'react';
-import { FileMusic, Import, Piano, Music2, FileUp, ImageIcon, Eye, EyeOff } from 'lucide-react';
+import { FileMusic, Import, Piano, Music2, FileUp, ImageIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   Dialog,
@@ -19,7 +19,7 @@ interface ImportDialogProps {
   onOpenChange: (open: boolean) => void;
   onImportMidi: (file: File, mode: MidiImportMode) => Promise<void>;
   onImportMusicXml: (file: File, options: MusicXmlImportOptions) => Promise<void>;
-  onImportImage?: (file: File, apiKey: string) => Promise<void>;
+  onImportImage?: (file: File) => Promise<void>;
 }
 
 // Transposing instrument options for reverse transposition
@@ -33,8 +33,6 @@ const INSTRUMENT_OPTIONS = [
   { value: 'clarinet', label: 'Clarinet (Bb)' },
   { value: 'french-horn', label: 'French Horn (F)' },
 ];
-
-const API_KEY_STORAGE_KEY = 'gen-claude-api-key';
 
 function detectFileType(filename: string): FileType {
   const name = filename.toLowerCase();
@@ -61,8 +59,6 @@ export function ImportDialog({
   const [fileType, setFileType] = useState<FileType>(null);
   const [midiMode, setMidiMode] = useState<MidiImportMode>('multi-track');
   const [instrument, setInstrument] = useState<string>('');
-  const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem(API_KEY_STORAGE_KEY) || '');
-  const [showApiKey, setShowApiKey] = useState(false);
   const [isImporting, setIsImporting] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -109,9 +105,7 @@ export function ImportDialog({
           filename: selectedFile.name,
         });
       } else if (fileType === 'image' && onImportImage) {
-        // Save API key to localStorage
-        localStorage.setItem(API_KEY_STORAGE_KEY, apiKey);
-        await onImportImage(selectedFile, apiKey);
+        await onImportImage(selectedFile);
       }
       onOpenChange(false);
       resetState();
@@ -127,7 +121,6 @@ export function ImportDialog({
     setFileType(null);
     setMidiMode('multi-track');
     setInstrument('');
-    setShowApiKey(false);
   };
 
   const handleOpenChange = (newOpen: boolean) => {
@@ -137,7 +130,7 @@ export function ImportDialog({
     onOpenChange(newOpen);
   };
 
-  const canImport = selectedFile && !isImporting && (fileType !== 'image' || apiKey.trim().length > 0);
+  const canImport = selectedFile && !isImporting;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -262,28 +255,11 @@ export function ImportDialog({
           </div>
         )}
 
-        {/* Image/PDF Options */}
+        {/* Image/PDF Info */}
         {fileType === 'image' && (
           <div className="space-y-3">
-            <label className="text-sm font-medium">Claude API Key</label>
-            <div className="relative">
-              <input
-                type={showApiKey ? 'text' : 'password'}
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder="sk-ant-..."
-                className="w-full px-3 py-2 pr-10 rounded-md border border-sidebar-border bg-background text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
-              <button
-                type="button"
-                onClick={() => setShowApiKey(!showApiKey)}
-                className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground"
-              >
-                {showApiKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
             <p className="text-xs text-muted-foreground">
-              Sheet music will be sent to Claude's Vision API for transcription. Your API key is stored locally.
+              Sheet music will be analyzed locally using optical music recognition. No API key required.
             </p>
           </div>
         )}
@@ -309,7 +285,7 @@ export function ImportDialog({
           >
             {isImporting
               ? fileType === 'image'
-                ? 'Transcribing...'
+                ? 'Recognizing...'
                 : 'Importing...'
               : 'Import'}
           </button>

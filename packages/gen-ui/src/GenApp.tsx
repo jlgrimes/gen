@@ -214,9 +214,9 @@ export function GenApp({
     [importMusicXmlFromFile],
   );
 
-  // Handle image/PDF import from dialog
+  // Handle image/PDF import from dialog (local OMR, no API key needed)
   const handleImageImport = useCallback(
-    async (file: File, apiKey: string) => {
+    async (file: File) => {
       const arrayBuffer = await file.arrayBuffer();
       const data = new Uint8Array(arrayBuffer);
       const filename = file.name;
@@ -232,7 +232,7 @@ export function GenApp({
         imagePages = [data];
       }
 
-      await importImageFromFile(imagePages, { apiKey, filename });
+      await importImageFromFile(imagePages, { apiKey: '', filename });
     },
     [importImageFromFile],
   );

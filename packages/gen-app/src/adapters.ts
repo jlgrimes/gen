@@ -232,11 +232,10 @@ export const tauriStorage: StorageAdapter = {
     }
   },
 
-  // Convert image/PDF data to Gen via Claude Vision API
+  // Convert image/PDF data to Gen via local OMR engine
   async convertImageData(imagePages: Uint8Array[], options: ImageImportOptions): Promise<string | null> {
     const result = await invoke<ImageConvertResult>('convert_image_to_gen', {
       imagePages: imagePages.map(page => Array.from(page)),
-      apiKey: options.apiKey,
       filename: options.filename ?? null,
     });
 

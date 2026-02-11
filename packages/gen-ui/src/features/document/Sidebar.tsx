@@ -63,7 +63,7 @@ type PendingAction =
 interface SidebarProps {
   onOpenDocs?: () => void;
   onExportPdf?: () => void;
-  onImportImage?: (file: File, apiKey: string) => Promise<void>;
+  onImportImage?: (file: File) => Promise<void>;
 }
 
 // Internal types
