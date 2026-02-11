@@ -416,7 +416,6 @@ export function Sidebar({ onOpenDocs, onExportPdf, onImportImage }: SidebarProps
         onOpenChange={setImportDialogOpen}
         onImportMidi={handleMidiImport}
         onImportMusicXml={handleMusicXmlImport}
-        onImportImage={onImportImage}
       />
 
       <ShadcnSidebar collapsible='icon'>

@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback } from 'react';
-import { FileMusic, Import, Piano, Music2, FileUp, ImageIcon } from 'lucide-react';
+import { FileMusic, Import, Piano, Music2, FileUp } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import {
   Dialog,
@@ -12,14 +12,13 @@ import {
 import type { MidiImportMode } from './MidiImportDialog';
 import type { MusicXmlImportOptions } from './MusicXmlImportDialog';
 
-type FileType = 'midi' | 'musicxml' | 'image' | null;
+type FileType = 'midi' | 'musicxml' | null;
 
 interface ImportDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onImportMidi: (file: File, mode: MidiImportMode) => Promise<void>;
   onImportMusicXml: (file: File, options: MusicXmlImportOptions) => Promise<void>;
-  onImportImage?: (file: File) => Promise<void>;
 }
 
 // Transposing instrument options for reverse transposition
@@ -42,9 +41,6 @@ function detectFileType(filename: string): FileType {
   if (name.endsWith('.xml') || name.endsWith('.musicxml') || name.endsWith('.mxl')) {
     return 'musicxml';
   }
-  if (name.endsWith('.pdf') || name.endsWith('.png') || name.endsWith('.jpg') || name.endsWith('.jpeg')) {
-    return 'image';
-  }
   return null;
 }
 
@@ -53,7 +49,6 @@ export function ImportDialog({
   onOpenChange,
   onImportMidi,
   onImportMusicXml,
-  onImportImage,
 }: ImportDialogProps) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [fileType, setFileType] = useState<FileType>(null);
@@ -104,8 +99,6 @@ export function ImportDialog({
           instrument: instrument || undefined,
           filename: selectedFile.name,
         });
-      } else if (fileType === 'image' && onImportImage) {
-        await onImportImage(selectedFile);
       }
       onOpenChange(false);
       resetState();
@@ -141,7 +134,7 @@ export function ImportDialog({
             Import
           </DialogTitle>
           <DialogDescription>
-            Upload a MIDI, MusicXML, PDF, or image file to convert it to Gen format.
+            Upload a MIDI or MusicXML file to convert it to Gen format.
           </DialogDescription>
         </DialogHeader>
 
@@ -163,7 +156,7 @@ export function ImportDialog({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".mid,.midi,.xml,.musicxml,.mxl,.pdf,.png,.jpg,.jpeg"
+            accept=".mid,.midi,.xml,.musicxml,.mxl"
             className="hidden"
             onChange={(e) => {
               const file = e.target.files?.[0];
@@ -172,11 +165,7 @@ export function ImportDialog({
           />
           {selectedFile ? (
             <div className="flex flex-col items-center gap-2">
-              {fileType === 'image' ? (
-                <ImageIcon className="h-8 w-8 text-green-500" />
-              ) : (
-                <FileMusic className="h-8 w-8 text-green-500" />
-              )}
+              <FileMusic className="h-8 w-8 text-green-500" />
               <p className="text-sm font-medium">{selectedFile.name}</p>
               <p className="text-xs text-muted-foreground">
                 Click to change file
@@ -188,7 +177,7 @@ export function ImportDialog({
               <p className="text-sm text-muted-foreground">
                 Drop a file here or click to browse
               </p>
-              <p className="text-xs text-muted-foreground">.mid, .midi, .xml, .musicxml, .mxl, .pdf, .png, .jpg</p>
+              <p className="text-xs text-muted-foreground">.mid, .midi, .xml, .musicxml, .mxl</p>
             </div>
           )}
         </div>
@@ -255,15 +244,6 @@ export function ImportDialog({
           </div>
         )}
 
-        {/* Image/PDF Info */}
-        {fileType === 'image' && (
-          <div className="space-y-3">
-            <p className="text-xs text-muted-foreground">
-              Sheet music will be analyzed locally using optical music recognition. No API key required.
-            </p>
-          </div>
-        )}
-
         <DialogFooter>
           <button
             type="button"
@@ -283,11 +263,7 @@ export function ImportDialog({
                 : 'bg-muted text-muted-foreground cursor-not-allowed',
             )}
           >
-            {isImporting
-              ? fileType === 'image'
-                ? 'Recognizing...'
-                : 'Importing...'
-              : 'Import'}
+            {isImporting ? 'Importing...' : 'Import'}
           </button>
         </DialogFooter>
       </DialogContent>
