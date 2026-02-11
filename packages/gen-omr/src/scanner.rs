@@ -74,6 +74,16 @@ pub struct StaffScanResult {
     pub time_signature: Option<(u8, u8)>,
 }
 
+/// Debug info for a single staff scan — all intermediate data.
+pub struct StaffDebugInfo {
+    pub regions: Vec<SymbolRegion>,
+    pub classifications: Vec<RegionClass>,
+    pub time_sig_indices: Vec<usize>,
+    pub time_signature: Option<(u8, u8)>,
+    pub scan_top: u32,
+    pub scan_bot: u32,
+}
+
 /// Scan a single staff horizontally and return detected symbols + time signature.
 pub fn scan_staff(img: &BinaryImage, staff: &StaffGroup) -> StaffScanResult {
     let s = staff.staff_space;
@@ -108,6 +118,37 @@ pub fn scan_staff(img: &BinaryImage, staff: &StaffGroup) -> StaffScanResult {
     StaffScanResult {
         symbols,
         time_signature: time_sig,
+    }
+}
+
+/// Scan a staff and return all intermediate debug info (regions, classifications, etc.).
+pub fn scan_staff_debug(img: &BinaryImage, staff: &StaffGroup) -> StaffDebugInfo {
+    let s = staff.staff_space;
+    let staff_height = staff.bottom_y - staff.top_y;
+
+    let scan_top = (staff.top_y - 1.5 * s).max(0.0) as u32;
+    let scan_bot = ((staff.bottom_y + 1.5 * s) as u32).min(img.height.saturating_sub(1));
+
+    let mut vproj = vec![0u32; img.width as usize];
+    for x in staff.x_start..=staff.x_end {
+        vproj[x as usize] = img.col_black_count_range(x, scan_top, scan_bot + 1);
+    }
+
+    let regions = extract_regions(&vproj, staff.x_start, staff.x_end, s, img, scan_top, scan_bot);
+    let (time_sig, skip_indices) = detect_time_signature(img, staff, &regions);
+
+    let classifications: Vec<RegionClass> = regions
+        .iter()
+        .map(|r| classify_one(r, img, s, staff_height))
+        .collect();
+
+    StaffDebugInfo {
+        regions,
+        classifications,
+        time_sig_indices: skip_indices,
+        time_signature: time_sig,
+        scan_top,
+        scan_bot,
     }
 }
 
@@ -543,7 +584,9 @@ fn count_holes(img: &BinaryImage, x0: u32, x1: u32, y0: u32, y1: u32) -> u32 {
 // Music symbol classification
 // ---------------------------------------------------------------------------
 
-enum RegionClass {
+/// Classification result for a region.
+#[derive(Debug, Clone, Copy)]
+pub enum RegionClass {
     Barline,
     FilledNote,
     HollowNote,
@@ -551,6 +594,20 @@ enum RegionClass {
     Rest,
     Dot,
     Skip,
+}
+
+impl RegionClass {
+    pub fn label(&self) -> &'static str {
+        match self {
+            RegionClass::Barline => "BAR",
+            RegionClass::FilledNote => "FILLED",
+            RegionClass::HollowNote => "HOLLOW",
+            RegionClass::WholeNote => "WHOLE",
+            RegionClass::Rest => "REST",
+            RegionClass::Dot => "DOT",
+            RegionClass::Skip => "SKIP",
+        }
+    }
 }
 
 /// Classify regions and build ScannedSymbol list.
@@ -650,7 +707,7 @@ fn classify_regions(
     symbols
 }
 
-fn classify_one(r: &SymbolRegion, img: &BinaryImage, s: f64, staff_height: f64) -> RegionClass {
+pub fn classify_one(r: &SymbolRegion, img: &BinaryImage, s: f64, staff_height: f64) -> RegionClass {
     let w = r.width() as f64;
     let h = r.height() as f64;
     let fill = r.fill_ratio();

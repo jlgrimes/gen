@@ -282,6 +282,14 @@ fn convert_image_to_gen(
 }
 
 #[command]
+fn debug_image_omr(image_pages: Vec<Vec<u8>>) -> Result<Vec<u8>, String> {
+    let image_data = image_pages
+        .first()
+        .ok_or_else(|| "No image data provided".to_string())?;
+    gen_omr::debug_image(image_data).map_err(|e| e.to_string())
+}
+
+#[command]
 fn list_instruments() -> Vec<gen::InstrumentInfo> {
     gen::Instrument::all().iter().map(|i| i.to_info()).collect()
 }
@@ -301,6 +309,7 @@ pub fn run() {
             convert_midi_to_gen,
             convert_musicxml_to_gen,
             convert_image_to_gen,
+            debug_image_omr,
             list_instruments,
         ])
         .run(tauri::generate_context!())

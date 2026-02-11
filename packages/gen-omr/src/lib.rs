@@ -79,6 +79,66 @@ fn recognize_to_score_with_options(
     Ok(score)
 }
 
+/// Generate a debug PNG showing detected staff lines overlaid on the original image.
+/// All staff lines are drawn in a single color (red) for visual verification.
+pub fn debug_image(data: &[u8]) -> Result<Vec<u8>, OmrError> {
+    use image::{ImageEncoder, RgbImage, Rgb};
+
+    // 1. Load original as grayscale, convert to RGB for overlay drawing
+    let dyn_img = image::load_from_memory(data)
+        .map_err(|e| OmrError::ImageLoadError(e.to_string()))?;
+    let gray = dyn_img.to_luma8();
+    let (w, h) = gray.dimensions();
+    let mut rgb = RgbImage::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let v = gray.get_pixel(x, y).0[0];
+            rgb.put_pixel(x, y, Rgb([v, v, v]));
+        }
+    }
+
+    // 2. Binarize and detect staves
+    let bin_img = preprocessing::load_and_binarize(data)?;
+    let staves = staff::detect_staves(&bin_img)?;
+
+    eprintln!("Detected {} staff group(s):", staves.len());
+    for (si, sg) in staves.iter().enumerate() {
+        eprintln!(
+            "  Staff {}: y=[{:.0}..{:.0}], x=[{}..{}], space={:.1}, lines:",
+            si + 1, sg.top_y, sg.bottom_y, sg.x_start, sg.x_end, sg.staff_space
+        );
+        for (li, line) in sg.lines.iter().enumerate() {
+            eprintln!(
+                "    line {}: y={:.1}, thick={:.1}, x=[{}..{}]",
+                li + 1, line.y, line.thickness, line.x_start, line.x_end
+            );
+        }
+    }
+
+    // 3. Draw all staff lines in red
+    let red = Rgb([255, 40, 40]);
+    for staff_group in &staves {
+        for line in &staff_group.lines {
+            let y_start = (line.y - line.thickness / 2.0).floor().max(0.0) as u32;
+            let y_end = (line.y + line.thickness / 2.0).ceil().min(h as f64 - 1.0) as u32;
+            for y in y_start..=y_end {
+                for x in line.x_start..=line.x_end.min(w - 1) {
+                    rgb.put_pixel(x, y, red);
+                }
+            }
+        }
+    }
+
+    // Encode as PNG
+    let mut png_data = Vec::new();
+    let encoder = image::codecs::png::PngEncoder::new(&mut png_data);
+    encoder
+        .write_image(&rgb, w, h, image::ExtendedColorType::Rgb8)
+        .map_err(|e| OmrError::ImageLoadError(format!("PNG encode: {}", e)))?;
+
+    Ok(png_data)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
